@@ -57,6 +57,39 @@ describe("M1: Live Solana Scanner & Phanes/Rick Discord Formatting", () => {
     expect(embed.description).toContain("First:");
     expect(embed.description).toContain("Chart:");
     expect(embed.description).toContain("More:");
+
+    const enrichedEmbed = buildPhanesRickEmbed({
+      ...scan,
+      isPumpFun: true,
+      solanaTrackerMetrics: {
+        pumpCurvePct: 91,
+        holderCount: 201,
+        topHolderPercentages: [3.2, 3, 2.6, 2.5, 2.4],
+        averageTopHolderAgeWeeks: 24,
+        snipers: { count: 4, percentage: 0.0308 },
+        bundlers: {
+          count: 3,
+          percentage: 2.1,
+          initialPercentage: 4.3,
+        },
+        insiders: { count: 2, percentage: 1.2 },
+        freshWallets: {
+          count: 5,
+          percentage: 4,
+          initialPercentage: 14,
+        },
+        devPercentage: 0,
+      },
+      analyticsWarning: null,
+    });
+    expect(enrichedEmbed.description).toContain("91%** @ Pump");
+    expect(enrichedEmbed.description).toContain("TH: **3.2**");
+    expect(enrichedEmbed.description).toContain("Total: **201**");
+    expect(enrichedEmbed.description).toContain("avg **24w** top-wallet age");
+    expect(enrichedEmbed.description).toContain("Bundlers: 3");
+    expect(enrichedEmbed.description).toContain("Snipers: 4 · **0.031%**");
+    expect(enrichedEmbed.description).toContain("Fresh: 5");
+    expect(enrichedEmbed.description).toContain("DEV: **0%**");
   }, 15_000);
 });
 

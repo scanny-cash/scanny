@@ -9,12 +9,12 @@ A Phanes- and Rick-style Solana memecoin Discord scanner bot and web terminal wi
 - `pnpm --filter @workspace/api-server exec vitest run` — Automated scanner, certification, fee-split, and payout accounting tests
 - `pnpm --filter @workspace/db run push-force` — Push Drizzle PostgreSQL schema
 - Required env: `DATABASE_URL` — PostgreSQL connection string
-- Optional env: `DISCORD_BOT_TOKEN` — Connects the bot to a live Discord server (without it, all Phanes/Rick commands run via the API and Dashboard Discord Simulator); `SOLANA_RPC_URL` — Custom Solana RPC endpoint (defaults to public mainnet-beta RPC)
+- Optional env: `DISCORD_BOT_TOKEN` — Connects the bot to a live Discord server (without it, all Phanes/Rick commands run via the API and Dashboard Discord Simulator); `SOLANA_RPC_URL` — Custom Solana RPC endpoint (defaults to public mainnet-beta RPC); `SOLANA_TRACKER_API_KEY` — Adds holder-age, wallet-risk, and Pump.fun curve metrics to scan alerts (free tier: 2,500 requests/month, approximately 1,250 uncached full scans)
 
 ## Where things live
 
 - `lib/db/src/schema/index.ts` — PostgreSQL tables (`callers`, `token_scans`, `calls`, `vaults`, `treasury_config`, `fee_splits`, `vault_positions`, `caller_payouts`, `certification_audit_log`)
-- `artifacts/api-server/src/services/solanaScanner.ts` — Live Solana scanner (DexScreener, RugCheck, Solana RPC) and Phanes/Rick embed builder
+- `artifacts/api-server/src/services/solanaScanner.ts` — Live Solana scanner (DexScreener, RugCheck, Solana RPC, Solana Tracker) and Phanes/Rick embed builder
 - `artifacts/api-server/src/services/certificationEngine.ts` — 30-call / 24h age / 30d window / ≥60% hit rate / >0% aggregate return gate, leaderboards, and manual admin approval
 - `artifacts/api-server/src/services/treasuryVaultEngine.ts` — Integer-lamport equal-third fee splitter, 3-vault simulated trading, and 25% realized net-profit caller payout ledger
 - `artifacts/api-server/src/services/discordBot.ts` — `discord.js` bot (`/scan`, `/x`, `/holders`, `/call`, `/lb`, `/profile`, `/vaults`, `/treasury`, `/help`, plus auto-CA detection) and shared command simulator

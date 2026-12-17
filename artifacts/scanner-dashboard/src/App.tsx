@@ -489,7 +489,7 @@ export default function App() {
                   Live Solana Memecoin Scanner
                 </h2>
                 <p className="mt-1 text-xs text-slate-400">
-                  Queries live DexScreener, RugCheck, and Solana Mainnet RPC for price, MC, liquidity, volume, holder concentration, and risk flags.
+                  Queries DexScreener, RugCheck, Solana Mainnet RPC, and Solana Tracker for market data, holder ages, Pump.fun curve status, and wallet-risk metrics.
                 </p>
 
                 <div className="mt-4 flex flex-wrap gap-1.5">

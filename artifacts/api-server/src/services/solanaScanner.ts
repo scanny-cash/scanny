@@ -21,6 +21,8 @@ export interface LiveTokenAnalytics {
   buys24h: number;
   sells24h: number;
   top10HolderPct: number | null;
+  solanaTrackerMetrics: SolanaTrackerMetrics | null;
+  analyticsWarning: string | null;
   riskScore: number | null;
   riskLevel: "low" | "medium" | "high" | "critical";
   riskFlags: string[];
@@ -43,6 +45,26 @@ export interface LiveTokenAnalytics {
   };
   dataSources: string[];
   fetchedAt: string;
+}
+
+export interface SolanaTrackerMetrics {
+  pumpCurvePct: number | null;
+  holderCount: number | null;
+  topHolderPercentages: number[];
+  averageTopHolderAgeWeeks: number | null;
+  snipers: { count: number | null; percentage: number | null };
+  bundlers: {
+    count: number | null;
+    percentage: number | null;
+    initialPercentage: number | null;
+  };
+  insiders: { count: number | null; percentage: number | null };
+  freshWallets: {
+    count: number | null;
+    percentage: number | null;
+    initialPercentage: number | null;
+  };
+  devPercentage: number | null;
 }
 
 export interface DiscordEmbedField {
@@ -161,6 +183,182 @@ interface RugCheckSummary {
   lpLockedPct?: number;
 }
 
+interface SolanaTrackerRiskGroup {
+  count?: number;
+  totalPercentage?: number;
+  totalInitialPercentage?: number;
+}
+
+interface SolanaTrackerTokenResponse {
+  holders?: number;
+  risk?: {
+    top10?: number;
+    snipers?: SolanaTrackerRiskGroup;
+    bundlers?: SolanaTrackerRiskGroup;
+    insiders?: SolanaTrackerRiskGroup;
+    fresh?: SolanaTrackerRiskGroup;
+    dev?: { percentage?: number };
+  };
+  pools?: Array<{
+    market?: string;
+    curvePercentage?: number;
+  }>;
+}
+
+interface SolanaTrackerHoldersResponse {
+  total?: number;
+  accounts?: Array<{
+    percentage?: number;
+    age?: { unix?: number };
+  }>;
+}
+
+interface ProviderFetchResult<T> {
+  data: T | null;
+  error: string | null;
+}
+
+interface SolanaTrackerScanResult {
+  token: ProviderFetchResult<SolanaTrackerTokenResponse>;
+  holders: ProviderFetchResult<SolanaTrackerHoldersResponse>;
+}
+
+const SOLANA_TRACKER_CACHE_TTL_MS = 60_000;
+const SOLANA_TRACKER_CACHE_MAX_ENTRIES = 500;
+const solanaTrackerCache = new Map<
+  string,
+  { expiresAt: number; result: Promise<SolanaTrackerScanResult> }
+>();
+
+function finiteNumber(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+async function fetchSolanaTrackerJson<T>(
+  url: string,
+  apiKey: string,
+): Promise<ProviderFetchResult<T>> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 6500);
+  try {
+    const response = await fetch(url, {
+      signal: controller.signal,
+      headers: {
+        Accept: "application/json",
+        "User-Agent": "SolanaMemecoinScanner/1.0",
+        "x-api-key": apiKey,
+      },
+    });
+    if (!response.ok) {
+      return { data: null, error: `HTTP ${response.status}` };
+    }
+    try {
+      return { data: (await response.json()) as T, error: null };
+    } catch {
+      return { data: null, error: "invalid JSON response" };
+    }
+  } catch (error) {
+    return {
+      data: null,
+      error:
+        error instanceof Error && error.name === "AbortError"
+          ? "request timed out"
+          : "network error",
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function buildSolanaTrackerMetrics(
+  tokenData: SolanaTrackerTokenResponse | null,
+  holderData: SolanaTrackerHoldersResponse | null,
+): SolanaTrackerMetrics | null {
+  if (!tokenData && !holderData) return null;
+
+  const holders = holderData?.accounts ?? [];
+  const holderPercentages = holders
+    .map((holder) => finiteNumber(holder.percentage))
+    .filter((percentage): percentage is number => percentage !== null);
+  const holderAgeWeeks = holders
+    .map((holder) => finiteNumber(holder.age?.unix))
+    .filter((unix): unix is number => unix !== null)
+    .map((unix) => {
+      const fundedAtMs = unix < 1_000_000_000_000 ? unix * 1000 : unix;
+      return Math.max(0, (Date.now() - fundedAtMs) / (7 * 24 * 60 * 60 * 1000));
+    });
+  const averageTopHolderAgeWeeks =
+    holderAgeWeeks.length > 0
+      ? holderAgeWeeks.reduce((total, weeks) => total + weeks, 0) /
+        holderAgeWeeks.length
+      : null;
+  const pools = tokenData?.pools ?? [];
+  const pumpPool =
+    pools.find((pool) => pool.market?.toLowerCase().includes("pump")) ?? null;
+  const risk = tokenData?.risk;
+
+  return {
+    pumpCurvePct: finiteNumber(pumpPool?.curvePercentage),
+    holderCount:
+      finiteNumber(tokenData?.holders) ?? finiteNumber(holderData?.total),
+    topHolderPercentages: holderPercentages.slice(0, 5),
+    averageTopHolderAgeWeeks,
+    snipers: {
+      count: finiteNumber(risk?.snipers?.count),
+      percentage: finiteNumber(risk?.snipers?.totalPercentage),
+    },
+    bundlers: {
+      count: finiteNumber(risk?.bundlers?.count),
+      percentage: finiteNumber(risk?.bundlers?.totalPercentage),
+      initialPercentage: finiteNumber(risk?.bundlers?.totalInitialPercentage),
+    },
+    insiders: {
+      count: finiteNumber(risk?.insiders?.count),
+      percentage: finiteNumber(risk?.insiders?.totalPercentage),
+    },
+    freshWallets: {
+      count: finiteNumber(risk?.fresh?.count),
+      percentage: finiteNumber(risk?.fresh?.totalPercentage),
+      initialPercentage: finiteNumber(risk?.fresh?.totalInitialPercentage),
+    },
+    devPercentage: finiteNumber(risk?.dev?.percentage),
+  };
+}
+
+function fetchSolanaTrackerScanData(
+  mint: string,
+  apiKey: string,
+): Promise<SolanaTrackerScanResult> {
+  const cached = solanaTrackerCache.get(mint);
+  if (cached && cached.expiresAt > Date.now()) return cached.result;
+
+  const baseUrl = `https://data.solanatracker.io/tokens/${encodeURIComponent(mint)}`;
+  const result = Promise.all([
+    fetchSolanaTrackerJson<SolanaTrackerTokenResponse>(baseUrl, apiKey),
+    fetchSolanaTrackerJson<SolanaTrackerHoldersResponse>(
+      `${baseUrl}/holders?enrich=age`,
+      apiKey,
+    ),
+  ]).then(([token, holders]) => ({ token, holders }));
+
+  solanaTrackerCache.set(mint, {
+    expiresAt: Date.now() + SOLANA_TRACKER_CACHE_TTL_MS,
+    result,
+  });
+  if (solanaTrackerCache.size > SOLANA_TRACKER_CACHE_MAX_ENTRIES) {
+    const now = Date.now();
+    for (const [cachedMint, entry] of solanaTrackerCache) {
+      if (entry.expiresAt <= now) solanaTrackerCache.delete(cachedMint);
+    }
+    while (solanaTrackerCache.size > SOLANA_TRACKER_CACHE_MAX_ENTRIES) {
+      const oldestMint = solanaTrackerCache.keys().next().value;
+      if (oldestMint === undefined) break;
+      solanaTrackerCache.delete(oldestMint);
+    }
+  }
+  return result;
+}
+
 async function fetchTop10HolderPctFromRpc(mint: string): Promise<number | null> {
   const rpcUrl =
     process.env["SOLANA_RPC_URL"] || "https://api.mainnet-beta.solana.com";
@@ -242,8 +440,20 @@ export async function scanSolanaTokenLive(
   }
 
   const dataSources: string[] = [];
+  const solanaTrackerKey = process.env["SOLANA_TRACKER_API_KEY"]?.trim() ?? "";
+  const trackerRequests = solanaTrackerKey
+    ? fetchSolanaTrackerScanData(mint, solanaTrackerKey)
+    : Promise.resolve<SolanaTrackerScanResult>({
+        token: { data: null, error: "API key not configured" },
+        holders: { data: null, error: "API key not configured" },
+      });
 
-  const [dexData, rugData, top10RpcPct] = await Promise.all([
+  const [
+    dexData,
+    rugData,
+    top10RpcPct,
+    trackerResult,
+  ] = await Promise.all([
     fetchJsonWithTimeout<{ pairs?: DexScreenerPair[] }>(
       `https://api.dexscreener.com/latest/dex/tokens/${encodeURIComponent(mint)}`,
       {},
@@ -255,6 +465,7 @@ export async function scanSolanaTokenLive(
       4500,
     ),
     fetchTop10HolderPctFromRpc(mint),
+    trackerRequests,
   ]);
 
   const solanaPairs = (dexData?.pairs ?? []).filter(
@@ -283,6 +494,12 @@ export async function scanSolanaTokenLive(
   let mintAuthorityRevoked: boolean | null = true;
   let freezeAuthorityRevoked: boolean | null = true;
   let lpBurnedPct: number | null = null;
+  const trackerTokenData = trackerResult.token.data;
+  const trackerHoldersData = trackerResult.holders.data;
+  const solanaTrackerMetrics = buildSolanaTrackerMetrics(
+    trackerTokenData,
+    trackerHoldersData,
+  );
 
   if (rugData) {
     dataSources.push("rugcheck");
@@ -306,18 +523,48 @@ export async function scanSolanaTokenLive(
 
   if (top10RpcPct !== null) {
     dataSources.push("solana-rpc");
-    if (top10RpcPct > 35 && !riskFlags.some((f) => f.toLowerCase().includes("holder"))) {
-      riskFlags.push(`Top 10 holders own ${top10RpcPct}%`);
-    }
+  }
+
+  if (trackerTokenData || trackerHoldersData) {
+    dataSources.push("solana-tracker");
+  }
+  const trackerTop10Pct = finiteNumber(trackerTokenData?.risk?.top10);
+  const top10HolderPct = trackerTop10Pct ?? top10RpcPct;
+  if (
+    top10HolderPct !== null &&
+    top10HolderPct > 35 &&
+    !riskFlags.some((f) => f.toLowerCase().includes("holder"))
+  ) {
+    riskFlags.push(`Top 10 holders own ${top10HolderPct}%`);
   }
 
   if (liquidityUsd < 15_000) {
     riskFlags.push(`Low liquidity (${formatCompactUsd(liquidityUsd)})`);
   }
 
+  const analyticsWarnings: string[] = [];
+  if (!solanaTrackerKey) {
+    analyticsWarnings.push("API key is not configured");
+  } else {
+    if (!trackerTokenData) {
+      analyticsWarnings.push(
+        `token metrics unavailable (${trackerResult.token.error ?? "no data"})`,
+      );
+    }
+    if (!trackerHoldersData) {
+      analyticsWarnings.push(
+        `holder-age metrics unavailable (${trackerResult.holders.error ?? "no data"})`,
+      );
+    }
+  }
+
   const isPumpFun =
     mint.toLowerCase().endsWith("pump") ||
-    (topPair.dexId?.toLowerCase().includes("pump") ?? false);
+    (topPair.dexId?.toLowerCase().includes("pump") ?? false) ||
+    (trackerTokenData?.pools?.some((pool) =>
+      pool.market?.toLowerCase().includes("pump"),
+    ) ??
+      false);
 
   const socials = topPair.info?.socials ?? [];
   const twitter = socials.find((s) => s.type === "twitter")?.url;
@@ -348,7 +595,12 @@ export async function scanSolanaTokenLive(
     sells5m: topPair.txns?.m5?.sells ?? null,
     buys24h: Number(topPair.txns?.h24?.buys ?? 0),
     sells24h: Number(topPair.txns?.h24?.sells ?? 0),
-    top10HolderPct: top10RpcPct,
+    top10HolderPct,
+    solanaTrackerMetrics,
+    analyticsWarning:
+      analyticsWarnings.length > 0
+        ? `⚠️ Solana Tracker ${analyticsWarnings.join("; ")}.`
+        : null,
     riskScore,
     riskLevel,
     riskFlags: Array.from(new Set(riskFlags)),
@@ -403,16 +655,81 @@ export function buildPhanesRickEmbed(
       ? `💎 FDV: **${formatRickUsd(previousFdv)} ➡️ ${formatRickUsd(currentFdv)}** [${comparisonAge}]`
       : `💎 FDV: **${formatRickUsd(currentFdv)}**`;
 
+  const analytics = scan.solanaTrackerMetrics;
+  const pumpProgressLine =
+    scan.isPumpFun &&
+    analytics !== null &&
+    analytics.pumpCurvePct !== null
+      ? `⏳ **${analytics.pumpCurvePct.toFixed(0)}%** @ Pump`
+      : null;
+  const top10Pct =
+    scan.top10HolderPct ??
+    (analytics?.topHolderPercentages.length
+      ? Number(
+          analytics.topHolderPercentages
+            .slice(0, 5)
+            .reduce((total, percentage) => total + percentage, 0)
+            .toFixed(1),
+        )
+      : null);
+  const topHolderValues =
+    analytics?.topHolderPercentages
+      .map((percentage) => `**${percentage.toFixed(1)}**`)
+      .join(" · ") ?? "";
   const topHolderLine =
-    scan.top10HolderPct !== null
-      ? `👥 TH (top 10 total): **${scan.top10HolderPct}%**`
+    topHolderValues || top10Pct !== null
+      ? `👥 TH: ${topHolderValues}${top10Pct !== null ? ` [**${top10Pct.toFixed(1)}%**]` : ""}`
+      : null;
+  const holderCount = analytics?.holderCount ?? null;
+  const averageHolderAgeWeeks = analytics?.averageTopHolderAgeWeeks ?? null;
+  const holderAgeLine =
+    holderCount !== null || averageHolderAgeWeeks !== null
+      ? `🤝 Total: **${holderCount !== null ? formatRickCount(holderCount) : "N/A"}**${averageHolderAgeWeeks !== null ? ` · avg **${Math.round(averageHolderAgeWeeks)}w** top-wallet age` : ""}`
+      : null;
+  const bundlers = analytics?.bundlers;
+  const bundleLine =
+    bundlers &&
+    (bundlers.count !== null ||
+      bundlers.percentage !== null ||
+      bundlers.initialPercentage !== null)
+      ? `📦 Bundlers: ${bundlers.count ?? "N/A"} · ${bundlers.percentage !== null ? `**${formatRickMetricPct(bundlers.percentage)}%**` : "N/A"}${bundlers.initialPercentage !== null ? ` (initial **${formatRickMetricPct(bundlers.initialPercentage)}%**)` : ""}`
+      : null;
+  const snipers = analytics?.snipers;
+  const sniperLine =
+    snipers && (snipers.count !== null || snipers.percentage !== null)
+      ? `🎯 Snipers: ${snipers.count ?? "N/A"} · ${snipers.percentage !== null ? `**${formatRickMetricPct(snipers.percentage)}%**` : "N/A"}`
+      : null;
+  const freshWallets = analytics?.freshWallets;
+  const freshLine =
+    freshWallets &&
+    (freshWallets.count !== null ||
+      freshWallets.percentage !== null ||
+      freshWallets.initialPercentage !== null)
+      ? `🌱 Fresh: ${freshWallets.count ?? "N/A"} · ${freshWallets.percentage !== null ? `**${formatRickMetricPct(freshWallets.percentage)}%**` : "N/A"}${freshWallets.initialPercentage !== null ? ` · initial **${formatRickMetricPct(freshWallets.initialPercentage)}%**` : ""}`
+      : null;
+  const insiders = analytics?.insiders;
+  const insiderLine =
+    insiders && (insiders.count !== null || insiders.percentage !== null)
+      ? `🧬 Insiders: ${insiders.count ?? "N/A"} · ${insiders.percentage !== null ? `**${formatRickMetricPct(insiders.percentage)}%**` : "N/A"}`
+      : null;
+  const devLine =
+    analytics?.devPercentage !== null &&
+    analytics?.devPercentage !== undefined
+      ? `🧑‍💻 DEV: **${formatRickMetricPct(analytics.devPercentage)}%**`
       : null;
 
   const descriptionLines = [
+    pumpProgressLine,
     fdvLine,
     `📊 Vol: **${formatRickUsd(scan.volume24hUsd)}** · Age: **${formatAge(scan.pairCreatedAt)}**`,
     `🚀 5M: **${formatRickUsd(scan.volume5mUsd)}** · **${formatPct(scan.priceChange5m)}**${scan.buys5m !== null && scan.sells5m !== null ? ` · **B ${scan.buys5m} / S ${scan.sells5m}**` : ""}`,
     topHolderLine,
+    holderAgeLine,
+    bundleLine,
+    sniperLine,
+    freshLine,
+    insiderLine,
+    devLine,
   ];
 
   if (callContext) {
@@ -442,6 +759,9 @@ export function buildPhanesRickEmbed(
   if (moreLinks.length > 0) {
     descriptionLines.push(`🧰 More: ${moreLinks.join(" · ")}`);
   }
+  if (scan.analyticsWarning) {
+    descriptionLines.push(scan.analyticsWarning);
+  }
   descriptionLines.push(`\`\`\`${scan.mint}\`\`\``);
 
   return {
@@ -467,6 +787,16 @@ function formatRickUsd(value: number | null | undefined): string {
   if (abs >= 1) return `${sign}$${abs.toFixed(2)}`;
   if (abs >= 0.0001) return `${sign}$${abs.toFixed(6)}`;
   return `${sign}$${abs.toExponential(2)}`;
+}
+
+function formatRickCount(value: number): string {
+  return new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 }).format(value);
+}
+
+function formatRickMetricPct(value: number): string {
+  const abs = Math.abs(value);
+  const decimals = abs >= 1 ? 1 : abs >= 0.1 ? 2 : 3;
+  return String(Number(value.toFixed(decimals)));
 }
 
 function formatRickElapsed(durationMs: number): string {

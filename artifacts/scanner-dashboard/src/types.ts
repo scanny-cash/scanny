@@ -32,6 +32,26 @@ export interface LiveTokenScan {
   buys24h: number;
   sells24h: number;
   top10HolderPct: number | null;
+  solanaTrackerMetrics?: {
+    pumpCurvePct: number | null;
+    holderCount: number | null;
+    topHolderPercentages: number[];
+    averageTopHolderAgeWeeks: number | null;
+    snipers: { count: number | null; percentage: number | null };
+    bundlers: {
+      count: number | null;
+      percentage: number | null;
+      initialPercentage: number | null;
+    };
+    insiders: { count: number | null; percentage: number | null };
+    freshWallets: {
+      count: number | null;
+      percentage: number | null;
+      initialPercentage: number | null;
+    };
+    devPercentage: number | null;
+  } | null;
+  analyticsWarning?: string | null;
   riskScore: number | null;
   riskLevel: "low" | "medium" | "high" | "critical";
   riskFlags: string[];
