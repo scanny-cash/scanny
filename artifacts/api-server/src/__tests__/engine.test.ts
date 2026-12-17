@@ -546,11 +546,10 @@ describe("Discord commands list", () => {
 });
 
 describe("shareable PnL cards", () => {
-  it("renders a valid card without a token image or with a long token name", async () => {
+  it("renders the custom-background card with long token names", async () => {
     const image = await generatePnlCardImage({
       tokenName: "A token name long enough to be safely shortened on the card",
       tokenSymbol: "LONGTICKER",
-      imageUrl: null,
       currentMultiplier: "3.14",
       peakMultiplier: "8.20",
       entryMarketCap: "$42.00K",
@@ -566,7 +565,7 @@ describe("shareable PnL cards", () => {
       Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
     );
     expect(image.readUInt32BE(16)).toBe(1200);
-    expect(image.readUInt32BE(20)).toBe(630);
+    expect(image.readUInt32BE(20)).toBe(675);
   });
 });
 
