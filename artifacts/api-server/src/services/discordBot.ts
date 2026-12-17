@@ -80,7 +80,7 @@ async function fetchDiscordAvatarUrl(
 }
 
 function buildDiscordScanHeading(scan: LiveTokenAnalytics): string {
-  return `🆕 💊 **${scan.name.toUpperCase()} IN PUBLIC - $${scan.symbol.toUpperCase()}**`;
+  return `🆕 💊 **${scan.name.toUpperCase()} - $${scan.symbol.toUpperCase()}**`;
 }
 
 export function isPrivateSlashCommand(commandName: string): boolean {
