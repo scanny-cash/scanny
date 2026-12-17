@@ -80,6 +80,29 @@ describe("M1: Live Solana Scanner & Phanes/Rick Discord Formatting", () => {
     expect(embed.description).toContain("Chart:");
     expect(embed.description).toContain("More:");
 
+    const callerPerformanceEmbed = buildPhanesRickEmbed(scan, {
+      firstCallerName: "Laoy",
+      firstCallMcUsd: 1_100_000,
+      athMultiplier: 3,
+      callerCertified: false,
+      callPerformances: [
+        {
+          username: "laoy",
+          entryMarketCapUsd: 1_100_000,
+          currentMarketCapUsd: 2_200_000,
+          currentMultiplier: 2,
+          peakMarketCapUsd: 3_300_000,
+          peakMultiplier: 3,
+        },
+      ],
+    });
+    expect(callerPerformanceEmbed.description).toContain(
+      "@laoy · $1.1M → $3.3M · **3.00x peak**",
+    );
+    expect(callerPerformanceEmbed.description).toContain(
+      "↳ @laoy · Current **2.00x** · $2.2M MC",
+    );
+
     const enrichedEmbed = buildPhanesRickEmbed({
       ...scan,
       isPumpFun: true,
@@ -354,6 +377,8 @@ describe("Discord commands list", () => {
       expect(result.data?.currentMultiplier).toBe(5);
       expect(result.data?.athMultiplier).toBe(5);
       expect(result.embed?.description).toContain("First scanned at");
+      expect(result.content).toBeUndefined();
+      expect(result.imageAttachment).toBeDefined();
 
       const [caller] = await db
         .select()
@@ -400,8 +425,10 @@ describe("shareable PnL cards", () => {
       tokenSymbol: "LONGTICKER",
       imageUrl: null,
       currentMultiplier: "3.14",
-      bestMultiplier: "8.20",
+      peakMultiplier: "8.20",
       entryMarketCap: "$42.00K",
+      currentMarketCap: "$76.20K",
+      peakMarketCap: "$344.40K",
       trackingLabel: "Called",
       callAge: "2d, 3h",
       caller: "A caller with a long display name (@long_caller_name)",

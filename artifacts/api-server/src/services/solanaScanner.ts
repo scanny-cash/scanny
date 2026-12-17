@@ -637,6 +637,14 @@ export function buildPhanesRickEmbed(
     athMultiplier: number;
     callerCertified: boolean;
     vaultBuyTriggered?: boolean;
+    callPerformances?: Array<{
+      username: string;
+      entryMarketCapUsd: number;
+      currentMarketCapUsd: number;
+      currentMultiplier: number;
+      peakMarketCapUsd: number;
+      peakMultiplier: number;
+    }>;
   },
   previousScan?: {
     fdvUsd: number | null;
@@ -734,11 +742,21 @@ export function buildPhanesRickEmbed(
     insiderLine,
     devLine,
   ].filter((line): line is string => Boolean(line));
-  const callLines = callContext
-    ? [
-        `👤 First: **${callContext.firstCallerName}** · Entry **${formatRickUsd(callContext.firstCallMcUsd)}** · ATH **${callContext.athMultiplier.toFixed(2)}x**`,
-      ]
-    : [];
+  const callPerformances = callContext?.callPerformances ?? [];
+  const callLines =
+    callPerformances.length > 0
+      ? callPerformances.slice(0, 10).flatMap((call) => [
+          `📈 @${call.username} · ${formatRickUsd(call.entryMarketCapUsd)} → ${formatRickUsd(call.peakMarketCapUsd)} · **${call.peakMultiplier.toFixed(2)}x peak**`,
+          `↳ @${call.username} · Current **${call.currentMultiplier.toFixed(2)}x** · ${formatRickUsd(call.currentMarketCapUsd)} MC`,
+        ])
+      : callContext
+        ? [
+            `👤 First: **${callContext.firstCallerName}** · Entry **${formatRickUsd(callContext.firstCallMcUsd)}** · ATH **${callContext.athMultiplier.toFixed(2)}x**`,
+          ]
+        : [];
+  if (callPerformances.length > 10) {
+    callLines.push(`…and ${callPerformances.length - 10} more calls`);
+  }
   if (callContext?.vaultBuyTriggered) {
     callLines.push("🟢 3-vault simulated buy triggered");
   }

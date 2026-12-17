@@ -19,7 +19,7 @@ import {
   callsTable,
   tokenScansTable,
 } from "@workspace/db/schema";
-import { and, asc, eq, desc, max } from "drizzle-orm";
+import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import {
   buildPhanesRickEmbed,
   extractSolanaAddresses,
@@ -191,15 +191,88 @@ export async function getPersonalScanTracking(
     .limit(1);
   if (!entryScan || entryScan.priceUsd <= 0) return null;
 
-  const [peak] = await db
-    .select({ highestPriceUsd: max(tokenScansTable.priceUsd) })
+  const [peakScan] = await db
+    .select({
+      priceUsd: tokenScansTable.priceUsd,
+      marketCapUsd: tokenScansTable.marketCapUsd,
+    })
     .from(tokenScansTable)
-    .where(filters);
-  const highestPriceUsd = Number(peak?.highestPriceUsd ?? entryScan.priceUsd);
+    .where(filters)
+    .orderBy(desc(tokenScansTable.priceUsd))
+    .limit(1);
+  if (!peakScan) return null;
   return {
     entryScan,
-    bestMultiplier: Math.max(1, highestPriceUsd / entryScan.priceUsd),
+    peakScan,
+    bestMultiplier: Math.max(1, peakScan.priceUsd / entryScan.priceUsd),
   };
+}
+
+interface CallPerformanceLine {
+  username: string;
+  entryMarketCapUsd: number;
+  currentMarketCapUsd: number;
+  currentMultiplier: number;
+  peakMarketCapUsd: number;
+  peakMultiplier: number;
+}
+
+async function getCallPerformanceForMint(
+  scan: LiveTokenAnalytics,
+): Promise<CallPerformanceLine[]> {
+  const calls = await db
+    .select()
+    .from(callsTable)
+    .where(eq(callsTable.mint, scan.mint))
+    .orderBy(asc(callsTable.calledAt));
+  if (calls.length === 0) return [];
+
+  const [peakScan] = await db
+    .select({
+      priceUsd: tokenScansTable.priceUsd,
+      marketCapUsd: tokenScansTable.marketCapUsd,
+    })
+    .from(tokenScansTable)
+    .where(eq(tokenScansTable.mint, scan.mint))
+    .orderBy(desc(tokenScansTable.priceUsd))
+    .limit(1);
+  const callers = await db
+    .select({ id: callersTable.id, username: callersTable.username })
+    .from(callersTable)
+    .where(inArray(callersTable.id, [...new Set(calls.map((call) => call.callerId))]));
+  const callerNames = new Map(
+    callers.map((caller) => [caller.id, caller.username]),
+  );
+  const seenCallers = new Set<number>();
+
+  return calls.flatMap((call) => {
+    if (seenCallers.has(call.callerId)) return [];
+    seenCallers.add(call.callerId);
+
+    const pnl = calculateCallPnl(
+      call.entryPriceUsd,
+      scan.priceUsd,
+      call.athMultiplier,
+    );
+    const username = callerNames.get(call.callerId);
+    if (!pnl || !username) return [];
+
+    const observedPeakMultiplier =
+      peakScan && call.entryPriceUsd > 0
+        ? peakScan.priceUsd / call.entryPriceUsd
+        : 1;
+    const useStoredPeak = call.athMultiplier > observedPeakMultiplier;
+    return [{
+      username,
+      entryMarketCapUsd: call.entryMarketCapUsd,
+      currentMarketCapUsd: scan.marketCapUsd,
+      currentMultiplier: pnl.currentMultiplier,
+      peakMarketCapUsd: useStoredPeak
+        ? call.athMarketCapUsd
+        : peakScan?.marketCapUsd ?? scan.marketCapUsd,
+      peakMultiplier: Math.max(pnl.athMultiplier, observedPeakMultiplier),
+    }];
+  });
 }
 
 export async function recordLiveScanAndCall(params: {
@@ -221,12 +294,12 @@ export async function recordLiveScanAndCall(params: {
   await saveTokenScanSnapshot(scan, params.ctx);
 
   if (!params.logAsCall) {
-    // Check if there is an existing first call for this mint to show Phanes/Rick first-caller attribution
+    const callPerformances = await getCallPerformanceForMint(scan);
     const priorCalls = await db
       .select()
       .from(callsTable)
       .where(eq(callsTable.mint, scan.mint))
-      .orderBy(callsTable.calledAt)
+      .orderBy(asc(callsTable.calledAt))
       .limit(1);
 
     let callContext;
@@ -245,6 +318,7 @@ export async function recordLiveScanAndCall(params: {
         athMultiplier: athMult,
         callerCertified: firstCaller?.certificationStatus === "certified",
         vaultBuyTriggered: first.triggeredVaultBuy,
+        callPerformances,
       };
     }
 
@@ -288,13 +362,15 @@ export async function recordLiveScanAndCall(params: {
 
   await syncCallerEligibility(caller.id);
   const vaultBuy = await executeVaultBuysForCertifiedCall(call!.id);
+  const callPerformances = await getCallPerformanceForMint(scan);
 
   const embed = buildPhanesRickEmbed(scan, {
     firstCallerName: caller.displayName,
     firstCallMcUsd: call!.entryMarketCapUsd,
-    athMultiplier: 1,
+    athMultiplier: callPerformances[0]?.peakMultiplier ?? 1,
     callerCertified: caller.certificationStatus === "certified",
     vaultBuyTriggered: vaultBuy.executed,
+    callPerformances,
   }, previousScan);
 
   return { scan, embed, call: call!, vaultBuy };
@@ -487,6 +563,8 @@ export async function executeDiscordCommand(
     const trackedAt = call?.calledAt ?? scanTracking!.entryScan.scannedAt;
     const previousBestMultiplier =
       call?.athMultiplier ?? scanTracking!.bestMultiplier;
+    const previousPeakMarketCapUsd =
+      call?.athMarketCapUsd ?? scanTracking!.peakScan.marketCapUsd;
     const pnl = calculateCallPnl(
       entryPriceUsd,
       scan.priceUsd,
@@ -500,8 +578,11 @@ export async function executeDiscordCommand(
       };
     }
 
+    const reachedNewPeak = pnl.currentMultiplier > previousBestMultiplier;
+    const peakMarketCapUsd = reachedNewPeak
+      ? scan.marketCapUsd
+      : previousPeakMarketCapUsd;
     if (call) {
-      const reachedNewAth = pnl.currentMultiplier > call.athMultiplier;
       await db
         .update(callsTable)
         .set({
@@ -509,8 +590,8 @@ export async function executeDiscordCommand(
           currentMarketCapUsd: scan.marketCapUsd,
           currentMultiplier: pnl.currentMultiplier,
           athMultiplier: pnl.athMultiplier,
-          athPriceUsd: reachedNewAth ? scan.priceUsd : call.athPriceUsd,
-          athMarketCapUsd: reachedNewAth
+          athPriceUsd: reachedNewPeak ? scan.priceUsd : call.athPriceUsd,
+          athMarketCapUsd: reachedNewPeak
             ? scan.marketCapUsd
             : call.athMarketCapUsd,
           netReturnPct: pnl.netReturnPct,
@@ -533,8 +614,10 @@ export async function executeDiscordCommand(
           tokenSymbol: scan.symbol,
           imageUrl: scan.imageUrl,
           currentMultiplier: pnl.currentMultiplier.toFixed(2),
-          bestMultiplier: pnl.athMultiplier.toFixed(2),
+          peakMultiplier: pnl.athMultiplier.toFixed(2),
           entryMarketCap: formatCompactUsd(entryMarketCapUsd),
+          currentMarketCap: formatCompactUsd(scan.marketCapUsd),
+          peakMarketCap: formatCompactUsd(peakMarketCapUsd),
           trackingLabel,
           callAge: trackedAge,
           caller: `${caller.displayName || caller.username} (@${caller.username})`,
@@ -546,11 +629,13 @@ export async function executeDiscordCommand(
     }
     return {
       command: "pnl",
-      content: `📈 **${scan.symbol} PnL** — ${pnl.currentMultiplier.toFixed(2)}x`,
+      content: imageAttachment
+        ? undefined
+        : `📈 **${scan.symbol} PnL** — ${pnl.athMultiplier.toFixed(2)}x peak`,
       scan,
       ...(imageAttachment ? { imageAttachment } : {}),
       embed: {
-        title: `${scan.symbol} — ${pnl.currentMultiplier.toFixed(2)}x`,
+        title: `${scan.symbol} — ${pnl.athMultiplier.toFixed(2)}x peak`,
         url: scan.links.dexscreener,
         description: `${trackingLabel} at **${formatCompactUsd(entryMarketCapUsd)} MC** · **${trackedAge} ago** by @${caller.username}`,
         color: returnColor,
@@ -567,8 +652,13 @@ export async function executeDiscordCommand(
             inline: true,
           },
           {
-            name: "Best recorded",
+            name: "Peak multiple",
             value: `**${pnl.athMultiplier.toFixed(2)}x**`,
+            inline: true,
+          },
+          {
+            name: "Peak market cap",
+            value: formatCompactUsd(peakMarketCapUsd),
             inline: true,
           },
           {
@@ -586,6 +676,9 @@ export async function executeDiscordCommand(
         mint: selectedMint,
         currentMultiplier: pnl.currentMultiplier,
         athMultiplier: pnl.athMultiplier,
+        entryMarketCapUsd,
+        currentMarketCapUsd: scan.marketCapUsd,
+        peakMarketCapUsd,
         netReturnPct: pnl.netReturnPct,
         refreshed: true,
       },
@@ -1119,7 +1212,15 @@ async function handleSlashInteraction(
       guildId: interaction.guildId ?? "default-guild",
     });
 
-    if (res.embed) {
+    if (res.command === "pnl" && res.imageAttachment) {
+      await interaction.editReply({
+        files: [
+          new AttachmentBuilder(res.imageAttachment.data, {
+            name: res.imageAttachment.fileName,
+          }),
+        ],
+      });
+    } else if (res.embed) {
       await interaction.editReply({
         content: res.content,
         embeds: [toDiscordJsEmbed(res.embed, res.imageAttachment)],

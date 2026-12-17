@@ -254,14 +254,12 @@ async function pollTelegramUpdates(token: string): Promise<void> {
           );
           const text = formatTelegramResult(result);
           if (result.imageAttachment) {
-            const caption = text.length <= 1024 ? text : undefined;
             let photoSent = false;
             try {
               await telegramSendPhoto(
                 token,
                 message.chat.id,
                 result.imageAttachment,
-                caption,
               );
               photoSent = true;
             } catch (err) {
@@ -270,7 +268,7 @@ async function pollTelegramUpdates(token: string): Promise<void> {
                 "Telegram PnL card delivery failed",
               );
             }
-            if (!photoSent || !caption) {
+            if (!photoSent) {
               await telegramApi(token, "sendMessage", {
                 chat_id: message.chat.id,
                 text,

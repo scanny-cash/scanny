@@ -5,8 +5,10 @@ export interface PnlCardData {
   tokenSymbol: string;
   imageUrl: string | null;
   currentMultiplier: string;
-  bestMultiplier: string;
+  peakMultiplier: string;
   entryMarketCap: string;
+  currentMarketCap: string;
+  peakMarketCap: string;
   trackingLabel: string;
   callAge: string;
   caller: string;
@@ -108,7 +110,7 @@ function buildPnlCardSvg(data: PnlCardData, imageDataUri: string | null): string
   <circle cx="1050" cy="108" r="248" fill="url(#glow)" />
   <path d="M0 470 C260 410 410 545 700 465 S1040 385 1200 430 V630 H0Z" fill="#0a111c" opacity=".5" />
   <rect x="78" y="66" width="148" height="5" rx="2.5" fill="url(#accent)" />
-  <text x="256" y="76" fill="#b7c8d9" font-size="17" font-weight="700" letter-spacing="4">CALL PERFORMANCE</text>
+  <text x="256" y="76" fill="#b7c8d9" font-size="17" font-weight="700" letter-spacing="4">TOKEN PERFORMANCE</text>
   <circle cx="155" cy="165" r="76" fill="#182b3b" stroke="#4de0b7" stroke-width="3" />
   <circle cx="155" cy="165" r="69" fill="#153747" />
   ${tokenImage}
@@ -116,17 +118,21 @@ function buildPnlCardSvg(data: PnlCardData, imageDataUri: string | null): string
   <text x="258" y="184" fill="#4de0b7" font-size="23" font-weight="800" letter-spacing="2">$${tokenSymbol}</text>
   <text x="258" y="222" class="muted" font-size="17">${escapeXml(data.trackingLabel)} by @${caller} · ${escapeXml(data.callAge)} ago</text>
   <line x1="78" y1="274" x2="1122" y2="274" stroke="#344357" stroke-width="2" />
-  <text x="82" y="330" class="muted label">CURRENT MULTIPLIER</text>
-  <text x="82" y="416" fill="#57e0b5" font-size="82" font-weight="800">${escapeXml(data.currentMultiplier)}<tspan font-size="45">x</tspan></text>
-  <rect x="672" y="310" width="450" height="105" rx="20" fill="#172638" stroke="#344357" stroke-width="2" />
-  <text x="704" y="350" class="muted label">BEST RECORDED</text>
-  <text x="704" y="393" class="value">${escapeXml(data.bestMultiplier)}x</text>
-  <rect x="672" y="432" width="450" height="105" rx="20" fill="#172638" stroke="#344357" stroke-width="2" />
-  <text x="704" y="472" class="muted label">ENTRY MARKET CAP</text>
-  <text x="704" y="515" class="value">${escapeXml(data.entryMarketCap)}</text>
-  <text x="82" y="510" class="muted" font-size="17" font-weight="700" letter-spacing="2">SOLANA · LIVE PRICE RETURN</text>
-  <text x="82" y="557" fill="#74879b" font-size="14">Mint ${mint}…</text>
-  <text x="1120" y="577" text-anchor="end" fill="#74879b" font-size="14">Price return only · Not realized profit</text>
+  <text x="82" y="330" class="muted label">PEAK MULTIPLIER</text>
+  <text x="82" y="416" fill="#57e0b5" font-size="82" font-weight="800">${escapeXml(data.peakMultiplier)}<tspan font-size="45">x</tspan></text>
+  <text x="84" y="466" class="muted" font-size="21">Current: ${escapeXml(data.currentMultiplier)}x</text>
+  <text x="82" y="550" class="muted" font-size="16" font-weight="700" letter-spacing="2">SOLANA · LIVE PRICE RETURN</text>
+  <text x="82" y="579" fill="#74879b" font-size="13">Mint ${mint}…</text>
+  <rect x="650" y="292" width="472" height="78" rx="16" fill="#172638" stroke="#344357" stroke-width="2" />
+  <text x="680" y="321" class="muted label">ENTRY MARKET CAP</text>
+  <text x="680" y="352" class="value">${escapeXml(data.entryMarketCap)}</text>
+  <rect x="650" y="382" width="472" height="78" rx="16" fill="#172638" stroke="#344357" stroke-width="2" />
+  <text x="680" y="411" class="muted label">CURRENT MARKET CAP</text>
+  <text x="680" y="442" class="value">${escapeXml(data.currentMarketCap)}</text>
+  <rect x="650" y="472" width="472" height="78" rx="16" fill="#172638" stroke="#344357" stroke-width="2" />
+  <text x="680" y="501" class="muted label">PEAK MARKET CAP</text>
+  <text x="680" y="532" class="value">${escapeXml(data.peakMarketCap)}</text>
+  <text x="1120" y="590" text-anchor="end" fill="#74879b" font-size="14">Price return only · Not realized profit</text>
   </svg>`;
 }
 
