@@ -3,7 +3,7 @@ import { callThesesTable, callsTable } from "@workspace/db/schema";
 import { and, desc, eq } from "drizzle-orm";
 
 export async function getCallThesisForUser(
-  callId: number,
+  parentMessageId: string,
   discordUserId: string,
 ) {
   const [thesis] = await db
@@ -11,7 +11,7 @@ export async function getCallThesisForUser(
     .from(callThesesTable)
     .where(
       and(
-        eq(callThesesTable.callId, callId),
+        eq(callThesesTable.parentMessageId, parentMessageId),
         eq(callThesesTable.submitterDiscordId, discordUserId),
       ),
     )
@@ -20,31 +20,50 @@ export async function getCallThesisForUser(
 }
 
 export async function upsertCallThesis(input: {
-  callId: number;
+  callId: number | null;
   guildId: string;
+  channelId: string;
+  parentMessageId: string;
+  mint: string;
+  symbol: string;
+  name: string;
   discordUserId: string;
   username: string;
   displayName: string;
   thesis: string;
 }) {
-  const [call] = await db
-    .select()
-    .from(callsTable)
-    .where(
-      and(
-        eq(callsTable.id, input.callId),
-        eq(callsTable.guildId, input.guildId),
-      ),
-    )
-    .limit(1);
-  if (!call) return null;
+  let call: typeof callsTable.$inferSelect | null = null;
+  if (input.callId !== null) {
+    const [matchedCall] = await db
+      .select()
+      .from(callsTable)
+      .where(
+        and(
+          eq(callsTable.id, input.callId),
+          eq(callsTable.guildId, input.guildId),
+        ),
+      )
+      .limit(1);
+    if (!matchedCall || matchedCall.messageId !== input.parentMessageId) {
+      return null;
+    }
+    call = matchedCall;
+  }
 
-  const previous = await getCallThesisForUser(input.callId, input.discordUserId);
+  const previous = await getCallThesisForUser(
+    input.parentMessageId,
+    input.discordUserId,
+  );
   const [submission] = await db
     .insert(callThesesTable)
     .values({
       callId: input.callId,
       guildId: input.guildId,
+      channelId: input.channelId,
+      parentMessageId: input.parentMessageId,
+      mint: input.mint,
+      symbol: input.symbol,
+      name: input.name,
       submitterDiscordId: input.discordUserId,
       submitterUsername: input.username,
       submitterDisplayName: input.displayName,
@@ -52,11 +71,16 @@ export async function upsertCallThesis(input: {
     })
     .onConflictDoUpdate({
       target: [
-        callThesesTable.callId,
+        callThesesTable.parentMessageId,
         callThesesTable.submitterDiscordId,
       ],
       set: {
+        callId: input.callId,
         guildId: input.guildId,
+        channelId: input.channelId,
+        mint: input.mint,
+        symbol: input.symbol,
+        name: input.name,
         submitterUsername: input.username,
         submitterDisplayName: input.displayName,
         thesis: input.thesis,
@@ -86,22 +110,21 @@ export async function listCallThesesForGuild(
   const filters = mint
     ? and(
         eq(callThesesTable.guildId, guildId),
-        eq(callsTable.mint, mint),
+        eq(callThesesTable.mint, mint),
       )
     : eq(callThesesTable.guildId, guildId);
   return db
     .select({
       callId: callThesesTable.callId,
-      symbol: callsTable.symbol,
-      name: callsTable.name,
-      mint: callsTable.mint,
+      symbol: callThesesTable.symbol,
+      name: callThesesTable.name,
+      mint: callThesesTable.mint,
       submitterUsername: callThesesTable.submitterUsername,
       submitterDisplayName: callThesesTable.submitterDisplayName,
       thesis: callThesesTable.thesis,
       updatedAt: callThesesTable.updatedAt,
     })
     .from(callThesesTable)
-    .innerJoin(callsTable, eq(callThesesTable.callId, callsTable.id))
     .where(filters)
     .orderBy(desc(callThesesTable.updatedAt))
     .limit(5);

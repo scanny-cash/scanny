@@ -280,6 +280,7 @@ describe("Discord commands list", () => {
           name: "Thesis Token",
           guildId,
           channelId: "test-channel",
+          messageId: "test-call-message-id",
           entryPriceUsd: 0.01,
           entryMarketCapUsd: 10_000,
           currentPriceUsd: 0.01,
@@ -293,6 +294,11 @@ describe("Discord commands list", () => {
       const first = await upsertCallThesis({
         callId,
         guildId,
+        channelId: "test-channel",
+        parentMessageId: "test-call-message-id",
+        mint,
+        symbol: "THS",
+        name: "Thesis Token",
         discordUserId,
         username: "thesis_tester",
         displayName: "Thesis Tester",
@@ -301,20 +307,48 @@ describe("Discord commands list", () => {
       const updated = await upsertCallThesis({
         callId,
         guildId,
+        channelId: "test-channel",
+        parentMessageId: "test-call-message-id",
+        mint,
+        symbol: "THS",
+        name: "Thesis Token",
         discordUserId,
         username: "thesis_tester",
         displayName: "Thesis Tester",
         thesis: "Updated thesis with a new catalyst.",
       });
-      const saved = await getCallThesisForUser(callId, discordUserId);
+      const scanOnly = await upsertCallThesis({
+        callId: null,
+        guildId,
+        channelId: "test-channel",
+        parentMessageId: "test-scan-message-id",
+        mint,
+        symbol: "THS",
+        name: "Thesis Token",
+        discordUserId: `${discordUserId}-scan`,
+        username: "scan_tester",
+        displayName: "Scan Tester",
+        thesis: "A scan-only thesis that does not create a caller call.",
+      });
+      const saved = await getCallThesisForUser(
+        "test-call-message-id",
+        discordUserId,
+      );
       const listed = await listCallThesesForGuild(guildId, mint);
 
       expect(first?.submission.thesis).toContain("First thesis");
       expect(updated?.previous?.thesis).toContain("First thesis");
       expect(saved?.thesis).toBe("Updated thesis with a new catalyst.");
-      expect(listed).toHaveLength(1);
-      expect(listed[0]?.symbol).toBe("THS");
-      expect(listed[0]?.thesis).toBe("Updated thesis with a new catalyst.");
+      expect(scanOnly?.submission.callId).toBeNull();
+      expect(listed).toHaveLength(2);
+      expect(
+        listed.find((entry) => entry.submitterUsername === "thesis_tester")
+          ?.thesis,
+      ).toBe("Updated thesis with a new catalyst.");
+      expect(
+        listed.find((entry) => entry.submitterUsername === "scan_tester")
+          ?.thesis,
+      ).toContain("does not create a caller call");
     } finally {
       if (callId !== undefined) {
         await db.delete(callsTable).where(eq(callsTable.id, callId));

@@ -1161,15 +1161,17 @@ function toDiscordActionRow(
       .setStyle(ButtonStyle.Link)
       .setURL(scan.links.dexscreener),
   );
-  if (callId !== undefined) {
-    row.addComponents(
-      new ButtonBuilder()
-        .setCustomId(`call:thesis:${callId}`)
-        .setLabel("Add thesis")
-        .setEmoji("📝")
-        .setStyle(ButtonStyle.Primary),
-    );
-  }
+  row.addComponents(
+    new ButtonBuilder()
+      .setCustomId(
+        callId === undefined
+          ? `scan:thesis:${scan.mint}`
+          : `call:thesis:${callId}`,
+      )
+      .setLabel("Add thesis")
+      .setEmoji("📝")
+      .setStyle(ButtonStyle.Primary),
+  );
   return row;
 }
 
@@ -1528,6 +1530,10 @@ async function handleScanButton(interaction: ButtonInteraction): Promise<void> {
 
   const mint = resourceId;
   if (namespace !== "scan" || !mint || !isValidSolanaAddress(mint)) return;
+  if (action === "thesis") {
+    await openScanThesisModal(interaction, mint);
+    return;
+  }
 
   if (action === "dismiss") {
     await interaction.reply({
@@ -1594,6 +1600,7 @@ async function openCallThesisModal(
         and(
           eq(callsTable.id, callId),
           eq(callsTable.guildId, interaction.guildId ?? "default-guild"),
+        eq(callsTable.messageId, interaction.message.id),
         ),
       )
       .limit(1);
@@ -1605,7 +1612,10 @@ async function openCallThesisModal(
       return;
     }
 
-    const submission = await getCallThesisForUser(callId, interaction.user.id);
+    const submission = await getCallThesisForUser(
+      interaction.message.id,
+      interaction.user.id,
+    );
     const input = new TextInputBuilder()
       .setCustomId("thesis")
       .setLabel("Your coin thesis")
@@ -1617,7 +1627,9 @@ async function openCallThesisModal(
     if (submission) input.setValue(submission.thesis);
 
     const modal = new ModalBuilder()
-      .setCustomId(`call:thesis-submit:${callId}`)
+      .setCustomId(
+        `thesis:submit:call:${callId}:${interaction.message.id}`,
+      )
       .setTitle(submission ? "Update your thesis" : "Add your thesis")
       .addComponents(
         new ActionRowBuilder<TextInputBuilder>().addComponents(input),
@@ -1632,27 +1644,167 @@ async function openCallThesisModal(
   }
 }
 
+async function openScanThesisModal(
+  interaction: ButtonInteraction,
+  mint: string,
+): Promise<void> {
+  try {
+    if (!interaction.guildId) {
+      await interaction.reply({
+        content: "Theses can only be submitted from a server scan.",
+        flags: MessageFlags.Ephemeral,
+      });
+      return;
+    }
+
+    const [scan] = await db
+      .select({
+        name: tokenScansTable.name,
+        symbol: tokenScansTable.symbol,
+      })
+      .from(tokenScansTable)
+      .where(eq(tokenScansTable.mint, mint))
+      .orderBy(desc(tokenScansTable.scannedAt))
+      .limit(1);
+    if (!scan) {
+      await interaction.reply({
+        content: "I couldn't find the scan for this coin.",
+        flags: MessageFlags.Ephemeral,
+      });
+      return;
+    }
+
+    const submission = await getCallThesisForUser(
+      interaction.message.id,
+      interaction.user.id,
+    );
+    const input = new TextInputBuilder()
+      .setCustomId("thesis")
+      .setLabel("Your coin thesis")
+      .setStyle(TextInputStyle.Paragraph)
+      .setPlaceholder("Catalysts, risks, or what would invalidate your thesis")
+      .setMinLength(1)
+      .setMaxLength(1000)
+      .setRequired(true);
+    if (submission) input.setValue(submission.thesis);
+
+    const modal = new ModalBuilder()
+      .setCustomId(
+        `thesis:submit:scan:${mint}:${interaction.message.id}`,
+      )
+      .setTitle(submission ? "Update your thesis" : "Add your thesis")
+      .addComponents(
+        new ActionRowBuilder<TextInputBuilder>().addComponents(input),
+      );
+    await interaction.showModal(modal);
+  } catch (err) {
+    logger.warn({ err, mint }, "Could not open scan thesis modal");
+    await interaction.reply({
+      content: "Could not open the thesis form. Try again shortly.",
+      flags: MessageFlags.Ephemeral,
+    });
+  }
+}
+
 async function handleThesisModalSubmit(
   interaction: ModalSubmitInteraction,
 ): Promise<void> {
-  const [namespace, action, rawCallId] = interaction.customId.split(":");
-  if (namespace !== "call" || action !== "thesis-submit") return;
+  const [namespace, action, targetType, rawTargetId, parentMessageId] =
+    interaction.customId.split(":");
+  if (
+    namespace !== "thesis" ||
+    action !== "submit" ||
+    (targetType !== "call" && targetType !== "scan")
+  ) {
+    return;
+  }
 
-  const callId = Number(rawCallId);
   const guildId = interaction.guildId;
+  const channelId = interaction.channelId;
   const thesis = interaction.fields.getTextInputValue("thesis").trim();
-  if (!Number.isInteger(callId) || callId <= 0 || !guildId || !thesis) {
+  if (!guildId || !channelId || !parentMessageId || !thesis) {
     await interaction.reply({
-      content: "The call or thesis text is invalid. Nothing was saved.",
+      content: "The scan or thesis text is invalid. Nothing was saved.",
       flags: MessageFlags.Ephemeral,
     });
     return;
   }
 
   try {
+    let callId: number | null = null;
+    let mint: string;
+    let symbol: string;
+    let name: string;
+    let targetChannelId = channelId;
+
+    if (targetType === "call") {
+      callId = Number(rawTargetId);
+      if (!Number.isInteger(callId) || callId <= 0) {
+        await interaction.reply({
+          content: "That call reference is invalid. Nothing was saved.",
+          flags: MessageFlags.Ephemeral,
+        });
+        return;
+      }
+      const [call] = await db
+        .select()
+        .from(callsTable)
+        .where(
+          and(
+            eq(callsTable.id, callId),
+            eq(callsTable.guildId, guildId),
+            eq(callsTable.messageId, parentMessageId),
+          ),
+        )
+        .limit(1);
+      if (!call) {
+        await interaction.reply({
+          content: "That call could not be found in this server. Nothing was saved.",
+          flags: MessageFlags.Ephemeral,
+        });
+        return;
+      }
+      mint = call.mint;
+      symbol = call.symbol;
+      name = call.name;
+      targetChannelId = call.channelId;
+    } else {
+      mint = rawTargetId ?? "";
+      if (!isValidSolanaAddress(mint)) {
+        await interaction.reply({
+          content: "That scan reference is invalid. Nothing was saved.",
+          flags: MessageFlags.Ephemeral,
+        });
+        return;
+      }
+      const [scan] = await db
+        .select({
+          symbol: tokenScansTable.symbol,
+          name: tokenScansTable.name,
+        })
+        .from(tokenScansTable)
+        .where(eq(tokenScansTable.mint, mint))
+        .orderBy(desc(tokenScansTable.scannedAt))
+        .limit(1);
+      if (!scan) {
+        await interaction.reply({
+          content: "I couldn't find the scan for this coin. Nothing was saved.",
+          flags: MessageFlags.Ephemeral,
+        });
+        return;
+      }
+      symbol = scan.symbol;
+      name = scan.name;
+    }
+
     const saved = await upsertCallThesis({
       callId,
       guildId,
+      channelId: targetChannelId,
+      parentMessageId,
+      mint,
+      symbol,
+      name,
       discordUserId: interaction.user.id,
       username: interaction.user.username,
       displayName: interaction.user.displayName,
@@ -1660,16 +1812,18 @@ async function handleThesisModalSubmit(
     });
     if (!saved) {
       await interaction.reply({
-        content: "That call could not be found in this server. Nothing was saved.",
+        content: "That scan could not be found in this server. Nothing was saved.",
         flags: MessageFlags.Ephemeral,
       });
       return;
     }
 
     try {
-      const publicMessageId = await postThesisUnderCall(
+      const publicMessageId = await postThesisUnderMessage(
         interaction,
-        saved.call,
+        targetChannelId,
+        parentMessageId,
+        symbol,
         thesis,
         saved.previous?.publicMessageId ?? null,
       );
@@ -1682,14 +1836,14 @@ async function handleThesisModalSubmit(
         flags: MessageFlags.Ephemeral,
       });
     } catch (err) {
-      logger.warn({ err, callId }, "Thesis saved but could not be posted");
+      logger.warn({ err, callId, mint }, "Thesis saved but could not be posted");
       await interaction.reply({
         content: "Your thesis was saved for admin review, but I couldn't post it under the call.",
         flags: MessageFlags.Ephemeral,
       });
     }
   } catch (err) {
-    logger.error({ err, callId }, "Failed to save call thesis");
+    logger.error({ err, rawTargetId }, "Failed to save coin thesis");
     await interaction.reply({
       content: "Could not save your thesis. Try again shortly.",
       flags: MessageFlags.Ephemeral,
@@ -1697,20 +1851,21 @@ async function handleThesisModalSubmit(
   }
 }
 
-async function postThesisUnderCall(
+async function postThesisUnderMessage(
   interaction: ModalSubmitInteraction,
-  call: typeof callsTable.$inferSelect,
+  channelId: string,
+  parentMessageId: string,
+  symbol: string,
   thesis: string,
   existingPublicMessageId: string | null,
 ): Promise<string> {
-  if (!call.messageId) throw new Error("The call message is not linked.");
-  const channel = await interaction.client.channels.fetch(call.channelId);
+  const channel = await interaction.client.channels.fetch(channelId);
   if (!channel?.isTextBased() || !("messages" in channel)) {
     throw new Error("The call channel cannot receive messages.");
   }
 
-  const callMessage = await channel.messages.fetch(call.messageId);
-  const content = `📝 **${call.symbol} thesis by ${interaction.user.displayName}**\n${thesis}`;
+  const parentMessage = await channel.messages.fetch(parentMessageId);
+  const content = `📝 **${symbol} thesis by ${interaction.user.displayName}**\n${thesis}`;
   if (existingPublicMessageId) {
     try {
       const previousPost = await channel.messages.fetch(existingPublicMessageId);
@@ -1724,7 +1879,7 @@ async function postThesisUnderCall(
     }
   }
 
-  const post = await callMessage.reply({
+  const post = await parentMessage.reply({
     content,
     allowedMentions: { parse: [] },
   });

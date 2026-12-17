@@ -96,9 +96,13 @@ export const callThesesTable = pgTable(
   {
     id: serial("id").primaryKey(),
     callId: integer("call_id")
-      .notNull()
       .references(() => callsTable.id, { onDelete: "cascade" }),
     guildId: text("guild_id").notNull(),
+    channelId: text("channel_id").notNull(),
+    parentMessageId: text("parent_message_id").notNull(),
+    mint: text("mint").notNull(),
+    symbol: text("symbol").notNull(),
+    name: text("name").notNull(),
     submitterDiscordId: text("submitter_discord_id").notNull(),
     submitterUsername: text("submitter_username").notNull(),
     submitterDisplayName: text("submitter_display_name").notNull(),
@@ -108,8 +112,10 @@ export const callThesesTable = pgTable(
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
   },
   (table) => ({
-    callSubmitterUnique: uniqueIndex("call_theses_call_submitter_unique").on(
-      table.callId,
+    parentMessageSubmitterUnique: uniqueIndex(
+      "call_theses_message_submitter_unique",
+    ).on(
+      table.parentMessageId,
       table.submitterDiscordId,
     ),
   }),
