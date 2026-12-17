@@ -18,7 +18,7 @@ import {
   callsTable,
   tokenScansTable,
 } from "@workspace/db/schema";
-import { eq, desc } from "drizzle-orm";
+import { and, eq, desc } from "drizzle-orm";
 import {
   buildPhanesRickEmbed,
   extractSolanaAddresses,
@@ -70,6 +70,42 @@ export function isPrivateSlashCommand(commandName: string): boolean {
 export function maskPayoutWalletAddress(address: string): string {
   if (address.length <= 8) return `${address.slice(0, 2)}…`;
   return `${address.slice(0, 4)}…${address.slice(-4)}`;
+}
+
+export function calculateCallPnl(
+  entryPriceUsd: number,
+  currentPriceUsd: number,
+  previousAthMultiplier: number,
+): { currentMultiplier: number; athMultiplier: number; netReturnPct: number } | null {
+  if (
+    !Number.isFinite(entryPriceUsd) ||
+    !Number.isFinite(currentPriceUsd) ||
+    !Number.isFinite(previousAthMultiplier) ||
+    entryPriceUsd <= 0 ||
+    currentPriceUsd <= 0 ||
+    previousAthMultiplier <= 0
+  ) {
+    return null;
+  }
+
+  const currentMultiplier = currentPriceUsd / entryPriceUsd;
+  return {
+    currentMultiplier,
+    athMultiplier: Math.max(previousAthMultiplier, currentMultiplier),
+    netReturnPct: (currentMultiplier - 1) * 100,
+  };
+}
+
+export function formatCallAge(durationMs: number): string {
+  const totalMinutes = Math.floor(Math.max(0, durationMs) / 60_000);
+  const days = Math.floor(totalMinutes / (24 * 60));
+  const hours = Math.floor((totalMinutes % (24 * 60)) / 60);
+  const minutes = totalMinutes % 60;
+  const parts: string[] = [];
+  if (days) parts.push(`${days}d`);
+  if (hours) parts.push(`${hours}h`);
+  if (!days && !hours) parts.push(`${minutes}m`);
+  return parts.join(", ");
 }
 
 async function getOrCreateCaller(ctx: BotCommandContext) {
@@ -332,6 +368,128 @@ export async function executeDiscordCommand(
     };
   }
 
+  if (cmd === "pnl") {
+    if (arg1 && !isValidSolanaAddress(arg1)) {
+      return {
+        command: "pnl",
+        content: "Usage: `/pnl [solana_mint_address]` — leave the mint blank to check your latest call.",
+      };
+    }
+
+    const caller = await getOrCreateCaller(ctx);
+    const matchingCalls = await db
+      .select()
+      .from(callsTable)
+      .where(
+        arg1
+          ? and(
+              eq(callsTable.callerId, caller.id),
+              eq(callsTable.mint, arg1),
+            )
+          : eq(callsTable.callerId, caller.id),
+      )
+      .orderBy(desc(callsTable.calledAt))
+      .limit(1);
+    const call = matchingCalls[0];
+    if (!call) {
+      return {
+        command: "pnl",
+        content: arg1
+          ? "You have no recorded call for that mint. Use `/call <mint>` to log your call first."
+          : "You have no recorded calls yet. Use `/call <mint>` to log a coin and start tracking its PnL.",
+      };
+    }
+
+    let scan: LiveTokenAnalytics;
+    try {
+      scan = await scanSolanaTokenLive(call.mint);
+    } catch {
+      return {
+        command: "pnl",
+        content: "I couldn't refresh the live price, so I didn't show a PnL estimate. Try again shortly.",
+        data: { mint: call.mint, refreshed: false },
+      };
+    }
+
+    const pnl = calculateCallPnl(
+      call.entryPriceUsd,
+      scan.priceUsd,
+      call.athMultiplier,
+    );
+    if (!pnl) {
+      return {
+        command: "pnl",
+        content: "A valid entry and current price are required to calculate this call's PnL.",
+        data: { mint: call.mint, refreshed: false },
+      };
+    }
+
+    const reachedNewAth = pnl.currentMultiplier > call.athMultiplier;
+    await db
+      .update(callsTable)
+      .set({
+        currentPriceUsd: scan.priceUsd,
+        currentMarketCapUsd: scan.marketCapUsd,
+        currentMultiplier: pnl.currentMultiplier,
+        athMultiplier: pnl.athMultiplier,
+        athPriceUsd: reachedNewAth ? scan.priceUsd : call.athPriceUsd,
+        athMarketCapUsd: reachedNewAth
+          ? scan.marketCapUsd
+          : call.athMarketCapUsd,
+        netReturnPct: pnl.netReturnPct,
+        lastUpdatedAt: new Date(),
+      })
+      .where(eq(callsTable.id, call.id));
+    await syncCallerEligibility(caller.id);
+
+    const callAge = formatCallAge(Date.now() - call.calledAt.getTime());
+    const returnColor = pnl.currentMultiplier >= 1 ? 0x22c55e : 0xef4444;
+    return {
+      command: "pnl",
+      content: `📈 **${scan.symbol} PnL** — ${pnl.currentMultiplier.toFixed(2)}x`,
+      scan,
+      embed: {
+        title: `${scan.symbol} — ${pnl.currentMultiplier.toFixed(2)}x`,
+        url: scan.links.dexscreener,
+        description: `Called at **${formatCompactUsd(call.entryMarketCapUsd)} MC** · **${callAge} ago** by @${caller.username}`,
+        color: returnColor,
+        thumbnailUrl: scan.imageUrl ?? undefined,
+        fields: [
+          {
+            name: "Current return",
+            value: `**${pnl.currentMultiplier.toFixed(2)}x** · **${formatPct(pnl.netReturnPct)}**`,
+            inline: true,
+          },
+          {
+            name: "Market cap",
+            value: `${formatCompactUsd(call.entryMarketCapUsd)} → **${formatCompactUsd(scan.marketCapUsd)}**`,
+            inline: true,
+          },
+          {
+            name: "Best recorded",
+            value: `**${pnl.athMultiplier.toFixed(2)}x**`,
+            inline: true,
+          },
+          {
+            name: "Mint",
+            value: `\`${call.mint}\``,
+            inline: false,
+          },
+        ],
+        footerText: `Live price refreshed ${new Date(scan.fetchedAt).toLocaleString()} · Price return only; not realized profit`,
+        timestamp: scan.fetchedAt,
+      },
+      data: {
+        callId: call.id,
+        mint: call.mint,
+        currentMultiplier: pnl.currentMultiplier,
+        athMultiplier: pnl.athMultiplier,
+        netReturnPct: pnl.netReturnPct,
+        refreshed: true,
+      },
+    };
+  }
+
   if (cmd === "wallet") {
     if (arg1 && !isValidSolanaAddress(arg1)) {
       return {
@@ -546,9 +704,9 @@ export async function executeDiscordCommand(
           inline: false,
         },
         {
-          name: "Caller Analytics & Certification",
+          name: "Caller Analytics, PnL & Certification",
           value:
-            "`/call <mint>` — Log a call (triggers 3-vault buy if certified)\n`/hitrate` — Check your 30-day hit rate\n`/lb [7d|30d|all]` — Top callers by hit rate and return\n`/earners [7d|30d|all]` — Top recorded caller payouts\n`/profile [user]` — Check certification gate progress\n`/wallet [address]` — Privately set or check your payout wallet",
+            "`/call <mint>` — Log a call (triggers 3-vault buy if certified)\n`/pnl [mint]` — Live multiplier and return for your latest or selected call\n`/hitrate` — Check your 30-day hit rate\n`/lb [7d|30d|all]` — Top callers by hit rate and return\n`/earners [7d|30d|all]` — Top recorded caller payouts\n`/profile [user]` — Check certification gate progress\n`/wallet [address]` — Privately set or check your payout wallet",
           inline: false,
         },
         {
@@ -646,6 +804,12 @@ export const SLASH_COMMANDS = [
     .setDescription("Log a memecoin call (triggers 3-vault simulated buy if certified)")
     .addStringOption((opt) =>
       opt.setName("mint").setDescription("Solana token mint address").setRequired(true),
+    ),
+  new SlashCommandBuilder()
+    .setName("pnl")
+    .setDescription("Show the live PnL of your latest or selected call")
+    .addStringOption((opt) =>
+      opt.setName("mint").setDescription("Solana mint from your calls"),
     ),
   new SlashCommandBuilder()
     .setName("lb")

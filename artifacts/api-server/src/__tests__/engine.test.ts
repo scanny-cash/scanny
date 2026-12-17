@@ -3,7 +3,9 @@ import { db } from "@workspace/db";
 import { callersTable, type Call, type Caller } from "@workspace/db/schema";
 import { eq } from "drizzle-orm";
 import {
+  calculateCallPnl,
   executeDiscordCommand,
+  formatCallAge,
   isPrivateSlashCommand,
   maskPayoutWalletAddress,
   SLASH_COMMANDS,
@@ -195,11 +197,13 @@ describe("M1: Caller Stats, Earners, and Private Payout Wallet Commands", () => 
 
 describe("Discord commands list", () => {
   it("shows the complete command list from /commands and registers the slash command", async () => {
-    const result = await executeDiscordCommand("/commands", {
+    const ctx = {
       discordUserId: "commands-list-test",
       username: "commands_test",
       displayName: "Commands Test",
-    });
+    };
+    const result = await executeDiscordCommand("/commands", ctx);
+    const invalidPnl = await executeDiscordCommand("/pnl not-a-mint", ctx);
     const listedCommands = result.embed?.fields
       .map((field) => field.value)
       .join("\n");
@@ -207,9 +211,22 @@ describe("Discord commands list", () => {
 
     expect(result.command).toBe("commands");
     expect(listedCommands).toContain("/scan");
+    expect(listedCommands).toContain("/pnl");
     expect(listedCommands).toContain("/wallet");
     expect(listedCommands).toContain("/commands");
     expect(registeredNames).toContain("commands");
+    expect(registeredNames).toContain("pnl");
+    expect(invalidPnl.content).toContain("Usage: `/pnl [solana_mint_address]`");
+  });
+
+  it("calculates current and best multipliers with a readable call age", () => {
+    const pnl = calculateCallPnl(1, 307, 250);
+
+    expect(pnl?.currentMultiplier).toBe(307);
+    expect(pnl?.athMultiplier).toBe(307);
+    expect(pnl?.netReturnPct).toBe(30_600);
+    expect(calculateCallPnl(0, 2, 1)).toBeNull();
+    expect(formatCallAge((3 * 24 + 2) * 60 * 60 * 1000)).toBe("3d, 2h");
   });
 });
 
