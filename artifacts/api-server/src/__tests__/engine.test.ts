@@ -3,6 +3,7 @@ import { db } from "@workspace/db";
 import {
   callersTable,
   callsTable,
+  callThesesTable,
   tokenScansTable,
   type Call,
   type Caller,
@@ -21,6 +22,7 @@ import {
 import {
   getCallThesisForUser,
   listCallThesesForGuild,
+  listLatestCallThesesForCoin,
   upsertCallThesis,
 } from "../services/callThesisService";
 import {
@@ -330,26 +332,45 @@ describe("Discord commands list", () => {
         displayName: "Scan Tester",
         thesis: "A scan-only thesis that does not create a caller call.",
       });
+      await upsertCallThesis({
+        callId: null,
+        guildId,
+        channelId: "test-channel",
+        parentMessageId: "test-reposted-scan-message-id",
+        mint,
+        symbol: "THS",
+        name: "Thesis Token",
+        discordUserId,
+        username: "thesis_tester",
+        displayName: "Thesis Tester",
+        thesis: "The latest thesis should follow the coin to reposts.",
+      });
       const saved = await getCallThesisForUser(
         "test-call-message-id",
         discordUserId,
       );
       const listed = await listCallThesesForGuild(guildId, mint);
+      const latestByCoin = await listLatestCallThesesForCoin(guildId, mint);
 
       expect(first?.submission.thesis).toContain("First thesis");
       expect(updated?.previous?.thesis).toContain("First thesis");
       expect(saved?.thesis).toBe("Updated thesis with a new catalyst.");
       expect(scanOnly?.submission.callId).toBeNull();
-      expect(listed).toHaveLength(2);
+      expect(listed).toHaveLength(3);
+      expect(latestByCoin).toHaveLength(2);
       expect(
-        listed.find((entry) => entry.submitterUsername === "thesis_tester")
-          ?.thesis,
-      ).toBe("Updated thesis with a new catalyst.");
+        latestByCoin.find(
+          (entry) => entry.submitterUsername === "thesis_tester",
+        )?.thesis,
+      ).toBe("The latest thesis should follow the coin to reposts.");
       expect(
-        listed.find((entry) => entry.submitterUsername === "scan_tester")
+        latestByCoin.find((entry) => entry.submitterUsername === "scan_tester")
           ?.thesis,
       ).toContain("does not create a caller call");
     } finally {
+      await db
+        .delete(callThesesTable)
+        .where(eq(callThesesTable.guildId, guildId));
       if (callId !== undefined) {
         await db.delete(callsTable).where(eq(callsTable.id, callId));
       }

@@ -103,18 +103,38 @@ export async function updateCallThesisPublicMessage(
     .where(eq(callThesesTable.id, thesisId));
 }
 
-export async function listCallThesesForMessage(parentMessageId: string) {
-  return db
+export async function listLatestCallThesesForCoin(
+  guildId: string,
+  mint: string,
+) {
+  const submissions = await db
     .select({
+      submitterDiscordId: callThesesTable.submitterDiscordId,
       submitterUsername: callThesesTable.submitterUsername,
       submitterDisplayName: callThesesTable.submitterDisplayName,
       thesis: callThesesTable.thesis,
       updatedAt: callThesesTable.updatedAt,
     })
     .from(callThesesTable)
-    .where(eq(callThesesTable.parentMessageId, parentMessageId))
+    .where(
+      and(
+        eq(callThesesTable.guildId, guildId),
+        eq(callThesesTable.mint, mint),
+      ),
+    )
     .orderBy(desc(callThesesTable.updatedAt))
-    .limit(5);
+    .limit(50);
+
+  const latestBySubmitter = new Map<
+    string,
+    (typeof submissions)[number]
+  >();
+  for (const submission of submissions) {
+    if (!latestBySubmitter.has(submission.submitterDiscordId)) {
+      latestBySubmitter.set(submission.submitterDiscordId, submission);
+    }
+  }
+  return Array.from(latestBySubmitter.values()).slice(0, 5);
 }
 
 export async function listCallThesesForGuild(

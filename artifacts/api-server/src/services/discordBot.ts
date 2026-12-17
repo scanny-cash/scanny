@@ -52,7 +52,7 @@ import { generatePnlCardImage } from "./pnlCard";
 import {
   getCallThesisForUser,
   listCallThesesForGuild,
-  listCallThesesForMessage,
+  listLatestCallThesesForCoin,
   updateCallThesisPublicMessage,
   upsertCallThesis,
 } from "./callThesisService";
@@ -1364,9 +1364,13 @@ export async function startDiscordBotIfConfigured(): Promise<void> {
           guildId: message.guildId ?? "default-guild",
         });
         if (res.embed) {
+          const embed = toDiscordJsEmbed(res.embed, res.imageAttachment);
+          if (res.scan && message.guildId) {
+            await addThesesToEmbed(embed, message.guildId, res.scan.mint);
+          }
           await message.reply({
             content: res.content,
-            embeds: [toDiscordJsEmbed(res.embed, res.imageAttachment)],
+            embeds: [embed],
             ...(res.imageAttachment
               ? {
                   files: [
@@ -1481,9 +1485,13 @@ async function handleSlashInteraction(
     } else if (res.embed) {
       const callId =
         typeof res.data?.callId === "number" ? res.data.callId : undefined;
+      const embed = toDiscordJsEmbed(res.embed, res.imageAttachment);
+      if (res.scan && interaction.guildId) {
+        await addThesesToEmbed(embed, interaction.guildId, res.scan.mint);
+      }
       const replyMessage = await interaction.editReply({
         content: res.content,
-        embeds: [toDiscordJsEmbed(res.embed, res.imageAttachment)],
+        embeds: [embed],
         ...(res.imageAttachment
           ? {
               files: [
@@ -1575,7 +1583,11 @@ async function handleScanButton(interaction: ButtonInteraction): Promise<void> {
         logAsCall: false,
       });
         const embed = toDiscordJsEmbed(result.embed);
-        await addThesesToEmbed(embed, interaction.message.id);
+        await addThesesToEmbed(
+          embed,
+          interaction.guildId ?? "default-guild",
+          result.scan.mint,
+        );
       await interaction.message.edit({
           embeds: [embed],
           components: [toDiscordActionRow(result.scan, callRecord?.id)],
@@ -1845,6 +1857,8 @@ async function handleThesisModalSubmit(
         interaction.client,
         targetChannelId,
         parentMessageId,
+        guildId,
+        mint,
       );
     } catch (err) {
       logger.warn({ err, callId, mint }, "Thesis reply posted but embed update failed");
@@ -1905,9 +1919,10 @@ async function postThesisUnderMessage(
 
 async function addThesesToEmbed(
   embed: EmbedBuilder,
-  parentMessageId: string,
+  guildId: string,
+  mint: string,
 ): Promise<void> {
-  const submissions = await listCallThesesForMessage(parentMessageId);
+  const submissions = await listLatestCallThesesForCoin(guildId, mint);
   const embedData = embed.toJSON();
   const existingFields = (embedData.fields ?? []).filter(
     (field) => !field.name.startsWith("📝 Thesis ·"),
@@ -1953,6 +1968,8 @@ async function updateParentMessageThesisEmbed(
   client: Client,
   channelId: string,
   parentMessageId: string,
+  guildId: string,
+  mint: string,
 ): Promise<void> {
   const channel = await client.channels.fetch(channelId);
   if (!channel?.isTextBased() || !("messages" in channel)) {
@@ -1963,6 +1980,6 @@ async function updateParentMessageThesisEmbed(
   if (!sourceEmbed) throw new Error("The coin alert has no embed to update.");
 
   const embed = new EmbedBuilder(sourceEmbed.toJSON());
-  await addThesesToEmbed(embed, parentMessageId);
+  await addThesesToEmbed(embed, guildId, mint);
   await parentMessage.edit({ embeds: [embed] });
 }
