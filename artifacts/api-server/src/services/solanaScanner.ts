@@ -16,6 +16,8 @@ export interface LiveTokenAnalytics {
   priceChange1h: number;
   priceChange6h: number;
   priceChange24h: number;
+  buys5m: number | null;
+  sells5m: number | null;
   buys24h: number;
   sells24h: number;
   top10HolderPct: number | null;
@@ -135,6 +137,7 @@ interface DexScreenerPair {
   baseToken?: { address?: string; name?: string; symbol?: string };
   priceUsd?: string;
   txns?: {
+    m5?: { buys?: number; sells?: number };
     h24?: { buys?: number; sells?: number };
   };
   volume?: { m5?: number; h1?: number; h6?: number; h24?: number };
@@ -341,6 +344,8 @@ export async function scanSolanaTokenLive(
     priceChange1h: Number(topPair.priceChange?.h1 ?? 0),
     priceChange6h: Number(topPair.priceChange?.h6 ?? 0),
     priceChange24h: Number(topPair.priceChange?.h24 ?? 0),
+    buys5m: topPair.txns?.m5?.buys ?? null,
+    sells5m: topPair.txns?.m5?.sells ?? null,
     buys24h: Number(topPair.txns?.h24?.buys ?? 0),
     sells24h: Number(topPair.txns?.h24?.sells ?? 0),
     top10HolderPct: top10RpcPct,
@@ -381,6 +386,10 @@ export function buildPhanesRickEmbed(
     callerCertified: boolean;
     vaultBuyTriggered?: boolean;
   },
+  previousScan?: {
+    fdvUsd: number | null;
+    scannedAt: Date | string;
+  },
 ): PhanesRickEmbedPayload {
   const colorByRisk: Record<LiveTokenAnalytics["riskLevel"], number> = {
     low: 0x10b981,
@@ -399,43 +408,49 @@ export function buildPhanesRickEmbed(
           : "CRITICAL RISK";
 
   const securityLine = [
-    `Mint: ${scan.mintAuthorityRevoked === false ? "Active" : "Revoked"}`,
-    `Freeze: ${scan.freezeAuthorityRevoked === false ? "Active" : "Revoked"}`,
-    `Top 10: ${scan.top10HolderPct !== null ? `${scan.top10HolderPct}%` : "N/A"}`,
-    scan.lpBurnedPct !== null ? `LP Lock: ${scan.lpBurnedPct}%` : null,
+    `Mint ${scan.mintAuthorityRevoked === false ? "Active" : "Revoked"}`,
+    `Freeze ${scan.freezeAuthorityRevoked === false ? "Active" : "Revoked"}`,
+    scan.lpBurnedPct !== null ? `LP ${scan.lpBurnedPct}%` : null,
   ]
     .filter(Boolean)
-    .join(" | ");
+    .join(" · ");
+
+  const currentFdv = scan.fdvUsd;
+  const previousFdv = previousScan?.fdvUsd ?? null;
+  const comparisonAge = previousScan
+    ? formatRickElapsed(Date.now() - new Date(previousScan.scannedAt).getTime())
+    : null;
+  const fdvLine =
+    previousFdv !== null &&
+    previousFdv !== undefined &&
+    comparisonAge !== null
+      ? `💎 FDV: **${formatRickUsd(previousFdv)} ➡️ ${formatRickUsd(currentFdv)}** [${comparisonAge}]`
+      : `💎 FDV: **${formatRickUsd(currentFdv)}**`;
+
+  const topHolderLine =
+    scan.top10HolderPct !== null
+      ? `👥 Top 10: **${scan.top10HolderPct}%**`
+      : null;
+
+  const description = [
+    fdvLine,
+    `📊 Vol: **${formatRickUsd(scan.volume24hUsd)}** · Age: **${formatAge(scan.pairCreatedAt)}**`,
+    `🚀 5M: **${formatRickUsd(scan.volume5mUsd)}** · **${formatPct(scan.priceChange5m)}**${scan.buys5m !== null && scan.sells5m !== null ? ` · **B ${scan.buys5m} / S ${scan.sells5m}**` : ""}`,
+    topHolderLine,
+    `🛡️ **${riskBadge}**${securityLine ? ` · ${securityLine}` : ""}`,
+    `💧 Liq: **${formatRickUsd(scan.liquidityUsd)}** · Price: **${formatRickUsd(scan.priceUsd)}**`,
+    `CA: \`${scan.mint}\``,
+  ]
+    .filter(Boolean)
+    .join("\n");
 
   const fields: DiscordEmbedField[] = [
     {
-      name: "Market",
-      value: [
-        `Price: **${formatCompactUsd(scan.priceUsd)}**`,
-        `MC: **${formatCompactUsd(scan.marketCapUsd)}**`,
-        `Liq: **${formatCompactUsd(scan.liquidityUsd)}**`,
-        `Age: **${formatAge(scan.pairCreatedAt)}**`,
-      ].join("\n"),
-      inline: true,
-    },
-    {
-      name: "Momentum & Volume",
-      value: [
-        `5m: **${formatPct(scan.priceChange5m)}** (${formatCompactUsd(scan.volume5mUsd)})`,
-        `1h: **${formatPct(scan.priceChange1h)}** (${formatCompactUsd(scan.volume1hUsd)})`,
-        `24h: **${formatPct(scan.priceChange24h)}** (${formatCompactUsd(scan.volume24hUsd)})`,
-        `24h Tx: **${scan.buys24h}B / ${scan.sells24h}S**`,
-      ].join("\n"),
-      inline: true,
-    },
-    {
-      name: `Security [${riskBadge}]`,
-      value: [
-        securityLine,
+      name: "Security",
+      value:
         scan.riskFlags.length > 0
-          ? `Flags: ${scan.riskFlags.slice(0, 4).join(", ")}`
-          : "Flags: None detected",
-      ].join("\n"),
+          ? scan.riskFlags.slice(0, 4).map((flag) => `• ${flag}`).join("\n")
+          : "No active risk flags detected.",
       inline: false,
     },
   ];
@@ -444,39 +459,74 @@ export function buildPhanesRickEmbed(
     fields.push({
       name: "Call Tracker & Vault Routing",
       value: [
-        `First Caller: **${callContext.firstCallerName}** ${callContext.callerCertified ? "[CERTIFIED - 25% Share]" : "[Unverified]"}`,
-        `Entry MC: **${formatCompactUsd(callContext.firstCallMcUsd)}** | ATH: **${callContext.athMultiplier.toFixed(2)}x**`,
+        `First: **${callContext.firstCallerName}** ${callContext.callerCertified ? "[CERTIFIED]" : "[UNVERIFIED]"}`,
+        `Entry: **${formatRickUsd(callContext.firstCallMcUsd)}** · ATH: **${callContext.athMultiplier.toFixed(2)}x**`,
         callContext.vaultBuyTriggered
-          ? "3-Vault Engine: **Simulated buy executed across Alpha, Beta, Gamma**"
-          : "3-Vault Engine: Analytics-only (caller not yet certified)",
+          ? "3-Vault: **Simulated buy across Alpha, Beta, Gamma**"
+          : "3-Vault: Analytics only",
       ].join("\n"),
       inline: false,
     });
   }
 
+  const chartLinks = [
+    `[DEX](${scan.links.dexscreener})`,
+    `[Photon](${scan.links.photon})`,
+  ];
+  const moreLinks = [
+    `[Birdeye](${scan.links.birdeye})`,
+    `[Solscan](${scan.links.solscan})`,
+    `[RugCheck](${scan.links.rugcheck})`,
+    scan.isPumpFun ? `[Pump.fun](${scan.links.pumpfun})` : null,
+    scan.links.website ? `[Web](${scan.links.website})` : null,
+    scan.links.twitter ? `[X](${scan.links.twitter})` : null,
+    scan.links.telegram ? `[Telegram](${scan.links.telegram})` : null,
+  ].filter(Boolean);
+
   fields.push({
-    name: "Quick Links",
-    value: [
-      `[DexScreener](${scan.links.dexscreener})`,
-      `[Birdeye](${scan.links.birdeye})`,
-      `[Solscan](${scan.links.solscan})`,
-      `[RugCheck](${scan.links.rugcheck})`,
-      scan.isPumpFun ? `[Pump.fun](${scan.links.pumpfun})` : null,
-      `[Photon](${scan.links.photon})`,
-    ]
-      .filter(Boolean)
-      .join(" • "),
-    inline: false,
+    name: "Chart",
+    value: chartLinks.join(" · "),
+    inline: true,
   });
+  if (moreLinks.length > 0) {
+    fields.push({
+      name: "More",
+      value: moreLinks.join(" · "),
+      inline: true,
+    });
+  }
 
   return {
-    title: `${scan.name} ($${scan.symbol})${scan.isPumpFun ? " [Pump.fun]" : ""}`,
+    title: `🆕 💊 ${scan.name.toUpperCase()} IN PUBLIC - $${scan.symbol.toUpperCase()}`,
     url: scan.links.dexscreener,
-    description: `\`${scan.mint}\` • DEX: **${scan.dexId ?? "Solana"}**`,
+    description: `${scan.isPumpFun ? "🪙 Pump.fun token\n" : ""}${description}\n📈 DEX: **${scan.dexId ?? "Solana"}**`,
     color: colorByRisk[scan.riskLevel],
     ...(scan.imageUrl ? { thumbnailUrl: scan.imageUrl } : {}),
     fields,
-    footerText: `Solana Scanner • Sources: ${scan.dataSources.join(", ")} • Simulation Mode`,
+    footerText: `Solana Scanner · Data: ${scan.dataSources.join(", ")}`,
     timestamp: scan.fetchedAt,
   };
+}
+
+function formatRickUsd(value: number | null | undefined): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) {
+    return "N/A";
+  }
+  const abs = Math.abs(value);
+  const sign = value < 0 ? "-" : "";
+  if (abs >= 1_000_000_000) return `${sign}$${(abs / 1_000_000_000).toFixed(1)}B`;
+  if (abs >= 1_000_000) return `${sign}$${(abs / 1_000_000).toFixed(1)}M`;
+  if (abs >= 1_000) return `${sign}$${(abs / 1_000).toFixed(1)}K`;
+  if (abs >= 1) return `${sign}$${abs.toFixed(2)}`;
+  if (abs >= 0.0001) return `${sign}$${abs.toFixed(6)}`;
+  return `${sign}$${abs.toExponential(2)}`;
+}
+
+function formatRickElapsed(durationMs: number): string {
+  const totalMinutes = Math.floor(Math.max(0, durationMs) / 60_000);
+  if (totalMinutes < 1) return "<1m";
+  if (totalMinutes < 60) return `${totalMinutes}m`;
+  const hours = Math.floor(totalMinutes / 60);
+  if (hours < 24) return `${hours}h`;
+  return `${Math.floor(hours / 24)}d`;
 }

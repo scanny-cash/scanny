@@ -1,10 +1,15 @@
 import {
+  ActionRowBuilder,
+  ButtonBuilder,
+  ButtonStyle,
   Client,
   GatewayIntentBits,
   EmbedBuilder,
+  MessageFlags,
   REST,
   Routes,
   SlashCommandBuilder,
+  type ButtonInteraction,
   type ChatInputCommandInteraction,
 } from "discord.js";
 import { db } from "@workspace/db";
@@ -79,6 +84,15 @@ export async function recordLiveScanAndCall(params: {
   logAsCall: boolean;
 }) {
   const scan = await scanSolanaTokenLive(params.mint);
+  const [previousScan] = await db
+    .select({
+      fdvUsd: tokenScansTable.fdvUsd,
+      scannedAt: tokenScansTable.scannedAt,
+    })
+    .from(tokenScansTable)
+    .where(eq(tokenScansTable.mint, scan.mint))
+    .orderBy(desc(tokenScansTable.scannedAt))
+    .limit(1);
 
   await db.insert(tokenScansTable).values({
     mint: scan.mint,
@@ -144,7 +158,7 @@ export async function recordLiveScanAndCall(params: {
 
     return {
       scan,
-      embed: buildPhanesRickEmbed(scan, callContext),
+      embed: buildPhanesRickEmbed(scan, callContext, previousScan),
       call: null,
       vaultBuy: null,
     };
@@ -189,7 +203,7 @@ export async function recordLiveScanAndCall(params: {
     athMultiplier: 1,
     callerCertified: caller.certificationStatus === "certified",
     vaultBuyTriggered: vaultBuy.executed,
-  });
+  }, previousScan);
 
   return { scan, embed, call: call!, vaultBuy };
 }
@@ -485,6 +499,32 @@ function toDiscordJsEmbed(payload: PhanesRickEmbedPayload): EmbedBuilder {
   return builder;
 }
 
+function toDiscordActionRow(
+  scan: LiveTokenAnalytics,
+): ActionRowBuilder<ButtonBuilder> {
+  return new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder()
+      .setCustomId(`scan:dismiss:${scan.mint}`)
+      .setEmoji("❌")
+      .setStyle(ButtonStyle.Danger),
+    new ButtonBuilder()
+      .setCustomId(`scan:copy:${scan.mint}`)
+      .setLabel("Copy CA")
+      .setEmoji("📋")
+      .setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder()
+      .setCustomId(`scan:refresh:${scan.mint}`)
+      .setLabel("Refresh")
+      .setEmoji("♻️")
+      .setStyle(ButtonStyle.Success),
+    new ButtonBuilder()
+      .setLabel("Chart")
+      .setEmoji("🔭")
+      .setStyle(ButtonStyle.Link)
+      .setURL(scan.links.dexscreener),
+  );
+}
+
 export const SLASH_COMMANDS = [
   new SlashCommandBuilder()
     .setName("scan")
@@ -608,8 +648,11 @@ export async function startDiscordBotIfConfigured(): Promise<void> {
     });
 
     client.on("interactionCreate", async (interaction) => {
-      if (!interaction.isChatInputCommand()) return;
-      await handleSlashInteraction(interaction);
+      if (interaction.isChatInputCommand()) {
+        await handleSlashInteraction(interaction);
+      } else if (interaction.isButton()) {
+        await handleScanButton(interaction);
+      }
     });
 
     client.on("messageCreate", async (message) => {
@@ -626,7 +669,10 @@ export async function startDiscordBotIfConfigured(): Promise<void> {
           guildId: message.guildId ?? "default-guild",
         });
         if (res.embed) {
-          await message.reply({ embeds: [toDiscordJsEmbed(res.embed)] });
+          await message.reply({
+            embeds: [toDiscordJsEmbed(res.embed)],
+            ...(res.scan ? { components: [toDiscordActionRow(res.scan)] } : {}),
+          });
         }
       } catch (err) {
         logger.warn({ err }, "Auto-CA scan failed");
@@ -670,6 +716,7 @@ async function handleSlashInteraction(
       await interaction.editReply({
         content: res.content,
         embeds: [toDiscordJsEmbed(res.embed)],
+        ...(res.scan ? { components: [toDiscordActionRow(res.scan)] } : {}),
       });
     } else {
       await interaction.editReply({
@@ -680,5 +727,54 @@ async function handleSlashInteraction(
     await interaction.editReply({
       content: `Error executing /${cmd}: ${err instanceof Error ? err.message : String(err)}`,
     });
+  }
+}
+
+async function handleScanButton(interaction: ButtonInteraction): Promise<void> {
+  const [namespace, action, mint] = interaction.customId.split(":");
+  if (namespace !== "scan" || !mint || !isValidSolanaAddress(mint)) return;
+
+  if (action === "dismiss") {
+    await interaction.reply({
+      content: "Scan alert dismissed.",
+      flags: MessageFlags.Ephemeral,
+    });
+    await interaction.message.delete();
+    return;
+  }
+
+  if (action === "copy") {
+    await interaction.reply({
+      content: `CA: \`${mint}\``,
+      flags: MessageFlags.Ephemeral,
+    });
+    return;
+  }
+
+  if (action === "refresh") {
+    await interaction.deferUpdate();
+    try {
+      const result = await recordLiveScanAndCall({
+        mint,
+        ctx: {
+          discordUserId: interaction.user.id,
+          username: interaction.user.username,
+          displayName: interaction.user.displayName,
+          channelId: interaction.channelId,
+          guildId: interaction.guildId ?? "default-guild",
+        },
+        logAsCall: false,
+      });
+      await interaction.message.edit({
+        embeds: [toDiscordJsEmbed(result.embed)],
+        components: [toDiscordActionRow(result.scan)],
+      });
+    } catch (err) {
+      logger.warn({ err, mint }, "Discord scan refresh failed");
+      await interaction.followUp({
+        content: "Could not refresh this scan. Try again shortly.",
+        flags: MessageFlags.Ephemeral,
+      });
+    }
   }
 }

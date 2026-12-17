@@ -50,10 +50,13 @@ describe("M1: Live Solana Scanner & Phanes/Rick Discord Formatting", () => {
       vaultBuyTriggered: true,
     });
 
-    expect(embed.title).toContain(scan.symbol);
+    expect(embed.title).toContain(scan.symbol.toUpperCase());
     expect(embed.fields.some((f) => f.name.includes("Security"))).toBe(true);
     expect(embed.fields.some((f) => f.name.includes("Call Tracker"))).toBe(true);
-    expect(embed.fields.some((f) => f.name === "Quick Links")).toBe(true);
+    expect(embed.fields.some((f) => f.name === "Chart")).toBe(true);
+    expect(embed.fields.some((f) => f.name === "More")).toBe(true);
+    expect(embed.description).toContain("FDV:");
+    expect(embed.description).toContain("Age:");
   }, 15_000);
 });
 
