@@ -531,7 +531,7 @@ export async function executeDiscordCommand(
   }
 
   return {
-    command: "help",
+    command: cmd === "commands" ? "commands" : "help",
     embed: {
       title: "Solana Memecoin Scanner & Vault Bot — Commands",
       url: "https://dexscreener.com/solana",
@@ -555,6 +555,11 @@ export async function executeDiscordCommand(
           name: "3-Vault Treasury",
           value:
             "`/vaults` — Live balances, PnL, and 25% caller payouts\n`/treasury` — Pump.fun fee-collector equal-third split status",
+          inline: false,
+        },
+        {
+          name: "Help",
+          value: "`/help` or `/commands` — Show this complete command list",
           inline: false,
         },
       ],
@@ -691,7 +696,10 @@ export const SLASH_COMMANDS = [
     .setDescription("View Pump.fun fee-collector wallet and equal-third splits"),
   new SlashCommandBuilder()
     .setName("help")
-    .setDescription("Show all scanner and vault commands"),
+    .setDescription("Show all available bot commands"),
+  new SlashCommandBuilder()
+    .setName("commands")
+    .setDescription("List all available bot commands"),
 ];
 
 let botStatus: {

@@ -6,6 +6,7 @@ import {
   executeDiscordCommand,
   isPrivateSlashCommand,
   maskPayoutWalletAddress,
+  SLASH_COMMANDS,
 } from "../services/discordBot";
 import {
   buildPhanesRickEmbed,
@@ -189,6 +190,26 @@ describe("M1: Caller Stats, Earners, and Private Payout Wallet Commands", () => 
         .delete(callersTable)
         .where(eq(callersTable.discordUserId, discordUserId));
     }
+  });
+});
+
+describe("Discord commands list", () => {
+  it("shows the complete command list from /commands and registers the slash command", async () => {
+    const result = await executeDiscordCommand("/commands", {
+      discordUserId: "commands-list-test",
+      username: "commands_test",
+      displayName: "Commands Test",
+    });
+    const listedCommands = result.embed?.fields
+      .map((field) => field.value)
+      .join("\n");
+    const registeredNames = SLASH_COMMANDS.map((command) => command.toJSON().name);
+
+    expect(result.command).toBe("commands");
+    expect(listedCommands).toContain("/scan");
+    expect(listedCommands).toContain("/wallet");
+    expect(listedCommands).toContain("/commands");
+    expect(registeredNames).toContain("commands");
   });
 });
 

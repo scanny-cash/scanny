@@ -17,6 +17,6 @@ A Phanes- and Rick-style Solana memecoin Discord scanner bot and web terminal wi
 - `artifacts/api-server/src/services/solanaScanner.ts` — Live Solana scanner (DexScreener, RugCheck, Solana RPC, Solana Tracker) and Phanes/Rick embed builder
 - `artifacts/api-server/src/services/certificationEngine.ts` — 30-call / 24h age / 30d window / ≥60% hit rate / >0% aggregate return gate, leaderboards, and manual admin approval
 - `artifacts/api-server/src/services/treasuryVaultEngine.ts` — Integer-lamport equal-third fee splitter, 3-vault simulated trading, and 25% realized net-profit caller payout ledger
-- `artifacts/api-server/src/services/discordBot.ts` — `discord.js` bot (`/scan`, `/x`, `/holders`, `/call`, `/hitrate`, `/lb`, `/earners`, `/profile`, `/wallet`, `/vaults`, `/treasury`, `/help`, plus auto-CA detection) and shared command simulator
+- `artifacts/api-server/src/services/discordBot.ts` — `discord.js` bot (`/scan`, `/x`, `/holders`, `/call`, `/hitrate`, `/lb`, `/earners`, `/profile`, `/wallet`, `/vaults`, `/treasury`, `/help`, `/commands`, plus auto-CA detection) and shared command simulator
 - `artifacts/api-server/src/routes/scanner.ts` — Express 5 REST API routes (`/api/overview`, `/api/scanner/scan`, `/api/discord/simulate`, `/api/callers/leaderboard`, `/api/callers/:id/certify`, `/api/vaults`, `/api/vaults/positions/:id/close`, `/api/treasury`, `/api/treasury/fee-split`)
 - `artifacts/scanner-dashboard/` — Previewable React + Tailwind web terminal
