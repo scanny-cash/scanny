@@ -657,7 +657,7 @@ export function buildPhanesRickEmbed(
     initialFdv !== null &&
     initialFdv !== undefined &&
     comparisonAge !== null
-      ? `💎 FDV: **${formatRickUsd(initialFdv)} ➡️ ${formatRickUsd(currentFdv)}** [${comparisonAge}]`
+      ? `💎 FDV (first scan): **${formatRickUsd(initialFdv)} ➡️ ${formatRickUsd(currentFdv)}** [${comparisonAge}]`
       : `💎 FDV: **${formatRickUsd(currentFdv)}**`;
 
   const analytics = scan.solanaTrackerMetrics;
@@ -741,7 +741,7 @@ export function buildPhanesRickEmbed(
   ].filter((line): line is string => Boolean(line));
   const firstCall = callContext?.firstCallPerformance;
   const callFooterText = firstCall
-    ? `🏆 @${firstCall.username} called at ${formatRickUsd(firstCall.entryMarketCapUsd)} · ${firstCall.callAge} · Current ${firstCall.currentMultiplier.toFixed(2)}x · Peak ${firstCall.peakMultiplier.toFixed(2)}x`
+    ? `🏆 @${firstCall.username} called at ${formatRickUsd(firstCall.entryMarketCapUsd)} MC · ${firstCall.callAge} · Current ${firstCall.currentMultiplier.toFixed(2)}x · Peak ${firstCall.peakMultiplier.toFixed(2)}x`
     : "";
   const vaultBuyLine = callContext?.vaultBuyTriggered
     ? "🟢 3-vault simulated buy triggered"

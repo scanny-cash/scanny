@@ -81,7 +81,7 @@ describe("M1: Live Solana Scanner & Phanes/Rick Discord Formatting", () => {
     expect(embed.description).toContain("FDV:");
     expect(embed.description).toContain("Age:");
     const callerFooter =
-      "🏆 @laoyski called at $42.5K · 36m · Current 1.50x · Peak 2.00x";
+      "🏆 @laoyski called at $42.5K MC · 36m · Current 1.50x · Peak 2.00x";
     expect(embed.footerText).toBe(callerFooter);
     expect(embed.footerIconUrl).toBe("https://cdn.example.com/avatar.png");
     expect(embed.description).not.toContain(callerFooter);
@@ -94,7 +94,7 @@ describe("M1: Live Solana Scanner & Phanes/Rick Discord Formatting", () => {
       { fdvUsd: 4_500, scannedAt: new Date() },
     );
     expect(fixedFdvEmbed.description).toContain(
-      "💎 FDV: **$4.5K ➡️ $5.0K**",
+      "💎 FDV (first scan): **$4.5K ➡️ $5.0K**",
     );
 
     const enrichedEmbed = buildPhanesRickEmbed({
