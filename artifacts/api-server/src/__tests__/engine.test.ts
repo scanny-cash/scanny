@@ -1,12 +1,19 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { db } from "@workspace/db";
-import { callersTable, type Call, type Caller } from "@workspace/db/schema";
+import {
+  callersTable,
+  callsTable,
+  tokenScansTable,
+  type Call,
+  type Caller,
+} from "@workspace/db/schema";
 import { eq } from "drizzle-orm";
 import {
   calculateCallPnl,
   executeDiscordCommand,
   formatCallAge,
   formatCopyCaReply,
+  getPersonalScanTracking,
   isPrivateSlashCommand,
   maskPayoutWalletAddress,
   SLASH_COMMANDS,
@@ -16,7 +23,9 @@ import {
   extractSolanaAddresses,
   isValidSolanaAddress,
   scanSolanaTokenLive,
+  type LiveTokenAnalytics,
 } from "../services/solanaScanner";
+import * as solanaScanner from "../services/solanaScanner";
 import {
   buildLeaderboard,
   evaluateCallerCertification,
@@ -221,6 +230,151 @@ describe("Discord commands list", () => {
     expect(invalidPnl.content).toContain("Usage: `/pnl [solana_mint_address]`");
   });
 
+  it("uses a caller's first scan as the entry and keeps their best scanned price", async () => {
+    const discordUserId = `scan-pnl-test-${Date.now()}`;
+    const mint = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
+    try {
+      await db.insert(tokenScansTable).values([
+        {
+          mint,
+          symbol: "TEST",
+          name: "Test Token",
+          priceUsd: 0.01,
+          marketCapUsd: 10_000,
+          liquidityUsd: 2_000,
+          scannedByDiscordId: discordUserId,
+          scannedAt: new Date("2026-12-01T00:00:00Z"),
+        },
+        {
+          mint,
+          symbol: "TEST",
+          name: "Test Token",
+          priceUsd: 0.03,
+          marketCapUsd: 30_000,
+          liquidityUsd: 3_000,
+          scannedByDiscordId: discordUserId,
+          scannedAt: new Date("2026-12-02T00:00:00Z"),
+        },
+      ]);
+
+      const tracking = await getPersonalScanTracking(discordUserId, mint);
+      expect(tracking?.entryScan.priceUsd).toBe(0.01);
+      expect(tracking?.bestMultiplier).toBe(3);
+    } finally {
+      await db
+        .delete(tokenScansTable)
+        .where(eq(tokenScansTable.scannedByDiscordId, discordUserId));
+    }
+  });
+
+  it("shows scan-only coins in /pnl without adding a certification call", async () => {
+    const discordUserId = `scan-only-pnl-test-${Date.now()}`;
+    const mint = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
+    const liveScan: LiveTokenAnalytics = {
+      mint,
+      symbol: "TEST",
+      name: "Test Token",
+      pairAddress: null,
+      dexId: "test",
+      priceUsd: 0.05,
+      marketCapUsd: 50_000,
+      fdvUsd: null,
+      liquidityUsd: 10_000,
+      volume5mUsd: 0,
+      volume1hUsd: 0,
+      volume6hUsd: 0,
+      volume24hUsd: 0,
+      priceChange5m: 0,
+      priceChange1h: 0,
+      priceChange6h: 0,
+      priceChange24h: 0,
+      buys5m: null,
+      sells5m: null,
+      buys24h: 0,
+      sells24h: 0,
+      top10HolderPct: null,
+      solanaTrackerMetrics: null,
+      analyticsWarning: null,
+      riskScore: null,
+      riskLevel: "low",
+      riskFlags: [],
+      mintAuthorityRevoked: null,
+      freezeAuthorityRevoked: null,
+      lpBurnedPct: null,
+      isPumpFun: false,
+      pairCreatedAt: null,
+      imageUrl: null,
+      links: {
+        dexscreener: "https://dexscreener.com/solana/test",
+        birdeye: "https://birdeye.so",
+        solscan: "https://solscan.io",
+        rugcheck: "https://rugcheck.xyz",
+        pumpfun: "https://pump.fun",
+        photon: "https://photon-sol.tinyastro.io",
+      },
+      dataSources: ["test"],
+      fetchedAt: new Date().toISOString(),
+    };
+    const scanSpy = vi
+      .spyOn(solanaScanner, "scanSolanaTokenLive")
+      .mockResolvedValue(liveScan);
+
+    try {
+      await db.insert(tokenScansTable).values([
+        {
+          mint,
+          symbol: "TEST",
+          name: "Test Token",
+          priceUsd: 0.01,
+          marketCapUsd: 10_000,
+          liquidityUsd: 2_000,
+          scannedByDiscordId: discordUserId,
+          scannedAt: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000),
+        },
+        {
+          mint,
+          symbol: "TEST",
+          name: "Test Token",
+          priceUsd: 0.03,
+          marketCapUsd: 30_000,
+          liquidityUsd: 3_000,
+          scannedByDiscordId: discordUserId,
+          scannedAt: new Date(Date.now() - 24 * 60 * 60 * 1000),
+        },
+      ]);
+
+      const result = await executeDiscordCommand("/pnl", {
+        discordUserId,
+        username: "scan_only_test",
+        displayName: "Scan Only Test",
+      });
+
+      expect(scanSpy).toHaveBeenCalledWith(mint);
+      expect(result.data?.source).toBe("scan");
+      expect(result.data?.currentMultiplier).toBe(5);
+      expect(result.data?.athMultiplier).toBe(5);
+      expect(result.embed?.description).toContain("First scanned at");
+
+      const [caller] = await db
+        .select()
+        .from(callersTable)
+        .where(eq(callersTable.discordUserId, discordUserId));
+      const calls = await db
+        .select()
+        .from(callsTable)
+        .where(eq(callsTable.callerId, caller!.id));
+      expect(calls).toHaveLength(0);
+    } finally {
+      scanSpy.mockRestore();
+      await db
+        .delete(tokenScansTable)
+        .where(eq(tokenScansTable.scannedByDiscordId, discordUserId));
+      await db
+        .delete(callersTable)
+        .where(eq(callersTable.discordUserId, discordUserId));
+    }
+  });
+
   it("calculates current and best multipliers with a readable call age", () => {
     const pnl = calculateCallPnl(1, 307, 250);
 
@@ -248,6 +402,7 @@ describe("shareable PnL cards", () => {
       currentMultiplier: "3.14",
       bestMultiplier: "8.20",
       entryMarketCap: "$42.00K",
+      trackingLabel: "Called",
       callAge: "2d, 3h",
       caller: "A caller with a long display name (@long_caller_name)",
       mint: "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263",

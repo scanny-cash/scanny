@@ -7,6 +7,7 @@ export interface PnlCardData {
   currentMultiplier: string;
   bestMultiplier: string;
   entryMarketCap: string;
+  trackingLabel: string;
   callAge: string;
   caller: string;
   mint: string;
@@ -113,7 +114,7 @@ function buildPnlCardSvg(data: PnlCardData, imageDataUri: string | null): string
   ${tokenImage}
   <text x="256" y="139" fill="#f5f9ff" font-size="42" font-weight="800">${tokenName}</text>
   <text x="258" y="184" fill="#4de0b7" font-size="23" font-weight="800" letter-spacing="2">$${tokenSymbol}</text>
-  <text x="258" y="222" class="muted" font-size="17">Called by @${caller} · ${escapeXml(data.callAge)} ago</text>
+  <text x="258" y="222" class="muted" font-size="17">${escapeXml(data.trackingLabel)} by @${caller} · ${escapeXml(data.callAge)} ago</text>
   <line x1="78" y1="274" x2="1122" y2="274" stroke="#344357" stroke-width="2" />
   <text x="82" y="330" class="muted label">CURRENT MULTIPLIER</text>
   <text x="82" y="416" fill="#57e0b5" font-size="82" font-weight="800">${escapeXml(data.currentMultiplier)}<tspan font-size="45">x</tspan></text>

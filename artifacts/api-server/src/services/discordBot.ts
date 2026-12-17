@@ -19,7 +19,7 @@ import {
   callsTable,
   tokenScansTable,
 } from "@workspace/db/schema";
-import { and, eq, desc } from "drizzle-orm";
+import { and, asc, eq, desc, max } from "drizzle-orm";
 import {
   buildPhanesRickEmbed,
   extractSolanaAddresses,
@@ -136,22 +136,10 @@ async function getOrCreateCaller(ctx: BotCommandContext) {
   return created!;
 }
 
-export async function recordLiveScanAndCall(params: {
-  mint: string;
-  ctx: BotCommandContext;
-  logAsCall: boolean;
-}) {
-  const scan = await scanSolanaTokenLive(params.mint);
-  const [previousScan] = await db
-    .select({
-      fdvUsd: tokenScansTable.fdvUsd,
-      scannedAt: tokenScansTable.scannedAt,
-    })
-    .from(tokenScansTable)
-    .where(eq(tokenScansTable.mint, scan.mint))
-    .orderBy(desc(tokenScansTable.scannedAt))
-    .limit(1);
-
+async function saveTokenScanSnapshot(
+  scan: LiveTokenAnalytics,
+  ctx: BotCommandContext,
+): Promise<void> {
   await db.insert(tokenScansTable).values({
     mint: scan.mint,
     symbol: scan.symbol,
@@ -182,9 +170,55 @@ export async function recordLiveScanAndCall(params: {
     isPumpFun: scan.isPumpFun,
     pairCreatedAt: scan.pairCreatedAt ? new Date(scan.pairCreatedAt) : null,
     rawSnapshot: scan as unknown as Record<string, unknown>,
-    scannedByDiscordId: params.ctx.discordUserId,
-    channelId: params.ctx.channelId ?? "#scanner",
+    scannedByDiscordId: ctx.discordUserId,
+    channelId: ctx.channelId ?? "#scanner",
   });
+}
+
+export async function getPersonalScanTracking(
+  discordUserId: string,
+  mint: string,
+) {
+  const filters = and(
+    eq(tokenScansTable.scannedByDiscordId, discordUserId),
+    eq(tokenScansTable.mint, mint),
+  );
+  const [entryScan] = await db
+    .select()
+    .from(tokenScansTable)
+    .where(filters)
+    .orderBy(asc(tokenScansTable.scannedAt))
+    .limit(1);
+  if (!entryScan || entryScan.priceUsd <= 0) return null;
+
+  const [peak] = await db
+    .select({ highestPriceUsd: max(tokenScansTable.priceUsd) })
+    .from(tokenScansTable)
+    .where(filters);
+  const highestPriceUsd = Number(peak?.highestPriceUsd ?? entryScan.priceUsd);
+  return {
+    entryScan,
+    bestMultiplier: Math.max(1, highestPriceUsd / entryScan.priceUsd),
+  };
+}
+
+export async function recordLiveScanAndCall(params: {
+  mint: string;
+  ctx: BotCommandContext;
+  logAsCall: boolean;
+}) {
+  const scan = await scanSolanaTokenLive(params.mint);
+  const [previousScan] = await db
+    .select({
+      fdvUsd: tokenScansTable.fdvUsd,
+      scannedAt: tokenScansTable.scannedAt,
+    })
+    .from(tokenScansTable)
+    .where(eq(tokenScansTable.mint, scan.mint))
+    .orderBy(desc(tokenScansTable.scannedAt))
+    .limit(1);
+
+  await saveTokenScanSnapshot(scan, params.ctx);
 
   if (!params.logAsCall) {
     // Check if there is an existing first call for this mint to show Phanes/Rick first-caller attribution
@@ -379,77 +413,116 @@ export async function executeDiscordCommand(
     if (arg1 && !isValidSolanaAddress(arg1)) {
       return {
         command: "pnl",
-        content: "Usage: `/pnl [solana_mint_address]` — leave the mint blank to check your latest call.",
+        content: "Usage: `/pnl [solana_mint_address]` — leave the mint blank to check your latest tracked coin.",
       };
     }
 
     const caller = await getOrCreateCaller(ctx);
+    let selectedMint = arg1;
+    if (!selectedMint) {
+      const [[latestCall], [latestScan]] = await Promise.all([
+        db
+          .select({ mint: callsTable.mint, calledAt: callsTable.calledAt })
+          .from(callsTable)
+          .where(eq(callsTable.callerId, caller.id))
+          .orderBy(desc(callsTable.calledAt))
+          .limit(1),
+        db
+          .select({ mint: tokenScansTable.mint, scannedAt: tokenScansTable.scannedAt })
+          .from(tokenScansTable)
+          .where(eq(tokenScansTable.scannedByDiscordId, ctx.discordUserId))
+          .orderBy(desc(tokenScansTable.scannedAt))
+          .limit(1),
+      ]);
+
+      if (!latestCall && !latestScan) {
+        return {
+          command: "pnl",
+          content: "You have no scanned coins or calls yet. Use `/scan <mint>` or `/call <mint>` to start tracking one.",
+        };
+      }
+      selectedMint =
+        latestScan &&
+        (!latestCall || latestScan.scannedAt > latestCall.calledAt)
+          ? latestScan.mint
+          : latestCall!.mint;
+    }
+
     const matchingCalls = await db
       .select()
       .from(callsTable)
       .where(
-        arg1
-          ? and(
-              eq(callsTable.callerId, caller.id),
-              eq(callsTable.mint, arg1),
-            )
-          : eq(callsTable.callerId, caller.id),
+        and(
+          eq(callsTable.callerId, caller.id),
+          eq(callsTable.mint, selectedMint),
+        ),
       )
       .orderBy(desc(callsTable.calledAt))
       .limit(1);
     const call = matchingCalls[0];
-    if (!call) {
+    const scanTracking = call
+      ? null
+      : await getPersonalScanTracking(ctx.discordUserId, selectedMint);
+    if (!call && !scanTracking) {
       return {
         command: "pnl",
-        content: arg1
-          ? "You have no recorded call for that mint. Use `/call <mint>` to log your call first."
-          : "You have no recorded calls yet. Use `/call <mint>` to log a coin and start tracking its PnL.",
+        content: `No scan or call is saved for that mint in your account. Use \`/scan ${selectedMint}\` or \`/call ${selectedMint}\` first.`,
       };
     }
 
     let scan: LiveTokenAnalytics;
     try {
-      scan = await scanSolanaTokenLive(call.mint);
+      scan = await scanSolanaTokenLive(selectedMint);
     } catch {
       return {
         command: "pnl",
         content: "I couldn't refresh the live price, so I didn't show a PnL estimate. Try again shortly.",
-        data: { mint: call.mint, refreshed: false },
+        data: { mint: selectedMint, refreshed: false },
       };
     }
 
+    const entryPriceUsd = call?.entryPriceUsd ?? scanTracking!.entryScan.priceUsd;
+    const entryMarketCapUsd =
+      call?.entryMarketCapUsd ?? scanTracking!.entryScan.marketCapUsd;
+    const trackedAt = call?.calledAt ?? scanTracking!.entryScan.scannedAt;
+    const previousBestMultiplier =
+      call?.athMultiplier ?? scanTracking!.bestMultiplier;
     const pnl = calculateCallPnl(
-      call.entryPriceUsd,
+      entryPriceUsd,
       scan.priceUsd,
-      call.athMultiplier,
+      previousBestMultiplier,
     );
     if (!pnl) {
       return {
         command: "pnl",
-        content: "A valid entry and current price are required to calculate this call's PnL.",
-        data: { mint: call.mint, refreshed: false },
+        content: "A valid entry and current price are required to calculate this coin's PnL.",
+        data: { mint: selectedMint, refreshed: false },
       };
     }
 
-    const reachedNewAth = pnl.currentMultiplier > call.athMultiplier;
-    await db
-      .update(callsTable)
-      .set({
-        currentPriceUsd: scan.priceUsd,
-        currentMarketCapUsd: scan.marketCapUsd,
-        currentMultiplier: pnl.currentMultiplier,
-        athMultiplier: pnl.athMultiplier,
-        athPriceUsd: reachedNewAth ? scan.priceUsd : call.athPriceUsd,
-        athMarketCapUsd: reachedNewAth
-          ? scan.marketCapUsd
-          : call.athMarketCapUsd,
-        netReturnPct: pnl.netReturnPct,
-        lastUpdatedAt: new Date(),
-      })
-      .where(eq(callsTable.id, call.id));
-    await syncCallerEligibility(caller.id);
+    if (call) {
+      const reachedNewAth = pnl.currentMultiplier > call.athMultiplier;
+      await db
+        .update(callsTable)
+        .set({
+          currentPriceUsd: scan.priceUsd,
+          currentMarketCapUsd: scan.marketCapUsd,
+          currentMultiplier: pnl.currentMultiplier,
+          athMultiplier: pnl.athMultiplier,
+          athPriceUsd: reachedNewAth ? scan.priceUsd : call.athPriceUsd,
+          athMarketCapUsd: reachedNewAth
+            ? scan.marketCapUsd
+            : call.athMarketCapUsd,
+          netReturnPct: pnl.netReturnPct,
+          lastUpdatedAt: new Date(),
+        })
+        .where(eq(callsTable.id, call.id));
+      await syncCallerEligibility(caller.id);
+    }
+    await saveTokenScanSnapshot(scan, ctx);
 
-    const callAge = formatCallAge(Date.now() - call.calledAt.getTime());
+    const trackedAge = formatCallAge(Date.now() - trackedAt.getTime());
+    const trackingLabel = call ? "Called" : "First scanned";
     const returnColor = pnl.currentMultiplier >= 1 ? 0x22c55e : 0xef4444;
     let imageAttachment: BotCommandResult["imageAttachment"];
     try {
@@ -461,14 +534,15 @@ export async function executeDiscordCommand(
           imageUrl: scan.imageUrl,
           currentMultiplier: pnl.currentMultiplier.toFixed(2),
           bestMultiplier: pnl.athMultiplier.toFixed(2),
-          entryMarketCap: formatCompactUsd(call.entryMarketCapUsd),
-          callAge,
+          entryMarketCap: formatCompactUsd(entryMarketCapUsd),
+          trackingLabel,
+          callAge: trackedAge,
           caller: `${caller.displayName || caller.username} (@${caller.username})`,
-          mint: call.mint,
+          mint: selectedMint,
         }),
       };
     } catch (err) {
-      logger.warn({ err, mint: call.mint }, "PnL card image generation failed");
+      logger.warn({ err, mint: selectedMint }, "PnL card image generation failed");
     }
     return {
       command: "pnl",
@@ -478,7 +552,7 @@ export async function executeDiscordCommand(
       embed: {
         title: `${scan.symbol} — ${pnl.currentMultiplier.toFixed(2)}x`,
         url: scan.links.dexscreener,
-        description: `Called at **${formatCompactUsd(call.entryMarketCapUsd)} MC** · **${callAge} ago** by @${caller.username}`,
+        description: `${trackingLabel} at **${formatCompactUsd(entryMarketCapUsd)} MC** · **${trackedAge} ago** by @${caller.username}`,
         color: returnColor,
         thumbnailUrl: scan.imageUrl ?? undefined,
         fields: [
@@ -489,7 +563,7 @@ export async function executeDiscordCommand(
           },
           {
             name: "Market cap",
-            value: `${formatCompactUsd(call.entryMarketCapUsd)} → **${formatCompactUsd(scan.marketCapUsd)}**`,
+            value: `${formatCompactUsd(entryMarketCapUsd)} → **${formatCompactUsd(scan.marketCapUsd)}**`,
             inline: true,
           },
           {
@@ -499,7 +573,7 @@ export async function executeDiscordCommand(
           },
           {
             name: "Mint",
-            value: `\`${call.mint}\``,
+            value: `\`${selectedMint}\``,
             inline: false,
           },
         ],
@@ -507,8 +581,9 @@ export async function executeDiscordCommand(
         timestamp: scan.fetchedAt,
       },
       data: {
-        callId: call.id,
-        mint: call.mint,
+        ...(call ? { callId: call.id } : {}),
+        source: call ? "call" : "scan",
+        mint: selectedMint,
         currentMultiplier: pnl.currentMultiplier,
         athMultiplier: pnl.athMultiplier,
         netReturnPct: pnl.netReturnPct,
@@ -733,7 +808,7 @@ export async function executeDiscordCommand(
         {
           name: "Caller Analytics, PnL & Certification",
           value:
-            "`/call <mint>` — Log a call (triggers 3-vault buy if certified)\n`/pnl [mint]` — Live multiplier and return for your latest or selected call\n`/hitrate` — Check your 30-day hit rate\n`/lb [7d|30d|all]` — Top callers by hit rate and return\n`/earners [7d|30d|all]` — Top recorded caller payouts\n`/profile [user]` — Check certification gate progress\n`/wallet [address]` — Privately set or check your payout wallet",
+            "`/call <mint>` — Log a call (triggers 3-vault buy if certified)\n`/pnl [mint]` — Live multiplier and return for your latest scanned coin or call\n`/hitrate` — Check your 30-day hit rate\n`/lb [7d|30d|all]` — Top callers by hit rate and return\n`/earners [7d|30d|all]` — Top recorded caller payouts\n`/profile [user]` — Check certification gate progress\n`/wallet [address]` — Privately set or check your payout wallet",
           inline: false,
         },
         {
@@ -840,7 +915,7 @@ export const SLASH_COMMANDS = [
     ),
   new SlashCommandBuilder()
     .setName("pnl")
-    .setDescription("Show the live PnL of your latest or selected call")
+    .setDescription("Show the live PnL of your latest or selected tracked coin")
     .addStringOption((opt) =>
       opt.setName("mint").setDescription("Solana mint from your calls"),
     ),
