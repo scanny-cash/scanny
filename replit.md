@@ -1,45 +1,22 @@
-# [Project name]
+# Solana Memecoin Scanner & 3-Vault Terminal
 
-_Replace the heading above with the project's name, and this line with one sentence describing what this app does for users._
+A Phanes- and Rick-style Solana memecoin Discord scanner bot and web terminal with caller hit-rate analytics, a 30-call certification gate with manual admin approval, three simulated Solana trading vaults, a 25% realized net-profit caller payout ledger, and a single Pump.fun fee-collector equal-third splitter.
 
 ## Run & Operate
 
-- `pnpm --filter @workspace/api-server run dev` — run the API server (port 5000)
-- `pnpm run typecheck` — full typecheck across all packages
-- `pnpm run build` — typecheck + build all packages
-- `pnpm --filter @workspace/api-spec run codegen` — regenerate API hooks and Zod schemas from the OpenAPI spec
-- `pnpm --filter @workspace/db run push` — push DB schema changes (dev only)
-- Required env: `DATABASE_URL` — Postgres connection string
-
-## Stack
-
-- pnpm workspaces, Node.js 24, TypeScript 5.9
-- API: Express 5
-- DB: PostgreSQL + Drizzle ORM
-- Validation: Zod (`zod/v4`), `drizzle-zod`
-- API codegen: Orval (from OpenAPI spec)
-- Build: esbuild (CJS bundle)
+- `pnpm --filter @workspace/api-server run dev` — API server & Discord bot (port 8080)
+- `pnpm --filter @workspace/scanner-dashboard run dev` — Web dashboard (Vite React)
+- `pnpm --filter @workspace/api-server exec vitest run` — Automated scanner, certification, fee-split, and payout accounting tests
+- `pnpm --filter @workspace/db run push-force` — Push Drizzle PostgreSQL schema
+- Required env: `DATABASE_URL` — PostgreSQL connection string
+- Optional env: `DISCORD_BOT_TOKEN` — Connects the bot to a live Discord server (without it, all Phanes/Rick commands run via the API and Dashboard Discord Simulator); `SOLANA_RPC_URL` — Custom Solana RPC endpoint (defaults to public mainnet-beta RPC)
 
 ## Where things live
 
-_Populate as you build — short repo map plus pointers to the source-of-truth file for DB schema, API contracts, theme files, etc._
-
-## Architecture decisions
-
-_Populate as you build — non-obvious choices a reader couldn't infer from the code (3-5 bullets)._
-
-## Product
-
-_Describe the high-level user-facing capabilities of this app once they exist._
-
-## User preferences
-
-_Populate as you build — explicit user instructions worth remembering across sessions._
-
-## Gotchas
-
-_Populate as you build — sharp edges, "always run X before Y" rules._
-
-## Pointers
-
-- See the `pnpm-workspace` skill for workspace structure, TypeScript setup, and package details
+- `lib/db/src/schema/index.ts` — PostgreSQL tables (`callers`, `token_scans`, `calls`, `vaults`, `treasury_config`, `fee_splits`, `vault_positions`, `caller_payouts`, `certification_audit_log`)
+- `artifacts/api-server/src/services/solanaScanner.ts` — Live Solana scanner (DexScreener, RugCheck, Solana RPC) and Phanes/Rick embed builder
+- `artifacts/api-server/src/services/certificationEngine.ts` — 30-call / 24h age / 30d window / ≥60% hit rate / >0% aggregate return gate, leaderboards, and manual admin approval
+- `artifacts/api-server/src/services/treasuryVaultEngine.ts` — Integer-lamport equal-third fee splitter, 3-vault simulated trading, and 25% realized net-profit caller payout ledger
+- `artifacts/api-server/src/services/discordBot.ts` — `discord.js` bot (`/scan`, `/x`, `/holders`, `/call`, `/lb`, `/profile`, `/vaults`, `/treasury`, `/help`, plus auto-CA detection) and shared command simulator
+- `artifacts/api-server/src/routes/scanner.ts` — Express 5 REST API routes (`/api/overview`, `/api/scanner/scan`, `/api/discord/simulate`, `/api/callers/leaderboard`, `/api/callers/:id/certify`, `/api/vaults`, `/api/vaults/positions/:id/close`, `/api/treasury`, `/api/treasury/fee-split`)
+- `artifacts/scanner-dashboard/` — Previewable React + Tailwind web terminal

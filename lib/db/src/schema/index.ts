@@ -1,20 +1,261 @@
-// Export your models here. Add one export per file
-// export * from "./posts";
-//
-// Each model/table should ideally be split into different files.
-// Each model/table should define a Drizzle table, insert schema, and types:
-//
-//   import { pgTable, text, serial } from "drizzle-orm/pg-core";
-//   import { createInsertSchema } from "drizzle-zod";
-//   import { z } from "zod/v4";
-//
-//   export const postsTable = pgTable("posts", {
-//     id: serial("id").primaryKey(),
-//     title: text("title").notNull(),
-//   });
-//
-//   export const insertPostSchema = createInsertSchema(postsTable).omit({ id: true });
-//   export type InsertPost = z.infer<typeof insertPostSchema>;
-//   export type Post = typeof postsTable.$inferSelect;
+import {
+  pgTable,
+  serial,
+  text,
+  integer,
+  doublePrecision,
+  boolean,
+  timestamp,
+  bigint,
+  jsonb,
+} from "drizzle-orm/pg-core";
 
-export {}
+export const callersTable = pgTable("callers", {
+  id: serial("id").primaryKey(),
+  discordUserId: text("discord_user_id").notNull().unique(),
+  username: text("username").notNull(),
+  displayName: text("display_name").notNull(),
+  avatarUrl: text("avatar_url"),
+  guildId: text("guild_id").notNull().default("default-guild"),
+  payoutWallet: text("payout_wallet"),
+  certificationStatus: text("certification_status")
+    .notNull()
+    .default("unqualified"), // unqualified | eligible | certified | revoked
+  certifiedAt: timestamp("certified_at"),
+  certifiedBy: text("certified_by"),
+  certificationNotes: text("certification_notes"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});
+
+export const tokenScansTable = pgTable("token_scans", {
+  id: serial("id").primaryKey(),
+  mint: text("mint").notNull(),
+  symbol: text("symbol").notNull(),
+  name: text("name").notNull(),
+  pairAddress: text("pair_address"),
+  dexId: text("dex_id"),
+  priceUsd: doublePrecision("price_usd").notNull(),
+  marketCapUsd: doublePrecision("market_cap_usd").notNull(),
+  fdvUsd: doublePrecision("fdv_usd"),
+  liquidityUsd: doublePrecision("liquidity_usd").notNull(),
+  volume5mUsd: doublePrecision("volume_5m_usd").notNull().default(0),
+  volume1hUsd: doublePrecision("volume_1h_usd").notNull().default(0),
+  volume6hUsd: doublePrecision("volume_6h_usd").notNull().default(0),
+  volume24hUsd: doublePrecision("volume_24h_usd").notNull().default(0),
+  priceChange5m: doublePrecision("price_change_5m").notNull().default(0),
+  priceChange1h: doublePrecision("price_change_1h").notNull().default(0),
+  priceChange6h: doublePrecision("price_change_6h").notNull().default(0),
+  priceChange24h: doublePrecision("price_change_24h").notNull().default(0),
+  buys24h: integer("buys_24h").notNull().default(0),
+  sells24h: integer("sells_24h").notNull().default(0),
+  top10HolderPct: doublePrecision("top10_holder_pct"),
+  riskScore: integer("risk_score"),
+  riskLevel: text("risk_level").notNull().default("medium"),
+  riskFlags: jsonb("risk_flags").$type<string[]>().notNull().default([]),
+  mintAuthorityRevoked: boolean("mint_authority_revoked"),
+  freezeAuthorityRevoked: boolean("freeze_authority_revoked"),
+  lpBurnedPct: doublePrecision("lp_burned_pct"),
+  isPumpFun: boolean("is_pump_fun").notNull().default(false),
+  pairCreatedAt: timestamp("pair_created_at"),
+  rawSnapshot: jsonb("raw_snapshot").$type<Record<string, unknown>>(),
+  scannedByDiscordId: text("scanned_by_discord_id"),
+  channelId: text("channel_id"),
+  scannedAt: timestamp("scanned_at").notNull().defaultNow(),
+});
+
+export const callsTable = pgTable("calls", {
+  id: serial("id").primaryKey(),
+  callerId: integer("caller_id")
+    .notNull()
+    .references(() => callersTable.id, { onDelete: "cascade" }),
+  mint: text("mint").notNull(),
+  symbol: text("symbol").notNull(),
+  name: text("name").notNull(),
+  guildId: text("guild_id").notNull().default("default-guild"),
+  channelId: text("channel_id").notNull().default("#alpha-calls"),
+  messageId: text("message_id"),
+  entryPriceUsd: doublePrecision("entry_price_usd").notNull(),
+  entryMarketCapUsd: doublePrecision("entry_market_cap_usd").notNull(),
+  currentPriceUsd: doublePrecision("current_price_usd").notNull(),
+  currentMarketCapUsd: doublePrecision("current_market_cap_usd").notNull(),
+  athPriceUsd: doublePrecision("ath_price_usd").notNull(),
+  athMarketCapUsd: doublePrecision("ath_market_cap_usd").notNull(),
+  currentMultiplier: doublePrecision("current_multiplier").notNull().default(1),
+  athMultiplier: doublePrecision("ath_multiplier").notNull().default(1),
+  netReturnPct: doublePrecision("net_return_pct").notNull().default(0),
+  isFirstCall: boolean("is_first_call").notNull().default(true),
+  triggeredVaultBuy: boolean("triggered_vault_buy").notNull().default(false),
+  calledAt: timestamp("called_at").notNull().defaultNow(),
+  lastUpdatedAt: timestamp("last_updated_at").notNull().defaultNow(),
+});
+
+export const vaultsTable = pgTable("vaults", {
+  id: serial("id").primaryKey(),
+  slug: text("slug").notNull().unique(),
+  name: text("name").notNull(),
+  walletAddress: text("wallet_address").notNull().unique(),
+  strategy: text("strategy").notNull(),
+  balanceLamports: bigint("balance_lamports", { mode: "number" })
+    .notNull()
+    .default(0),
+  allocatedLamports: bigint("allocated_lamports", { mode: "number" })
+    .notNull()
+    .default(0),
+  totalDepositedLamports: bigint("total_deposited_lamports", { mode: "number" })
+    .notNull()
+    .default(0),
+  realizedPnlLamports: bigint("realized_pnl_lamports", { mode: "number" })
+    .notNull()
+    .default(0),
+  totalCallerPayoutsLamports: bigint("total_caller_payouts_lamports", {
+    mode: "number",
+  })
+    .notNull()
+    .default(0),
+  allocationPerTradeBps: integer("allocation_per_trade_bps")
+    .notNull()
+    .default(500),
+  isActive: boolean("is_active").notNull().default(true),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+});
+
+export const treasuryConfigTable = pgTable("treasury_config", {
+  id: serial("id").primaryKey(),
+  feeCollectorWallet: text("fee_collector_wallet").notNull(),
+  fundingTokenMint: text("funding_token_mint"),
+  fundingPlatform: text("funding_platform").notNull().default("pump.fun"),
+  callerProfitShareBps: integer("caller_profit_share_bps")
+    .notNull()
+    .default(2500),
+  simulatedSlippageBps: integer("simulated_slippage_bps").notNull().default(75),
+  simulatedDexFeeBps: integer("simulated_dex_fee_bps").notNull().default(25),
+  simulatedNetworkFeeLamports: bigint("simulated_network_fee_lamports", {
+    mode: "number",
+  })
+    .notNull()
+    .default(150000),
+  solPriceUsd: doublePrecision("sol_price_usd").notNull().default(180),
+  undistributedRemainderLamports: bigint("undistributed_remainder_lamports", {
+    mode: "number",
+  })
+    .notNull()
+    .default(0),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});
+
+export interface VaultAllocationEntry {
+  vaultId: number;
+  vaultSlug: string;
+  vaultName: string;
+  walletAddress: string;
+  amountLamports: number;
+}
+
+export const feeSplitsTable = pgTable("fee_splits", {
+  id: serial("id").primaryKey(),
+  sourceLabel: text("source_label").notNull(),
+  sourceTxSignature: text("source_tx_signature"),
+  grossAmountLamports: bigint("gross_amount_lamports", {
+    mode: "number",
+  }).notNull(),
+  carryInRemainderLamports: bigint("carry_in_remainder_lamports", {
+    mode: "number",
+  })
+    .notNull()
+    .default(0),
+  perVaultLamports: bigint("per_vault_lamports", { mode: "number" }).notNull(),
+  carryOutRemainderLamports: bigint("carry_out_remainder_lamports", {
+    mode: "number",
+  })
+    .notNull()
+    .default(0),
+  vaultAllocations: jsonb("vault_allocations")
+    .$type<VaultAllocationEntry[]>()
+    .notNull(),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+});
+
+export const vaultPositionsTable = pgTable("vault_positions", {
+  id: serial("id").primaryKey(),
+  vaultId: integer("vault_id")
+    .notNull()
+    .references(() => vaultsTable.id, { onDelete: "cascade" }),
+  callId: integer("call_id")
+    .notNull()
+    .references(() => callsTable.id, { onDelete: "cascade" }),
+  callerId: integer("caller_id")
+    .notNull()
+    .references(() => callersTable.id, { onDelete: "cascade" }),
+  mint: text("mint").notNull(),
+  symbol: text("symbol").notNull(),
+  status: text("status").notNull().default("open"), // open | closed
+  entryPriceUsd: doublePrecision("entry_price_usd").notNull(),
+  currentPriceUsd: doublePrecision("current_price_usd").notNull(),
+  exitPriceUsd: doublePrecision("exit_price_usd"),
+  costBasisLamports: bigint("cost_basis_lamports", {
+    mode: "number",
+  }).notNull(),
+  entryFeeLamports: bigint("entry_fee_lamports", { mode: "number" }).notNull(),
+  exitFeeLamports: bigint("exit_fee_lamports", { mode: "number" })
+    .notNull()
+    .default(0),
+  tokensAcquired: doublePrecision("tokens_acquired").notNull(),
+  grossProceedsLamports: bigint("gross_proceeds_lamports", { mode: "number" }),
+  realizedNetProfitLamports: bigint("realized_net_profit_lamports", {
+    mode: "number",
+  }),
+  callerPayoutLamports: bigint("caller_payout_lamports", { mode: "number" })
+    .notNull()
+    .default(0),
+  vaultRetainedLamports: bigint("vault_retained_lamports", { mode: "number" })
+    .notNull()
+    .default(0),
+  openedAt: timestamp("opened_at").notNull().defaultNow(),
+  closedAt: timestamp("closed_at"),
+});
+
+export const callerPayoutsTable = pgTable("caller_payouts", {
+  id: serial("id").primaryKey(),
+  callerId: integer("caller_id")
+    .notNull()
+    .references(() => callersTable.id, { onDelete: "cascade" }),
+  vaultId: integer("vault_id")
+    .notNull()
+    .references(() => vaultsTable.id, { onDelete: "cascade" }),
+  positionId: integer("position_id")
+    .notNull()
+    .references(() => vaultPositionsTable.id, { onDelete: "cascade" }),
+  realizedNetProfitLamports: bigint("realized_net_profit_lamports", {
+    mode: "number",
+  }).notNull(),
+  payoutLamports: bigint("payout_lamports", { mode: "number" }).notNull(),
+  shareBps: integer("share_bps").notNull().default(2500),
+  status: text("status").notNull().default("simulated_settled"),
+  payoutWallet: text("payout_wallet"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+});
+
+export const certificationAuditLogTable = pgTable("certification_audit_log", {
+  id: serial("id").primaryKey(),
+  callerId: integer("caller_id")
+    .notNull()
+    .references(() => callersTable.id, { onDelete: "cascade" }),
+  previousStatus: text("previous_status").notNull(),
+  newStatus: text("new_status").notNull(),
+  actor: text("actor").notNull(),
+  reason: text("reason"),
+  metricsSnapshot: jsonb("metrics_snapshot").$type<Record<string, unknown>>(),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+});
+
+export type Caller = typeof callersTable.$inferSelect;
+export type TokenScan = typeof tokenScansTable.$inferSelect;
+export type Call = typeof callsTable.$inferSelect;
+export type Vault = typeof vaultsTable.$inferSelect;
+export type TreasuryConfig = typeof treasuryConfigTable.$inferSelect;
+export type FeeSplit = typeof feeSplitsTable.$inferSelect;
+export type VaultPosition = typeof vaultPositionsTable.$inferSelect;
+export type CallerPayout = typeof callerPayoutsTable.$inferSelect;
+export type CertificationAuditLog =
+  typeof certificationAuditLogTable.$inferSelect;

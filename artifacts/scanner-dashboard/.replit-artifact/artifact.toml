@@ -1,0 +1,23 @@
+kind = "web"
+previewPath = "/"
+title = "Solana Scanner & Vaults"
+version = "1.0.0"
+id = "artifacts/scanner-dashboard"
+router = "path"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 18428
+
+[services.development]
+run = "pnpm --filter @workspace/scanner-dashboard run dev"
+
+[services.production]
+serve = "static"
+publicDir = "artifacts/scanner-dashboard/dist"
+build = "pnpm --filter @workspace/scanner-dashboard run build"
+
+[services.env]
+PORT = "18428"
+BASE_PATH = "/"

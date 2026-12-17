@@ -1,5 +1,7 @@
 import app from "./app";
 import { logger } from "./lib/logger";
+import { ensureSeededTreasuryAndDemoData } from "./services/treasuryVaultEngine";
+import { startDiscordBotIfConfigured } from "./services/discordBot";
 
 const rawPort = process.env["PORT"];
 
@@ -22,4 +24,9 @@ app.listen(port, (err) => {
   }
 
   logger.info({ port }, "Server listening");
+  void ensureSeededTreasuryAndDemoData()
+    .then(() => startDiscordBotIfConfigured())
+    .catch((bootErr) => {
+      logger.error({ err: bootErr }, "Background bootstrap error");
+    });
 });

@@ -1,0 +1,684 @@
+import {
+  Client,
+  GatewayIntentBits,
+  EmbedBuilder,
+  REST,
+  Routes,
+  SlashCommandBuilder,
+  type ChatInputCommandInteraction,
+} from "discord.js";
+import { db } from "@workspace/db";
+import {
+  callersTable,
+  callsTable,
+  tokenScansTable,
+} from "@workspace/db/schema";
+import { eq, desc } from "drizzle-orm";
+import {
+  buildPhanesRickEmbed,
+  extractSolanaAddresses,
+  formatCompactUsd,
+  formatPct,
+  isValidSolanaAddress,
+  scanSolanaTokenLive,
+  type LiveTokenAnalytics,
+  type PhanesRickEmbedPayload,
+} from "./solanaScanner";
+import {
+  evaluateCallerCertification,
+  getFullLeaderboard,
+  syncCallerEligibility,
+} from "./certificationEngine";
+import {
+  executeVaultBuysForCertifiedCall,
+  getTreasuryOverview,
+  lamportsToSol,
+} from "./treasuryVaultEngine";
+import { logger } from "../lib/logger";
+
+export interface BotCommandContext {
+  discordUserId: string;
+  username: string;
+  displayName?: string;
+  channelId?: string;
+  guildId?: string;
+}
+
+export interface BotCommandResult {
+  command: string;
+  content?: string;
+  embed?: PhanesRickEmbedPayload;
+  scan?: LiveTokenAnalytics;
+  data?: Record<string, unknown>;
+}
+
+async function getOrCreateCaller(ctx: BotCommandContext) {
+  const existing = await db
+    .select()
+    .from(callersTable)
+    .where(eq(callersTable.discordUserId, ctx.discordUserId))
+    .limit(1);
+  if (existing.length > 0) return existing[0]!;
+
+  const [created] = await db
+    .insert(callersTable)
+    .values({
+      discordUserId: ctx.discordUserId,
+      username: ctx.username,
+      displayName: ctx.displayName || ctx.username,
+      guildId: ctx.guildId || "default-guild",
+      certificationStatus: "unqualified",
+    })
+    .returning();
+  return created!;
+}
+
+export async function recordLiveScanAndCall(params: {
+  mint: string;
+  ctx: BotCommandContext;
+  logAsCall: boolean;
+}) {
+  const scan = await scanSolanaTokenLive(params.mint);
+
+  await db.insert(tokenScansTable).values({
+    mint: scan.mint,
+    symbol: scan.symbol,
+    name: scan.name,
+    pairAddress: scan.pairAddress,
+    dexId: scan.dexId,
+    priceUsd: scan.priceUsd,
+    marketCapUsd: scan.marketCapUsd,
+    fdvUsd: scan.fdvUsd,
+    liquidityUsd: scan.liquidityUsd,
+    volume5mUsd: scan.volume5mUsd,
+    volume1hUsd: scan.volume1hUsd,
+    volume6hUsd: scan.volume6hUsd,
+    volume24hUsd: scan.volume24hUsd,
+    priceChange5m: scan.priceChange5m,
+    priceChange1h: scan.priceChange1h,
+    priceChange6h: scan.priceChange6h,
+    priceChange24h: scan.priceChange24h,
+    buys24h: scan.buys24h,
+    sells24h: scan.sells24h,
+    top10HolderPct: scan.top10HolderPct,
+    riskScore: scan.riskScore,
+    riskLevel: scan.riskLevel,
+    riskFlags: scan.riskFlags,
+    mintAuthorityRevoked: scan.mintAuthorityRevoked,
+    freezeAuthorityRevoked: scan.freezeAuthorityRevoked,
+    lpBurnedPct: scan.lpBurnedPct,
+    isPumpFun: scan.isPumpFun,
+    pairCreatedAt: scan.pairCreatedAt ? new Date(scan.pairCreatedAt) : null,
+    rawSnapshot: scan as unknown as Record<string, unknown>,
+    scannedByDiscordId: params.ctx.discordUserId,
+    channelId: params.ctx.channelId ?? "#scanner",
+  });
+
+  if (!params.logAsCall) {
+    // Check if there is an existing first call for this mint to show Phanes/Rick first-caller attribution
+    const priorCalls = await db
+      .select()
+      .from(callsTable)
+      .where(eq(callsTable.mint, scan.mint))
+      .orderBy(callsTable.calledAt)
+      .limit(1);
+
+    let callContext;
+    if (priorCalls.length > 0) {
+      const first = priorCalls[0]!;
+      const [firstCaller] = await db
+        .select()
+        .from(callersTable)
+        .where(eq(callersTable.id, first.callerId));
+      const mult =
+        first.entryPriceUsd > 0 ? scan.priceUsd / first.entryPriceUsd : 1;
+      const athMult = Math.max(first.athMultiplier, mult);
+      callContext = {
+        firstCallerName: firstCaller?.displayName || firstCaller?.username || "Caller",
+        firstCallMcUsd: first.entryMarketCapUsd,
+        athMultiplier: athMult,
+        callerCertified: firstCaller?.certificationStatus === "certified",
+        vaultBuyTriggered: first.triggeredVaultBuy,
+      };
+    }
+
+    return {
+      scan,
+      embed: buildPhanesRickEmbed(scan, callContext),
+      call: null,
+      vaultBuy: null,
+    };
+  }
+
+  const caller = await getOrCreateCaller(params.ctx);
+  const existingForMint = await db
+    .select()
+    .from(callsTable)
+    .where(eq(callsTable.mint, scan.mint))
+    .limit(1);
+
+  const [call] = await db
+    .insert(callsTable)
+    .values({
+      callerId: caller.id,
+      mint: scan.mint,
+      symbol: scan.symbol,
+      name: scan.name,
+      guildId: params.ctx.guildId ?? "default-guild",
+      channelId: params.ctx.channelId ?? "#alpha-calls",
+      entryPriceUsd: scan.priceUsd,
+      entryMarketCapUsd: scan.marketCapUsd,
+      currentPriceUsd: scan.priceUsd,
+      currentMarketCapUsd: scan.marketCapUsd,
+      athPriceUsd: scan.priceUsd,
+      athMarketCapUsd: scan.marketCapUsd,
+      currentMultiplier: 1,
+      athMultiplier: 1,
+      netReturnPct: 0,
+      isFirstCall: existingForMint.length === 0,
+      triggeredVaultBuy: false,
+    })
+    .returning();
+
+  await syncCallerEligibility(caller.id);
+  const vaultBuy = await executeVaultBuysForCertifiedCall(call!.id);
+
+  const embed = buildPhanesRickEmbed(scan, {
+    firstCallerName: caller.displayName,
+    firstCallMcUsd: call!.entryMarketCapUsd,
+    athMultiplier: 1,
+    callerCertified: caller.certificationStatus === "certified",
+    vaultBuyTriggered: vaultBuy.executed,
+  });
+
+  return { scan, embed, call: call!, vaultBuy };
+}
+
+export async function executeDiscordCommand(
+  rawInput: string,
+  ctx: BotCommandContext,
+): Promise<BotCommandResult> {
+  const trimmed = rawInput.trim();
+  const parts = trimmed.split(/\s+/);
+  const rawCmd = (parts[0] ?? "").toLowerCase();
+  const arg1 = parts[1];
+
+  // Auto-CA detection (just like Phanes & Rick when someone drops a Solana CA in chat)
+  if (!rawCmd.startsWith("/") && !rawCmd.startsWith("!")) {
+    const addresses = extractSolanaAddresses(trimmed);
+    if (addresses.length > 0) {
+      const result = await recordLiveScanAndCall({
+        mint: addresses[0]!,
+        ctx,
+        logAsCall: false,
+      });
+      return {
+        command: "auto_scan",
+        scan: result.scan,
+        embed: result.embed,
+      };
+    }
+  }
+
+  const cmd = rawCmd.replace(/^[/!]/, "");
+
+  if (cmd === "scan" || cmd === "x" || cmd === "dp" || cmd === "holders") {
+    if (!arg1 || !isValidSolanaAddress(arg1)) {
+      return {
+        command: cmd,
+        content: `Usage: \`/${cmd} <solana_mint_address>\` (e.g. \`/${cmd} DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263\`)`,
+      };
+    }
+    const result = await recordLiveScanAndCall({
+      mint: arg1,
+      ctx,
+      logAsCall: false,
+    });
+    if (cmd === "holders") {
+      return {
+        command: "holders",
+        scan: result.scan,
+        embed: {
+          title: `Holder & Security Audit — ${result.scan.name} ($${result.scan.symbol})`,
+          url: result.scan.links.rugcheck,
+          description: `Mint: \`${result.scan.mint}\``,
+          color: result.embed.color,
+          fields: [
+            {
+              name: "Holder Distribution",
+              value: `Top 10 Holders: **${result.scan.top10HolderPct !== null ? `${result.scan.top10HolderPct}%` : "N/A"}**`,
+              inline: true,
+            },
+            {
+              name: "Authorities",
+              value: `Mint Auth: **${result.scan.mintAuthorityRevoked === false ? "Active" : "Revoked"}**\nFreeze Auth: **${result.scan.freezeAuthorityRevoked === false ? "Active" : "Revoked"}**`,
+              inline: true,
+            },
+            {
+              name: "Risk Flags",
+              value:
+                result.scan.riskFlags.length > 0
+                  ? result.scan.riskFlags.map((f) => `• ${f}`).join("\n")
+                  : "No active risk flags detected.",
+              inline: false,
+            },
+          ],
+          footerText: `Sources: ${result.scan.dataSources.join(", ")}`,
+          timestamp: result.scan.fetchedAt,
+        },
+      };
+    }
+    return {
+      command: cmd,
+      scan: result.scan,
+      embed: result.embed,
+    };
+  }
+
+  if (cmd === "call") {
+    if (!arg1 || !isValidSolanaAddress(arg1)) {
+      return {
+        command: "call",
+        content: "Usage: `/call <solana_mint_address>` — logs your call and triggers 3-vault simulated buys if certified.",
+      };
+    }
+    const result = await recordLiveScanAndCall({
+      mint: arg1,
+      ctx,
+      logAsCall: true,
+    });
+    return {
+      command: "call",
+      scan: result.scan,
+      embed: result.embed,
+      data: {
+        callId: result.call?.id,
+        vaultBuyExecuted: result.vaultBuy?.executed ?? false,
+        positionsOpened: result.vaultBuy?.positions.length ?? 0,
+      },
+    };
+  }
+
+  if (cmd === "lb" || cmd === "top") {
+    const tf =
+      arg1 === "7d" || arg1 === "30d" || arg1 === "all" ? arg1 : "30d";
+    const entries = await getFullLeaderboard({ timeframe: tf });
+    const lines = entries.slice(0, 10).map((e) => {
+      const badge =
+        e.caller.certificationStatus === "certified"
+          ? "[CERTIFIED]"
+          : e.caller.certificationStatus === "eligible"
+            ? "[ELIGIBLE]"
+            : "";
+      return `**#${e.rank}** @${e.caller.username} ${badge} — Hit: **${e.hitRatePct}%** | Ret: **${formatPct(e.aggregateReturnPct)}** | Calls: **${e.totalCalls}** | Best ATH: **${e.bestAthMultiplier}x**`;
+    });
+
+    return {
+      command: "lb",
+      embed: {
+        title: `Caller Leaderboard (${tf.toUpperCase()})`,
+        url: "https://dexscreener.com/solana",
+        description:
+          lines.length > 0 ? lines.join("\n") : "No calls recorded yet.",
+        color: 0x3b82f6,
+        fields: [
+          {
+            name: "Certification Gate",
+            value:
+              "30 calls aged ≥24h in 30d • ≥60% net-positive • >0% aggregate return • Manual Admin Approval",
+            inline: false,
+          },
+        ],
+        footerText: "Certified callers earn 25% of realized net profit from 3 Solana vaults",
+        timestamp: new Date().toISOString(),
+      },
+      data: { timeframe: tf, count: entries.length },
+    };
+  }
+
+  if (cmd === "profile" || cmd === "calls") {
+    const targetUsername = arg1?.replace(/^@/, "");
+    let caller;
+    if (targetUsername) {
+      const rows = await db
+        .select()
+        .from(callersTable)
+        .where(eq(callersTable.username, targetUsername))
+        .limit(1);
+      caller = rows[0];
+    } else {
+      caller = await getOrCreateCaller(ctx);
+    }
+
+    if (!caller) {
+      return {
+        command: "profile",
+        content: `Caller @${targetUsername} not found.`,
+      };
+    }
+
+    const calls = await db
+      .select()
+      .from(callsTable)
+      .where(eq(callsTable.callerId, caller.id))
+      .orderBy(desc(callsTable.calledAt));
+    const evalRes = evaluateCallerCertification(calls);
+
+    return {
+      command: "profile",
+      embed: {
+        title: `Caller Profile — ${caller.displayName} (@${caller.username})`,
+        url: "https://solscan.io",
+        description: `Status: **${caller.certificationStatus.toUpperCase()}**`,
+        color:
+          caller.certificationStatus === "certified"
+            ? 0x10b981
+            : caller.certificationStatus === "eligible"
+              ? 0xf59e0b
+              : 0x64748b,
+        fields: [
+          {
+            name: "30d Qualifying Calls (≥24h old)",
+            value: `**${evalRes.qualifyingCallsCount} / 30** (${evalRes.meetsCallCount ? "PASS" : "NEED MORE"})`,
+            inline: true,
+          },
+          {
+            name: "Hit Rate",
+            value: `**${evalRes.hitRatePct}%** (≥60% ${evalRes.meetsHitRate ? "PASS" : "FAIL"})`,
+            inline: true,
+          },
+          {
+            name: "Aggregate Return",
+            value: `**${formatPct(evalRes.aggregateReturnPct)}** (${evalRes.meetsAggregateReturn ? "PASS" : "FAIL"})`,
+            inline: true,
+          },
+        ],
+        footerText: `Best ATH: ${evalRes.bestAthMultiplier}x • Avg ATH: ${evalRes.avgAthMultiplier}x`,
+        timestamp: new Date().toISOString(),
+      },
+      data: { caller, evaluation: evalRes },
+    };
+  }
+
+  if (cmd === "vaults" || cmd === "treasury") {
+    const overview = await getTreasuryOverview();
+    return {
+      command: cmd,
+      embed: {
+        title:
+          cmd === "treasury"
+            ? "Pump.fun Fee Collector & Equal-Third Splitter"
+            : "Three Solana Trading Vaults (Simulation)",
+        url: "https://solscan.io",
+        description: `Fee Collector: \`${overview.config.feeCollectorWallet}\`\nSplit Rule: **Equal Thirds (33.33% each)** • Caller Share: **${overview.config.callerProfitShareBps / 100}% of Realized Net Profit**`,
+        color: 0x8b5cf6,
+        fields: overview.vaults.map((v) => ({
+          name: `${v.name} (${v.slug})`,
+          value: [
+            `Available: **${lamportsToSol(v.balanceLamports)} SOL**`,
+            `In Positions: **${lamportsToSol(v.allocatedLamports)} SOL**`,
+            `Realized PnL: **${lamportsToSol(v.realizedPnlLamports)} SOL**`,
+            `25% Payouts: **${lamportsToSol(v.totalCallerPayoutsLamports)} SOL**`,
+          ].join("\n"),
+          inline: true,
+        })),
+        footerText: `Total Deposited: ${overview.totals.totalDepositedSol} SOL • Carry Remainder: ${overview.totals.undistributedRemainderLamports} lamports`,
+        timestamp: new Date().toISOString(),
+      },
+      data: { totals: overview.totals },
+    };
+  }
+
+  return {
+    command: "help",
+    embed: {
+      title: "Solana Memecoin Scanner & Vault Bot — Commands",
+      url: "https://dexscreener.com/solana",
+      description:
+        "Phanes & Rick-style live Solana scanning + Certified Caller 3-Vault Monetization (25% Realized Net Profit Share).",
+      color: 0x06b6d4,
+      fields: [
+        {
+          name: "Scanning (Live Solana Data)",
+          value:
+            "`/scan <mint>` — Full Phanes/Rick scan\n`/x <mint>` — Quick token lookup\n`/holders <mint>` — Top 10 holders & RugCheck audit\n*Or paste any Solana CA directly in chat*",
+          inline: false,
+        },
+        {
+          name: "Caller Analytics & Certification",
+          value:
+            "`/call <mint>` — Log a call (triggers 3-vault buy if certified)\n`/lb [7d|30d|all]` — Server caller leaderboard\n`/profile [user]` — Check certification gate progress",
+          inline: false,
+        },
+        {
+          name: "3-Vault Treasury",
+          value:
+            "`/vaults` — Live balances, PnL, and 25% caller payouts\n`/treasury` — Pump.fun fee-collector equal-third split status",
+          inline: false,
+        },
+      ],
+      footerText: "Simulation Mode Active • Real Mainnet Trades Disabled",
+      timestamp: new Date().toISOString(),
+    },
+  };
+}
+
+function toDiscordJsEmbed(payload: PhanesRickEmbedPayload): EmbedBuilder {
+  const builder = new EmbedBuilder()
+    .setTitle(payload.title)
+    .setURL(payload.url)
+    .setDescription(payload.description)
+    .setColor(payload.color)
+    .setFooter({ text: payload.footerText })
+    .setTimestamp(new Date(payload.timestamp));
+
+  if (payload.thumbnailUrl) {
+    builder.setThumbnail(payload.thumbnailUrl);
+  }
+  for (const field of payload.fields) {
+    builder.addFields({
+      name: field.name,
+      value: field.value,
+      inline: field.inline ?? false,
+    });
+  }
+  return builder;
+}
+
+export const SLASH_COMMANDS = [
+  new SlashCommandBuilder()
+    .setName("scan")
+    .setDescription("Full Phanes/Rick-style live Solana token scan")
+    .addStringOption((opt) =>
+      opt.setName("mint").setDescription("Solana token mint address").setRequired(true),
+    ),
+  new SlashCommandBuilder()
+    .setName("x")
+    .setDescription("Quick Solana token scan")
+    .addStringOption((opt) =>
+      opt.setName("mint").setDescription("Solana token mint address").setRequired(true),
+    ),
+  new SlashCommandBuilder()
+    .setName("holders")
+    .setDescription("Holder concentration & RugCheck authority audit")
+    .addStringOption((opt) =>
+      opt.setName("mint").setDescription("Solana token mint address").setRequired(true),
+    ),
+  new SlashCommandBuilder()
+    .setName("call")
+    .setDescription("Log a memecoin call (triggers 3-vault simulated buy if certified)")
+    .addStringOption((opt) =>
+      opt.setName("mint").setDescription("Solana token mint address").setRequired(true),
+    ),
+  new SlashCommandBuilder()
+    .setName("lb")
+    .setDescription("Caller hit-rate and return leaderboard")
+    .addStringOption((opt) =>
+      opt
+        .setName("timeframe")
+        .setDescription("Timeframe")
+        .addChoices(
+          { name: "7 Days", value: "7d" },
+          { name: "30 Days", value: "30d" },
+          { name: "All Time", value: "all" },
+        ),
+    ),
+  new SlashCommandBuilder()
+    .setName("profile")
+    .setDescription("Check caller stats and certification gate progress")
+    .addStringOption((opt) =>
+      opt.setName("username").setDescription("Caller username"),
+    ),
+  new SlashCommandBuilder()
+    .setName("vaults")
+    .setDescription("View the 3 Solana vaults, PnL, and 25% caller payouts"),
+  new SlashCommandBuilder()
+    .setName("treasury")
+    .setDescription("View Pump.fun fee-collector wallet and equal-third splits"),
+  new SlashCommandBuilder()
+    .setName("help")
+    .setDescription("Show all scanner and vault commands"),
+];
+
+let botStatus: {
+  connected: boolean;
+  mode: "live_discord" | "simulator_ready";
+  botTag: string | null;
+  guildCount: number;
+  lastError: string | null;
+} = {
+  connected: false,
+  mode: "simulator_ready",
+  botTag: null,
+  guildCount: 0,
+  lastError: null,
+};
+
+export function getDiscordBotStatus() {
+  return botStatus;
+}
+
+export async function startDiscordBotIfConfigured(): Promise<void> {
+  const token = process.env["DISCORD_BOT_TOKEN"];
+  if (!token) {
+    botStatus = {
+      connected: false,
+      mode: "simulator_ready",
+      botTag: null,
+      guildCount: 0,
+      lastError: null,
+    };
+    logger.info(
+      "DISCORD_BOT_TOKEN not set; Discord bot running in API/Dashboard Simulator mode.",
+    );
+    return;
+  }
+
+  try {
+    const client = new Client({
+      intents: [
+        GatewayIntentBits.Guilds,
+        GatewayIntentBits.GuildMessages,
+        GatewayIntentBits.MessageContent,
+      ],
+    });
+
+    client.once("ready", async (readyClient) => {
+      botStatus = {
+        connected: true,
+        mode: "live_discord",
+        botTag: readyClient.user.tag,
+        guildCount: readyClient.guilds.cache.size,
+        lastError: null,
+      };
+      logger.info(
+        { botTag: readyClient.user.tag, guilds: readyClient.guilds.cache.size },
+        "Discord bot connected",
+      );
+
+      try {
+        const rest = new REST({ version: "10" }).setToken(token);
+        await rest.put(Routes.applicationCommands(readyClient.user.id), {
+          body: SLASH_COMMANDS.map((c) => c.toJSON()),
+        });
+        logger.info("Registered Discord slash commands");
+      } catch (err) {
+        logger.error({ err }, "Failed to register Discord slash commands");
+      }
+    });
+
+    client.on("interactionCreate", async (interaction) => {
+      if (!interaction.isChatInputCommand()) return;
+      await handleSlashInteraction(interaction);
+    });
+
+    client.on("messageCreate", async (message) => {
+      if (message.author.bot) return;
+      const addresses = extractSolanaAddresses(message.content);
+      if (addresses.length === 0) return;
+
+      try {
+        const res = await executeDiscordCommand(addresses[0]!, {
+          discordUserId: message.author.id,
+          username: message.author.username,
+          displayName: message.author.displayName,
+          channelId: message.channelId,
+          guildId: message.guildId ?? "default-guild",
+        });
+        if (res.embed) {
+          await message.reply({ embeds: [toDiscordJsEmbed(res.embed)] });
+        }
+      } catch (err) {
+        logger.warn({ err }, "Auto-CA scan failed");
+      }
+    });
+
+    await client.login(token);
+  } catch (err) {
+    botStatus = {
+      connected: false,
+      mode: "simulator_ready",
+      botTag: null,
+      guildCount: 0,
+      lastError: err instanceof Error ? err.message : String(err),
+    };
+    logger.error({ err }, "Discord bot failed to connect; continuing in simulator mode");
+  }
+}
+
+async function handleSlashInteraction(
+  interaction: ChatInputCommandInteraction,
+) {
+  await interaction.deferReply();
+  const cmd = interaction.commandName;
+  const arg =
+    interaction.options.getString("mint") ||
+    interaction.options.getString("timeframe") ||
+    interaction.options.getString("username") ||
+    "";
+
+  try {
+    const res = await executeDiscordCommand(`/${cmd} ${arg}`.trim(), {
+      discordUserId: interaction.user.id,
+      username: interaction.user.username,
+      displayName: interaction.user.displayName,
+      channelId: interaction.channelId,
+      guildId: interaction.guildId ?? "default-guild",
+    });
+
+    if (res.embed) {
+      await interaction.editReply({
+        content: res.content,
+        embeds: [toDiscordJsEmbed(res.embed)],
+      });
+    } else {
+      await interaction.editReply({
+        content: res.content || `Executed /${cmd}`,
+      });
+    }
+  } catch (err) {
+    await interaction.editReply({
+      content: `Error executing /${cmd}: ${err instanceof Error ? err.message : String(err)}`,
+    });
+  }
+}

@@ -41,6 +41,8 @@ async function buildAll() {
       "xxhash-addon",
       "bufferutil",
       "utf-8-validate",
+      "zlib-sync",
+      "erlpack",
       "ssh2",
       "cpu-features",
       "dtrace-provider",
