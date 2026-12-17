@@ -6,6 +6,7 @@ import {
   calculateCallPnl,
   executeDiscordCommand,
   formatCallAge,
+  formatCopyCaReply,
   isPrivateSlashCommand,
   maskPayoutWalletAddress,
   SLASH_COMMANDS,
@@ -228,6 +229,13 @@ describe("Discord commands list", () => {
     expect(pnl?.netReturnPct).toBe(30_600);
     expect(calculateCallPnl(0, 2, 1)).toBeNull();
     expect(formatCallAge((3 * 24 + 2) * 60 * 60 * 1000)).toBe("3d, 2h");
+  });
+
+  it("shows the full CA in a copy-friendly private response", () => {
+    const mint = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
+    expect(formatCopyCaReply(mint)).toBe(
+      `Select and copy this CA:\n\`\`\`\n${mint}\n\`\`\``,
+    );
   });
 });
 

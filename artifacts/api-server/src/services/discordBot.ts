@@ -111,6 +111,10 @@ export function formatCallAge(durationMs: number): string {
   return parts.join(", ");
 }
 
+export function formatCopyCaReply(mint: string): string {
+  return `Select and copy this CA:\n\`\`\`\n${mint}\n\`\`\``;
+}
+
 async function getOrCreateCaller(ctx: BotCommandContext) {
   const existing = await db
     .select()
@@ -794,7 +798,7 @@ function toDiscordActionRow(
       .setStyle(ButtonStyle.Danger),
     new ButtonBuilder()
       .setCustomId(`scan:copy:${scan.mint}`)
-      .setLabel("Copy CA")
+      .setLabel("Show CA")
       .setEmoji("📋")
       .setStyle(ButtonStyle.Secondary),
     new ButtonBuilder()
@@ -1082,7 +1086,7 @@ async function handleScanButton(interaction: ButtonInteraction): Promise<void> {
 
   if (action === "copy") {
     await interaction.reply({
-      content: `CA: \`${mint}\``,
+      content: formatCopyCaReply(mint),
       flags: MessageFlags.Ephemeral,
     });
     return;
