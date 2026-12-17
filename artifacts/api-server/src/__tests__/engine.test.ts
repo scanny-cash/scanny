@@ -65,9 +65,9 @@ describe("M1: Live Solana Scanner & Phanes/Rick Discord Formatting", () => {
     expect(Array.isArray(scan.riskFlags)).toBe(true);
 
     const embed = buildPhanesRickEmbed(scan, {
-      firstCallerScope: "server",
       firstCallPerformance: {
-        username: "SolSniper",
+        username: "laoyski",
+        avatarUrl: "https://cdn.example.com/avatar.png",
         entryMarketCapUsd: 42_500,
         callAge: "36m",
         currentMultiplier: 1.5,
@@ -81,24 +81,20 @@ describe("M1: Live Solana Scanner & Phanes/Rick Discord Formatting", () => {
     expect(embed.description).toContain("FDV:");
     expect(embed.description).toContain("Age:");
     const callerFooter =
-      "🏆 First in this server: **@SolSniper** · Called at **$42.5K** · 36m · Current **1.50x** · Peak **2.00x**";
-    expect(embed.description).toContain(callerFooter);
-    expect(embed.description.endsWith(callerFooter)).toBe(true);
+      "🏆 @laoyski called at $42.5K · 36m · Current 1.50x · Peak 2.00x";
+    expect(embed.footerText).toBe(callerFooter);
+    expect(embed.footerIconUrl).toBe("https://cdn.example.com/avatar.png");
+    expect(embed.description).not.toContain(callerFooter);
     expect(embed.description).toContain("Chart:");
     expect(embed.description).toContain("More:");
 
-    const telegramEmbed = buildPhanesRickEmbed(scan, {
-      firstCallerScope: "chat",
-      firstCallPerformance: {
-        username: "SolSniper",
-        entryMarketCapUsd: 42_500,
-        callAge: "36m",
-        currentMultiplier: 1.5,
-        peakMultiplier: 2.0,
-      },
-    });
-    expect(telegramEmbed.description).toContain(
-      "First in this chat: **@SolSniper**",
+    const fixedFdvEmbed = buildPhanesRickEmbed(
+      { ...scan, fdvUsd: 5_000 },
+      undefined,
+      { fdvUsd: 4_500, scannedAt: new Date() },
+    );
+    expect(fixedFdvEmbed.description).toContain(
+      "💎 FDV: **$4.5K ➡️ $5.0K**",
     );
 
     const enrichedEmbed = buildPhanesRickEmbed({
@@ -410,9 +406,7 @@ describe("Discord commands list", () => {
 
   it("shows the full CA in a copy-friendly private response", () => {
     const mint = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
-    expect(formatCopyCaReply(mint)).toBe(
-      `Select and copy this CA:\n\`\`\`\n${mint}\n\`\`\``,
-    );
+    expect(formatCopyCaReply(mint)).toBe(mint);
   });
 });
 

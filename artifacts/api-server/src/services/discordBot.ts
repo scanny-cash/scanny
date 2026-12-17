@@ -19,7 +19,7 @@ import {
   callsTable,
   tokenScansTable,
 } from "@workspace/db/schema";
-import { and, asc, desc, eq, gte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, lte, sql } from "drizzle-orm";
 import {
   buildPhanesRickEmbed,
   extractSolanaAddresses,
@@ -48,6 +48,7 @@ export interface BotCommandContext {
   discordUserId: string;
   username: string;
   displayName?: string;
+  avatarUrl?: string;
   channelId?: string;
   guildId?: string;
 }
@@ -60,6 +61,22 @@ export interface BotCommandResult {
   scan?: LiveTokenAnalytics;
   imageAttachment?: { fileName: string; data: Buffer };
   data?: Record<string, unknown>;
+}
+
+let activeDiscordClient: Client | null = null;
+
+async function fetchDiscordAvatarUrl(
+  discordUserId: string,
+): Promise<string | null> {
+  if (!activeDiscordClient || discordUserId.startsWith("telegram:")) return null;
+  try {
+    const user =
+      activeDiscordClient.users.cache.get(discordUserId) ??
+      (await activeDiscordClient.users.fetch(discordUserId));
+    return user.displayAvatarURL({ size: 64 });
+  } catch {
+    return null;
+  }
 }
 
 function buildDiscordScanHeading(scan: LiveTokenAnalytics): string {
@@ -112,7 +129,7 @@ export function formatCallAge(durationMs: number): string {
 }
 
 export function formatCopyCaReply(mint: string): string {
-  return `Select and copy this CA:\n\`\`\`\n${mint}\n\`\`\``;
+  return mint;
 }
 
 async function getOrCreateCaller(ctx: BotCommandContext) {
@@ -141,11 +158,17 @@ async function saveTokenScanSnapshot(
   ctx: BotCommandContext,
   options?: { chatCaAttribution?: boolean },
 ): Promise<void> {
+  const botContext = {
+    guildId: ctx.guildId ?? "default-guild",
+    discordUserId: ctx.discordUserId,
+    avatarUrl: ctx.avatarUrl ?? null,
+  };
   const botAttribution = options?.chatCaAttribution
     ? {
         kind: "chat-ca",
         guildId: ctx.guildId ?? "default-guild",
         username: ctx.username,
+        avatarUrl: ctx.avatarUrl ?? null,
       }
     : undefined;
   await db.insert(tokenScansTable).values({
@@ -179,6 +202,7 @@ async function saveTokenScanSnapshot(
     pairCreatedAt: scan.pairCreatedAt ? new Date(scan.pairCreatedAt) : null,
     rawSnapshot: {
       ...(scan as unknown as Record<string, unknown>),
+      _botContext: botContext,
       ...(botAttribution ? { _botAttribution: botAttribution } : {}),
     },
     scannedByDiscordId: ctx.discordUserId,
@@ -221,6 +245,7 @@ export async function getPersonalScanTracking(
 
 interface CallPerformanceLine {
   username: string;
+  avatarUrl?: string | null;
   entryMarketCapUsd: number;
   callAge: string;
   currentMultiplier: number;
@@ -231,6 +256,7 @@ interface CallPerformanceLine {
 async function getFirstCallPerformanceForMintInGuild(
   scan: LiveTokenAnalytics,
   guildId: string,
+  ctx: BotCommandContext,
 ): Promise<CallPerformanceLine | null> {
   const [call] = await db
     .select()
@@ -259,7 +285,11 @@ async function getFirstCallPerformanceForMintInGuild(
     .orderBy(desc(tokenScansTable.priceUsd))
     .limit(1);
   const [caller] = await db
-    .select({ id: callersTable.id, username: callersTable.username })
+    .select({
+      id: callersTable.id,
+      username: callersTable.username,
+      discordUserId: callersTable.discordUserId,
+    })
     .from(callersTable)
     .where(eq(callersTable.id, call.callerId));
   const pnl = calculateCallPnl(
@@ -269,12 +299,37 @@ async function getFirstCallPerformanceForMintInGuild(
   );
   if (!pnl || !caller) return null;
 
+  const [callerScan] = await db
+    .select({ rawSnapshot: tokenScansTable.rawSnapshot })
+    .from(tokenScansTable)
+    .where(
+      and(
+        eq(tokenScansTable.mint, scan.mint),
+        eq(tokenScansTable.scannedByDiscordId, caller.discordUserId),
+        lte(tokenScansTable.scannedAt, call.calledAt),
+        sql`${tokenScansTable.rawSnapshot}->'_botContext'->>'guildId' = ${guildId}`,
+      ),
+    )
+    .orderBy(desc(tokenScansTable.scannedAt))
+    .limit(1);
+  const botContext = callerScan?.rawSnapshot?._botContext;
+  const savedAvatarUrl =
+    botContext && typeof botContext === "object" && "avatarUrl" in botContext
+      ? botContext.avatarUrl
+      : null;
+  const avatarUrl =
+    typeof savedAvatarUrl === "string"
+      ? savedAvatarUrl
+      : caller.discordUserId === ctx.discordUserId
+        ? ctx.avatarUrl ?? (await fetchDiscordAvatarUrl(caller.discordUserId))
+        : await fetchDiscordAvatarUrl(caller.discordUserId);
   const observedPeakMultiplier =
     peakScan && call.entryPriceUsd > 0
       ? peakScan.priceUsd / call.entryPriceUsd
       : 1;
   return {
     username: caller.username,
+    avatarUrl,
     entryMarketCapUsd: call.entryMarketCapUsd,
     callAge: formatCallAge(Date.now() - call.calledAt.getTime()),
     currentMultiplier: pnl.currentMultiplier,
@@ -286,13 +341,16 @@ async function getFirstCallPerformanceForMintInGuild(
 async function getFirstChatCaPerformanceForMintInGuild(
   scan: LiveTokenAnalytics,
   guildId: string,
+  ctx: BotCommandContext,
 ): Promise<CallPerformanceLine | null> {
   const [firstChatCa] = await db
     .select({
       priceUsd: tokenScansTable.priceUsd,
       marketCapUsd: tokenScansTable.marketCapUsd,
       scannedAt: tokenScansTable.scannedAt,
+      scannedByDiscordId: tokenScansTable.scannedByDiscordId,
       username: sql<string | null>`${tokenScansTable.rawSnapshot}->'_botAttribution'->>'username'`,
+      avatarUrl: sql<string | null>`${tokenScansTable.rawSnapshot}->'_botAttribution'->>'avatarUrl'`,
     })
     .from(tokenScansTable)
     .where(
@@ -321,8 +379,17 @@ async function getFirstChatCaPerformanceForMintInGuild(
   const observedPeakMultiplier = peakScan
     ? peakScan.priceUsd / firstChatCa.priceUsd
     : currentMultiplier;
+  const avatarUrl =
+    firstChatCa.avatarUrl ??
+    (firstChatCa.scannedByDiscordId === ctx.discordUserId
+      ? ctx.avatarUrl
+      : undefined) ??
+    (firstChatCa.scannedByDiscordId
+      ? await fetchDiscordAvatarUrl(firstChatCa.scannedByDiscordId)
+      : undefined);
   return {
     username: firstChatCa.username,
+    avatarUrl,
     entryMarketCapUsd: firstChatCa.marketCapUsd,
     callAge: formatCallAge(Date.now() - firstChatCa.scannedAt.getTime()),
     currentMultiplier,
@@ -334,10 +401,11 @@ async function getFirstChatCaPerformanceForMintInGuild(
 async function getFirstCallerPerformanceForMintInGuild(
   scan: LiveTokenAnalytics,
   guildId: string,
+  ctx: BotCommandContext,
 ): Promise<CallPerformanceLine | null> {
   const [firstCall, firstChatCa] = await Promise.all([
-    getFirstCallPerformanceForMintInGuild(scan, guildId),
-    getFirstChatCaPerformanceForMintInGuild(scan, guildId),
+    getFirstCallPerformanceForMintInGuild(scan, guildId, ctx),
+    getFirstChatCaPerformanceForMintInGuild(scan, guildId, ctx),
   ]);
   if (!firstCall) return firstChatCa;
   if (!firstChatCa) return firstCall;
@@ -353,37 +421,35 @@ export async function recordLiveScanAndCall(params: {
   chatCaAttribution?: boolean;
 }) {
   const scan = await scanSolanaTokenLive(params.mint);
-  const [previousScan] = await db
+  const [initialScan] = await db
     .select({
       fdvUsd: tokenScansTable.fdvUsd,
       scannedAt: tokenScansTable.scannedAt,
     })
     .from(tokenScansTable)
     .where(eq(tokenScansTable.mint, scan.mint))
-    .orderBy(desc(tokenScansTable.scannedAt))
+    .orderBy(asc(tokenScansTable.scannedAt), asc(tokenScansTable.id))
     .limit(1);
 
   await saveTokenScanSnapshot(scan, params.ctx, {
     chatCaAttribution: params.chatCaAttribution,
   });
-  const firstCallerScope: "server" | "chat" =
-    (params.ctx.guildId ?? "").startsWith("telegram") ? "chat" : "server";
 
   if (!params.logAsCall) {
     const firstCallPerformance = await getFirstCallerPerformanceForMintInGuild(
       scan,
       params.ctx.guildId ?? "default-guild",
+      params.ctx,
     );
     const callContext = firstCallPerformance
       ? {
-          firstCallerScope,
           firstCallPerformance,
         }
       : undefined;
 
     return {
       scan,
-      embed: buildPhanesRickEmbed(scan, callContext, previousScan),
+      embed: buildPhanesRickEmbed(scan, callContext, initialScan),
       call: null,
       vaultBuy: null,
     };
@@ -424,13 +490,13 @@ export async function recordLiveScanAndCall(params: {
   const firstCallPerformance = await getFirstCallerPerformanceForMintInGuild(
     scan,
     params.ctx.guildId ?? "default-guild",
+    params.ctx,
   );
 
   const embed = buildPhanesRickEmbed(scan, {
-    firstCallerScope,
     firstCallPerformance: firstCallPerformance ?? undefined,
     vaultBuyTriggered: vaultBuy.executed,
-  }, previousScan);
+  }, initialScan);
 
   return { scan, embed, call: call!, vaultBuy };
 }
@@ -1001,7 +1067,10 @@ function toDiscordJsEmbed(
     builder.setImage(`attachment://${imageAttachment.fileName}`);
   }
   if (payload.footerText) {
-    builder.setFooter({ text: payload.footerText });
+    builder.setFooter({
+      text: payload.footerText,
+      ...(payload.footerIconUrl ? { iconURL: payload.footerIconUrl } : {}),
+    });
   }
   if (payload.timestamp) {
     builder.setTimestamp(new Date(payload.timestamp));
@@ -1026,7 +1095,7 @@ function toDiscordActionRow(
       .setStyle(ButtonStyle.Danger),
     new ButtonBuilder()
       .setCustomId(`scan:copy:${scan.mint}`)
-      .setLabel("Show CA")
+      .setLabel("Copy CA")
       .setEmoji("📋")
       .setStyle(ButtonStyle.Secondary),
     new ButtonBuilder()
@@ -1148,6 +1217,7 @@ export function getDiscordBotStatus() {
 export async function startDiscordBotIfConfigured(): Promise<void> {
   const token = process.env["DISCORD_BOT_TOKEN"];
   if (!token) {
+    activeDiscordClient = null;
     botStatus = {
       connected: false,
       mode: "simulator_ready",
@@ -1169,6 +1239,7 @@ export async function startDiscordBotIfConfigured(): Promise<void> {
         GatewayIntentBits.MessageContent,
       ],
     });
+    activeDiscordClient = client;
 
     client.once("ready", async (readyClient) => {
       botStatus = {
@@ -1212,6 +1283,7 @@ export async function startDiscordBotIfConfigured(): Promise<void> {
           discordUserId: message.author.id,
           username: message.author.username,
           displayName: message.author.displayName,
+          avatarUrl: message.author.displayAvatarURL({ size: 64 }),
           channelId: message.channelId,
           guildId: message.guildId ?? "default-guild",
         });
@@ -1268,6 +1340,7 @@ async function handleSlashInteraction(
       discordUserId: interaction.user.id,
       username: interaction.user.username,
       displayName: interaction.user.displayName,
+      avatarUrl: interaction.user.displayAvatarURL({ size: 64 }),
       channelId: interaction.channelId,
       guildId: interaction.guildId ?? "default-guild",
     });
@@ -1337,6 +1410,7 @@ async function handleScanButton(interaction: ButtonInteraction): Promise<void> {
           discordUserId: interaction.user.id,
           username: interaction.user.username,
           displayName: interaction.user.displayName,
+          avatarUrl: interaction.user.displayAvatarURL({ size: 64 }),
           channelId: interaction.channelId,
           guildId: interaction.guildId ?? "default-guild",
         },

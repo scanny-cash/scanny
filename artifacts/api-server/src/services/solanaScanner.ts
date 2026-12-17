@@ -81,6 +81,7 @@ export interface PhanesRickEmbedPayload {
   thumbnailUrl?: string;
   fields: DiscordEmbedField[];
   footerText: string;
+  footerIconUrl?: string;
   timestamp: string;
 }
 
@@ -632,9 +633,9 @@ export async function scanSolanaTokenLive(
 export function buildPhanesRickEmbed(
   scan: LiveTokenAnalytics,
   callContext?: {
-    firstCallerScope?: "server" | "chat";
     firstCallPerformance?: {
       username: string;
+      avatarUrl?: string | null;
       entryMarketCapUsd: number;
       callAge: string;
       currentMultiplier: number;
@@ -642,21 +643,21 @@ export function buildPhanesRickEmbed(
     };
     vaultBuyTriggered?: boolean;
   },
-  previousScan?: {
+  initialScan?: {
     fdvUsd: number | null;
     scannedAt: Date | string;
   },
 ): PhanesRickEmbedPayload {
   const currentFdv = scan.fdvUsd;
-  const previousFdv = previousScan?.fdvUsd ?? null;
-  const comparisonAge = previousScan
-    ? formatRickElapsed(Date.now() - new Date(previousScan.scannedAt).getTime())
+  const initialFdv = initialScan?.fdvUsd ?? null;
+  const comparisonAge = initialScan
+    ? formatRickElapsed(Date.now() - new Date(initialScan.scannedAt).getTime())
     : null;
   const fdvLine =
-    previousFdv !== null &&
-    previousFdv !== undefined &&
+    initialFdv !== null &&
+    initialFdv !== undefined &&
     comparisonAge !== null
-      ? `💎 FDV: **${formatRickUsd(previousFdv)} ➡️ ${formatRickUsd(currentFdv)}** [${comparisonAge}]`
+      ? `💎 FDV: **${formatRickUsd(initialFdv)} ➡️ ${formatRickUsd(currentFdv)}** [${comparisonAge}]`
       : `💎 FDV: **${formatRickUsd(currentFdv)}**`;
 
   const analytics = scan.solanaTrackerMetrics;
@@ -739,11 +740,9 @@ export function buildPhanesRickEmbed(
     devLine,
   ].filter((line): line is string => Boolean(line));
   const firstCall = callContext?.firstCallPerformance;
-  const callLines = firstCall
-    ? [
-        `🏆 First in this ${callContext?.firstCallerScope ?? "server"}: **@${firstCall.username}** · Called at **${formatRickUsd(firstCall.entryMarketCapUsd)}** · ${firstCall.callAge} · Current **${firstCall.currentMultiplier.toFixed(2)}x** · Peak **${firstCall.peakMultiplier.toFixed(2)}x**`,
-      ]
-    : [];
+  const callFooterText = firstCall
+    ? `🏆 @${firstCall.username} called at ${formatRickUsd(firstCall.entryMarketCapUsd)} · ${firstCall.callAge} · Current ${firstCall.currentMultiplier.toFixed(2)}x · Peak ${firstCall.peakMultiplier.toFixed(2)}x`
+    : "";
   const vaultBuyLine = callContext?.vaultBuyTriggered
     ? "🟢 3-vault simulated buy triggered"
     : null;
@@ -774,7 +773,6 @@ export function buildPhanesRickEmbed(
     linkLines.join("\n"),
     scan.analyticsWarning,
     `\`\`\`${scan.mint}\`\`\``,
-    callLines.join("\n"),
   ].filter((group): group is string => Boolean(group));
 
   return {
@@ -783,7 +781,8 @@ export function buildPhanesRickEmbed(
     description: descriptionGroups.join("\n\n"),
     color: 0x4d86c6,
     fields: [],
-    footerText: "",
+    footerText: callFooterText,
+    ...(firstCall?.avatarUrl ? { footerIconUrl: firstCall.avatarUrl } : {}),
     timestamp: "",
   };
 }
