@@ -36,6 +36,7 @@ import {
 } from "./certificationEngine";
 import {
   executeVaultBuysForCertifiedCall,
+  getCallerEarningsLeaderboard,
   getTreasuryOverview,
   lamportsToSol,
 } from "./treasuryVaultEngine";
@@ -52,6 +53,7 @@ export interface BotCommandContext {
 export interface BotCommandResult {
   command: string;
   content?: string;
+  ephemeral?: boolean;
   embed?: PhanesRickEmbedPayload;
   scan?: LiveTokenAnalytics;
   data?: Record<string, unknown>;
@@ -59,6 +61,15 @@ export interface BotCommandResult {
 
 function buildDiscordScanHeading(scan: LiveTokenAnalytics): string {
   return `🆕 💊 **${scan.name.toUpperCase()} IN PUBLIC - $${scan.symbol.toUpperCase()}**`;
+}
+
+export function isPrivateSlashCommand(commandName: string): boolean {
+  return commandName === "wallet";
+}
+
+export function maskPayoutWalletAddress(address: string): string {
+  if (address.length <= 8) return `${address.slice(0, 2)}…`;
+  return `${address.slice(0, 4)}…${address.slice(-4)}`;
 }
 
 async function getOrCreateCaller(ctx: BotCommandContext) {
@@ -321,6 +332,44 @@ export async function executeDiscordCommand(
     };
   }
 
+  if (cmd === "wallet") {
+    if (arg1 && !isValidSolanaAddress(arg1)) {
+      return {
+        command: "wallet",
+        ephemeral: true,
+        content: "That is not a valid Solana address. The wallet was not changed.",
+        data: { updated: false },
+      };
+    }
+
+    const caller = await getOrCreateCaller(ctx);
+    if (arg1) {
+      await db
+        .update(callersTable)
+        .set({ payoutWallet: arg1, updatedAt: new Date() })
+        .where(eq(callersTable.id, caller.id));
+      const maskedWallet = maskPayoutWalletAddress(arg1);
+      return {
+        command: "wallet",
+        ephemeral: true,
+        content: `Payout wallet saved as \`${maskedWallet}\`. Future payouts will be recorded to this address; no on-chain transfer is sent.`,
+        data: { updated: true, maskedWallet },
+      };
+    }
+
+    const maskedWallet = caller.payoutWallet
+      ? maskPayoutWalletAddress(caller.payoutWallet)
+      : null;
+    return {
+      command: "wallet",
+      ephemeral: true,
+      content: maskedWallet
+        ? `Your payout wallet is \`${maskedWallet}\`. Use \`/wallet address:<Solana address>\` to change it.`
+        : "No payout wallet is set. Use `/wallet address:<Solana address>` to add one.",
+      data: { configured: Boolean(maskedWallet), maskedWallet },
+    };
+  }
+
   if (cmd === "lb" || cmd === "top") {
     const tf =
       arg1 === "7d" || arg1 === "30d" || arg1 === "all" ? arg1 : "30d";
@@ -358,8 +407,35 @@ export async function executeDiscordCommand(
     };
   }
 
-  if (cmd === "profile" || cmd === "calls") {
-    const targetUsername = arg1?.replace(/^@/, "");
+  if (cmd === "earners") {
+    const tf =
+      arg1 === "7d" || arg1 === "30d" || arg1 === "all" ? arg1 : "30d";
+    const entries = await getCallerEarningsLeaderboard({ timeframe: tf });
+    const lines = entries.map(
+      (entry) =>
+        `**#${entry.rank} @${entry.username}** — **${entry.payoutSol.toFixed(4)} SOL** · ${entry.payoutCount} recorded payouts`,
+    );
+    return {
+      command: "earners",
+      embed: {
+        title: `Top Caller Earners (${tf.toUpperCase()})`,
+        url: "https://solscan.io",
+        description:
+          lines.length > 0
+            ? lines.join("\n")
+            : "No recorded caller payouts for this timeframe.",
+        color: 0xf59e0b,
+        fields: [],
+        footerText: "Totals are from simulated payout records; no SOL has been sent.",
+        timestamp: new Date().toISOString(),
+      },
+      data: { timeframe: tf, count: entries.length },
+    };
+  }
+
+  if (cmd === "profile" || cmd === "calls" || cmd === "hitrate") {
+    const targetUsername =
+      cmd === "hitrate" ? undefined : arg1?.replace(/^@/, "");
     let caller;
     if (targetUsername) {
       const rows = await db
@@ -374,7 +450,7 @@ export async function executeDiscordCommand(
 
     if (!caller) {
       return {
-        command: "profile",
+        command: cmd === "hitrate" ? "hitrate" : "profile",
         content: `Caller @${targetUsername} not found.`,
       };
     }
@@ -387,9 +463,12 @@ export async function executeDiscordCommand(
     const evalRes = evaluateCallerCertification(calls);
 
     return {
-      command: "profile",
+      command: cmd === "hitrate" ? "hitrate" : "profile",
       embed: {
-        title: `Caller Profile — ${caller.displayName} (@${caller.username})`,
+        title:
+          cmd === "hitrate"
+            ? `Hit Rate — ${caller.displayName} (@${caller.username})`
+            : `Caller Profile — ${caller.displayName} (@${caller.username})`,
         url: "https://solscan.io",
         description: `Status: **${caller.certificationStatus.toUpperCase()}**`,
         color:
@@ -469,7 +548,7 @@ export async function executeDiscordCommand(
         {
           name: "Caller Analytics & Certification",
           value:
-            "`/call <mint>` — Log a call (triggers 3-vault buy if certified)\n`/lb [7d|30d|all]` — Server caller leaderboard\n`/profile [user]` — Check certification gate progress",
+            "`/call <mint>` — Log a call (triggers 3-vault buy if certified)\n`/hitrate` — Check your 30-day hit rate\n`/lb [7d|30d|all]` — Top callers by hit rate and return\n`/earners [7d|30d|all]` — Top recorded caller payouts\n`/profile [user]` — Check certification gate progress\n`/wallet [address]` — Privately set or check your payout wallet",
           inline: false,
         },
         {
@@ -577,10 +656,32 @@ export const SLASH_COMMANDS = [
         ),
     ),
   new SlashCommandBuilder()
+    .setName("hitrate")
+    .setDescription("Check your personal hit rate and recent call performance"),
+  new SlashCommandBuilder()
+    .setName("earners")
+    .setDescription("Show callers with the highest recorded payouts")
+    .addStringOption((opt) =>
+      opt
+        .setName("timeframe")
+        .setDescription("Timeframe")
+        .addChoices(
+          { name: "7 Days", value: "7d" },
+          { name: "30 Days", value: "30d" },
+          { name: "All Time", value: "all" },
+        ),
+    ),
+  new SlashCommandBuilder()
     .setName("profile")
     .setDescription("Check caller stats and certification gate progress")
     .addStringOption((opt) =>
       opt.setName("username").setDescription("Caller username"),
+    ),
+  new SlashCommandBuilder()
+    .setName("wallet")
+    .setDescription("Privately set or check your payout wallet")
+    .addStringOption((opt) =>
+      opt.setName("address").setDescription("Solana wallet address"),
     ),
   new SlashCommandBuilder()
     .setName("vaults")
@@ -709,12 +810,15 @@ export async function startDiscordBotIfConfigured(): Promise<void> {
 async function handleSlashInteraction(
   interaction: ChatInputCommandInteraction,
 ) {
-  await interaction.deferReply();
   const cmd = interaction.commandName;
+  await interaction.deferReply(
+    isPrivateSlashCommand(cmd) ? { flags: MessageFlags.Ephemeral } : {},
+  );
   const arg =
     interaction.options.getString("mint") ||
     interaction.options.getString("timeframe") ||
     interaction.options.getString("username") ||
+    interaction.options.getString("address") ||
     "";
 
   try {

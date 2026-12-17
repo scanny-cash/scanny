@@ -1,4 +1,12 @@
 import { describe, it, expect } from "vitest";
+import { db } from "@workspace/db";
+import { callersTable, type Call, type Caller } from "@workspace/db/schema";
+import { eq } from "drizzle-orm";
+import {
+  executeDiscordCommand,
+  isPrivateSlashCommand,
+  maskPayoutWalletAddress,
+} from "../services/discordBot";
 import {
   buildPhanesRickEmbed,
   extractSolanaAddresses,
@@ -13,9 +21,9 @@ import {
   computeEqualThirdFeeSplit,
   computeSimulatedCloseAndPayout,
   computeSimulatedEntry,
+  rankCallerEarnings,
   LAMPORTS_PER_SOL,
 } from "../services/treasuryVaultEngine";
-import type { Call, Caller } from "@workspace/db/schema";
 
 describe("M1: Live Solana Scanner & Phanes/Rick Discord Formatting", () => {
   it("validates and extracts Solana base58 mint addresses from Discord chat messages", () => {
@@ -95,6 +103,93 @@ describe("M1: Live Solana Scanner & Phanes/Rick Discord Formatting", () => {
     expect(enrichedEmbed.description).toContain("\n\n📈 Chart:");
     expect(enrichedEmbed.description).toContain("\n\n```");
   }, 15_000);
+});
+
+describe("M1: Caller Stats, Earners, and Private Payout Wallet Commands", () => {
+  it("ranks caller earnings by recorded payout lamports", () => {
+    const ranked = rankCallerEarnings([
+      {
+        callerId: 1,
+        username: "smaller",
+        displayName: "Smaller",
+        payoutLamports: 150_000_000,
+        payoutCount: 2,
+      },
+      {
+        callerId: 2,
+        username: "top",
+        displayName: "Top",
+        payoutLamports: 900_000_000,
+        payoutCount: 3,
+      },
+      {
+        callerId: 3,
+        username: "none",
+        displayName: "None",
+        payoutLamports: 0,
+        payoutCount: 0,
+      },
+    ]);
+
+    expect(ranked.map((entry) => entry.username)).toEqual(["top", "smaller"]);
+    expect(ranked[0]?.rank).toBe(1);
+    expect(ranked[0]?.payoutSol).toBe(0.9);
+  });
+
+  it("keeps wallet setup private, validates addresses, and only confirms a masked wallet", async () => {
+    const discordUserId = `wallet-test-${Date.now()}`;
+    const ctx = {
+      discordUserId,
+      username: "wallet_test",
+      displayName: "Wallet Test",
+      guildId: "wallet-test",
+    };
+    const wallet = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
+    const maskedWallet = maskPayoutWalletAddress(wallet);
+
+    try {
+      const initial = await executeDiscordCommand("/wallet", ctx);
+      expect(initial.ephemeral).toBe(true);
+      expect(initial.content).toContain("No payout wallet is set");
+
+      const invalid = await executeDiscordCommand("/wallet not-a-wallet", ctx);
+      expect(invalid.ephemeral).toBe(true);
+      expect(invalid.content).toContain("not a valid Solana address");
+      const [callerAfterInvalid] = await db
+        .select()
+        .from(callersTable)
+        .where(eq(callersTable.discordUserId, discordUserId));
+      expect(callerAfterInvalid?.payoutWallet).toBeNull();
+
+      const saved = await executeDiscordCommand(`/wallet ${wallet}`, ctx);
+      expect(saved.ephemeral).toBe(true);
+      expect(saved.content).toContain(maskedWallet);
+      expect(saved.content).not.toContain(wallet);
+
+      const [caller] = await db
+        .select()
+        .from(callersTable)
+        .where(eq(callersTable.discordUserId, discordUserId));
+      expect(caller?.payoutWallet).toBe(wallet);
+
+      const hitRate = await executeDiscordCommand("/hitrate", ctx);
+      expect(hitRate.embed?.title).toContain("Hit Rate");
+      expect(hitRate.embed?.fields.some((field) => field.name === "Hit Rate")).toBe(
+        true,
+      );
+
+      const earners = await executeDiscordCommand("/earners 30d", ctx);
+      expect(earners.embed?.title).toContain("Top Caller Earners");
+      expect(earners.embed?.footerText).toContain("no SOL has been sent");
+
+      expect(isPrivateSlashCommand("wallet")).toBe(true);
+      expect(isPrivateSlashCommand("hitrate")).toBe(false);
+    } finally {
+      await db
+        .delete(callersTable)
+        .where(eq(callersTable.discordUserId, discordUserId));
+    }
+  });
 });
 
 describe("M2: Caller Certification Gate & Leaderboards", () => {

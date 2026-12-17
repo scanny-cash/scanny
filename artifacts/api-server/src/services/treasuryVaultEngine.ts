@@ -11,7 +11,7 @@ import {
   type VaultAllocationEntry,
   type VaultPosition,
 } from "@workspace/db/schema";
-import { eq, asc, desc } from "drizzle-orm";
+import { and, count, eq, asc, desc, gte, sum } from "drizzle-orm";
 
 export const LAMPORTS_PER_SOL = 1_000_000_000;
 export const DEFAULT_CALLER_PROFIT_SHARE_BPS = 2500; // 25.00%
@@ -197,6 +197,75 @@ export function computeSimulatedCloseAndPayout(
 
 export function lamportsToSol(lamports: number): number {
   return Number((lamports / LAMPORTS_PER_SOL).toFixed(6));
+}
+
+export interface CallerEarningsAggregate {
+  callerId: number;
+  username: string;
+  displayName: string;
+  payoutLamports: number;
+  payoutCount: number;
+}
+
+export function rankCallerEarnings(
+  rows: CallerEarningsAggregate[],
+): Array<CallerEarningsAggregate & { rank: number; payoutSol: number }> {
+  return rows
+    .filter((row) => Number.isFinite(row.payoutLamports) && row.payoutLamports > 0)
+    .sort(
+      (a, b) =>
+        b.payoutLamports - a.payoutLamports ||
+        a.username.localeCompare(b.username),
+    )
+    .slice(0, 10)
+    .map((row, index) => ({
+      ...row,
+      rank: index + 1,
+      payoutSol: lamportsToSol(row.payoutLamports),
+    }));
+}
+
+export async function getCallerEarningsLeaderboard(options: {
+  timeframe?: "7d" | "30d" | "all";
+  now?: Date;
+} = {}) {
+  const timeframe = options.timeframe ?? "30d";
+  const now = options.now ?? new Date();
+  const cutoff =
+    timeframe === "7d"
+      ? new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000)
+      : timeframe === "30d"
+        ? new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000)
+        : null;
+  const totalPayoutLamports = sum(callerPayoutsTable.payoutLamports);
+
+  const rows = await db
+    .select({
+      callerId: callersTable.id,
+      username: callersTable.username,
+      displayName: callersTable.displayName,
+      payoutLamports: totalPayoutLamports,
+      payoutCount: count(callerPayoutsTable.id),
+    })
+    .from(callerPayoutsTable)
+    .innerJoin(callersTable, eq(callerPayoutsTable.callerId, callersTable.id))
+    .where(
+      and(
+        eq(callerPayoutsTable.status, "simulated_settled"),
+        cutoff ? gte(callerPayoutsTable.createdAt, cutoff) : undefined,
+      ),
+    )
+    .groupBy(callersTable.id, callersTable.username, callersTable.displayName);
+
+  return rankCallerEarnings(
+    rows.map((row) => ({
+      callerId: row.callerId,
+      username: row.username,
+      displayName: row.displayName,
+      payoutLamports: Number(row.payoutLamports ?? 0),
+      payoutCount: Number(row.payoutCount),
+    })),
+  );
 }
 
 export async function getOrCreateTreasuryConfig() {
