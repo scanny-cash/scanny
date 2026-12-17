@@ -103,6 +103,20 @@ export async function updateCallThesisPublicMessage(
     .where(eq(callThesesTable.id, thesisId));
 }
 
+export async function listCallThesesForMessage(parentMessageId: string) {
+  return db
+    .select({
+      submitterUsername: callThesesTable.submitterUsername,
+      submitterDisplayName: callThesesTable.submitterDisplayName,
+      thesis: callThesesTable.thesis,
+      updatedAt: callThesesTable.updatedAt,
+    })
+    .from(callThesesTable)
+    .where(eq(callThesesTable.parentMessageId, parentMessageId))
+    .orderBy(desc(callThesesTable.updatedAt))
+    .limit(5);
+}
+
 export async function listCallThesesForGuild(
   guildId: string,
   mint?: string,

@@ -5,6 +5,7 @@ import {
   Client,
   GatewayIntentBits,
   EmbedBuilder,
+  escapeMarkdown,
   ModalBuilder,
   PermissionFlagsBits,
   TextInputBuilder,
@@ -51,6 +52,7 @@ import { generatePnlCardImage } from "./pnlCard";
 import {
   getCallThesisForUser,
   listCallThesesForGuild,
+  listCallThesesForMessage,
   updateCallThesisPublicMessage,
   upsertCallThesis,
 } from "./callThesisService";
@@ -1572,11 +1574,11 @@ async function handleScanButton(interaction: ButtonInteraction): Promise<void> {
         },
         logAsCall: false,
       });
+        const embed = toDiscordJsEmbed(result.embed);
+        await addThesesToEmbed(embed, interaction.message.id);
       await interaction.message.edit({
-        embeds: [toDiscordJsEmbed(result.embed)],
-        components: [
-          toDiscordActionRow(result.scan, callRecord?.id),
-        ],
+          embeds: [embed],
+          components: [toDiscordActionRow(result.scan, callRecord?.id)],
       });
     } catch (err) {
       logger.warn({ err, mint }, "Discord scan refresh failed");
@@ -1818,8 +1820,9 @@ async function handleThesisModalSubmit(
       return;
     }
 
+    let publicMessageId: string;
     try {
-      const publicMessageId = await postThesisUnderMessage(
+      publicMessageId = await postThesisUnderMessage(
         interaction,
         targetChannelId,
         parentMessageId,
@@ -1827,21 +1830,35 @@ async function handleThesisModalSubmit(
         thesis,
         saved.previous?.publicMessageId ?? null,
       );
-      await updateCallThesisPublicMessage(
-        saved.submission.id,
-        publicMessageId,
-      );
-      await interaction.reply({
-        content: "Your thesis is posted under the call and saved for admin review.",
-        flags: MessageFlags.Ephemeral,
-      });
+      await updateCallThesisPublicMessage(saved.submission.id, publicMessageId);
     } catch (err) {
       logger.warn({ err, callId, mint }, "Thesis saved but could not be posted");
       await interaction.reply({
-        content: "Your thesis was saved for admin review, but I couldn't post it under the call.",
+        content: "Your thesis was saved for admin review, but I couldn't post it under the coin alert.",
         flags: MessageFlags.Ephemeral,
       });
+      return;
     }
+
+    try {
+      await updateParentMessageThesisEmbed(
+        interaction.client,
+        targetChannelId,
+        parentMessageId,
+      );
+    } catch (err) {
+      logger.warn({ err, callId, mint }, "Thesis reply posted but embed update failed");
+      await interaction.reply({
+        content: "Your thesis is posted under the alert and saved for admin review, but I couldn't update the embed.",
+        flags: MessageFlags.Ephemeral,
+      });
+      return;
+    }
+
+    await interaction.reply({
+      content: "Your thesis is shown on the embed, posted under the alert, and saved for admin review.",
+      flags: MessageFlags.Ephemeral,
+    });
   } catch (err) {
     logger.error({ err, rawTargetId }, "Failed to save coin thesis");
     await interaction.reply({
@@ -1884,4 +1901,68 @@ async function postThesisUnderMessage(
     allowedMentions: { parse: [] },
   });
   return post.id;
+}
+
+async function addThesesToEmbed(
+  embed: EmbedBuilder,
+  parentMessageId: string,
+): Promise<void> {
+  const submissions = await listCallThesesForMessage(parentMessageId);
+  const embedData = embed.toJSON();
+  const existingFields = (embedData.fields ?? []).filter(
+    (field) => !field.name.startsWith("📝 Thesis ·"),
+  );
+  const baseCharacters =
+    (embedData.title?.length ?? 0) +
+    (embedData.description?.length ?? 0) +
+    (embedData.footer?.text?.length ?? 0) +
+    (embedData.author?.name?.length ?? 0) +
+    existingFields.reduce(
+      (total, field) => total + field.name.length + field.value.length,
+      0,
+    );
+  let remainingCharacters = Math.max(0, 6000 - baseCharacters);
+  const thesisFields = [];
+
+  for (const submission of submissions) {
+    if (existingFields.length + thesisFields.length >= 25) break;
+    const fieldName =
+      `📝 Thesis · ${escapeMarkdown(submission.submitterDisplayName)} (@${escapeMarkdown(submission.submitterUsername)})`.slice(
+        0,
+        256,
+      );
+    const valueLimit = Math.min(1024, remainingCharacters - fieldName.length);
+    if (valueLimit <= 0) break;
+    const escapedThesis = escapeMarkdown(submission.thesis);
+    const fieldValue =
+      escapedThesis.length > valueLimit
+        ? `${escapedThesis.slice(0, Math.max(0, valueLimit - 1))}…`
+        : escapedThesis;
+    thesisFields.push({
+      name: fieldName,
+      value: fieldValue,
+      inline: false,
+    });
+    remainingCharacters -= fieldName.length + fieldValue.length;
+  }
+
+  embed.setFields([...existingFields, ...thesisFields]);
+}
+
+async function updateParentMessageThesisEmbed(
+  client: Client,
+  channelId: string,
+  parentMessageId: string,
+): Promise<void> {
+  const channel = await client.channels.fetch(channelId);
+  if (!channel?.isTextBased() || !("messages" in channel)) {
+    throw new Error("The coin alert channel cannot receive messages.");
+  }
+  const parentMessage = await channel.messages.fetch(parentMessageId);
+  const sourceEmbed = parentMessage.embeds[0];
+  if (!sourceEmbed) throw new Error("The coin alert has no embed to update.");
+
+  const embed = new EmbedBuilder(sourceEmbed.toJSON());
+  await addThesesToEmbed(embed, parentMessageId);
+  await parentMessage.edit({ embeds: [embed] });
 }
