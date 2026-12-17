@@ -235,10 +235,20 @@ export async function getPersonalScanTracking(
     .where(filters)
     .orderBy(desc(tokenScansTable.priceUsd))
     .limit(1);
-  if (!peakScan) return null;
+  const [peakMarketCapScan] = await db
+    .select({
+      priceUsd: tokenScansTable.priceUsd,
+      marketCapUsd: tokenScansTable.marketCapUsd,
+    })
+    .from(tokenScansTable)
+    .where(filters)
+    .orderBy(desc(tokenScansTable.marketCapUsd))
+    .limit(1);
+  if (!peakScan || !peakMarketCapScan) return null;
   return {
     entryScan,
     peakScan,
+    peakMarketCapScan,
     bestMultiplier: Math.max(1, peakScan.priceUsd / entryScan.priceUsd),
   };
 }
@@ -273,7 +283,7 @@ async function getFirstCallPerformanceForMintInGuild(
 
   const [peakScan] = await db
     .select({
-      priceUsd: tokenScansTable.priceUsd,
+      marketCapUsd: tokenScansTable.marketCapUsd,
     })
     .from(tokenScansTable)
     .where(
@@ -282,7 +292,7 @@ async function getFirstCallPerformanceForMintInGuild(
         gte(tokenScansTable.scannedAt, call.calledAt),
       ),
     )
-    .orderBy(desc(tokenScansTable.priceUsd))
+    .orderBy(desc(tokenScansTable.marketCapUsd))
     .limit(1);
   const [caller] = await db
     .select({
@@ -292,12 +302,7 @@ async function getFirstCallPerformanceForMintInGuild(
     })
     .from(callersTable)
     .where(eq(callersTable.id, call.callerId));
-  const pnl = calculateCallPnl(
-    call.entryPriceUsd,
-    scan.priceUsd,
-    call.athMultiplier,
-  );
-  if (!pnl || !caller) return null;
+  if (!caller || call.entryMarketCapUsd <= 0) return null;
 
   const [callerScan] = await db
     .select({ rawSnapshot: tokenScansTable.rawSnapshot })
@@ -324,16 +329,24 @@ async function getFirstCallPerformanceForMintInGuild(
         ? ctx.avatarUrl ?? (await fetchDiscordAvatarUrl(caller.discordUserId))
         : await fetchDiscordAvatarUrl(caller.discordUserId);
   const observedPeakMultiplier =
-    peakScan && call.entryPriceUsd > 0
-      ? peakScan.priceUsd / call.entryPriceUsd
+    peakScan
+      ? peakScan.marketCapUsd / call.entryMarketCapUsd
       : 1;
+  const currentMultiplier = scan.marketCapUsd / call.entryMarketCapUsd;
+  const storedPeakMultiplier =
+    call.athMarketCapUsd / call.entryMarketCapUsd;
   return {
     username: caller.username,
     avatarUrl,
     entryMarketCapUsd: call.entryMarketCapUsd,
     callAge: formatCallAge(Date.now() - call.calledAt.getTime()),
-    currentMultiplier: pnl.currentMultiplier,
-    peakMultiplier: Math.max(pnl.athMultiplier, observedPeakMultiplier),
+    currentMultiplier,
+    peakMultiplier: Math.max(
+      1,
+      currentMultiplier,
+      observedPeakMultiplier,
+      storedPeakMultiplier,
+    ),
     occurredAt: call.calledAt,
   };
 }
@@ -345,7 +358,6 @@ async function getFirstChatCaPerformanceForMintInGuild(
 ): Promise<CallPerformanceLine | null> {
   const [firstChatCa] = await db
     .select({
-      priceUsd: tokenScansTable.priceUsd,
       marketCapUsd: tokenScansTable.marketCapUsd,
       scannedAt: tokenScansTable.scannedAt,
       scannedByDiscordId: tokenScansTable.scannedByDiscordId,
@@ -362,10 +374,10 @@ async function getFirstChatCaPerformanceForMintInGuild(
     )
     .orderBy(asc(tokenScansTable.scannedAt), asc(tokenScansTable.id))
     .limit(1);
-  if (!firstChatCa?.username || firstChatCa.priceUsd <= 0) return null;
+  if (!firstChatCa?.username || firstChatCa.marketCapUsd <= 0) return null;
 
   const [peakScan] = await db
-    .select({ priceUsd: tokenScansTable.priceUsd })
+    .select({ marketCapUsd: tokenScansTable.marketCapUsd })
     .from(tokenScansTable)
     .where(
       and(
@@ -373,11 +385,12 @@ async function getFirstChatCaPerformanceForMintInGuild(
         gte(tokenScansTable.scannedAt, firstChatCa.scannedAt),
       ),
     )
-    .orderBy(desc(tokenScansTable.priceUsd))
+    .orderBy(desc(tokenScansTable.marketCapUsd))
     .limit(1);
-  const currentMultiplier = scan.priceUsd / firstChatCa.priceUsd;
+  const currentMultiplier =
+    scan.marketCapUsd / firstChatCa.marketCapUsd;
   const observedPeakMultiplier = peakScan
-    ? peakScan.priceUsd / firstChatCa.priceUsd
+    ? peakScan.marketCapUsd / firstChatCa.marketCapUsd
     : currentMultiplier;
   const avatarUrl =
     firstChatCa.avatarUrl ??
@@ -690,7 +703,7 @@ export async function executeDiscordCommand(
     const previousBestMultiplier =
       call?.athMultiplier ?? scanTracking!.bestMultiplier;
     const previousPeakMarketCapUsd =
-      call?.athMarketCapUsd ?? scanTracking!.peakScan.marketCapUsd;
+      call?.athMarketCapUsd ?? scanTracking!.peakMarketCapScan.marketCapUsd;
     const pnl = calculateCallPnl(
       entryPriceUsd,
       scan.priceUsd,
@@ -705,9 +718,36 @@ export async function executeDiscordCommand(
     }
 
     const reachedNewPeak = pnl.currentMultiplier > previousBestMultiplier;
-    const peakMarketCapUsd = reachedNewPeak
-      ? scan.marketCapUsd
-      : previousPeakMarketCapUsd;
+    let observedPeakMarketCapUsd = 0;
+    if (call) {
+      const [observedPeakMarketCapScan] = await db
+        .select({ marketCapUsd: tokenScansTable.marketCapUsd })
+        .from(tokenScansTable)
+        .where(
+          and(
+            eq(tokenScansTable.mint, selectedMint),
+            gte(tokenScansTable.scannedAt, trackedAt),
+          ),
+        )
+        .orderBy(desc(tokenScansTable.marketCapUsd))
+        .limit(1);
+      observedPeakMarketCapUsd =
+        observedPeakMarketCapScan?.marketCapUsd ?? 0;
+    }
+    const peakMarketCapUsd = Math.max(
+      previousPeakMarketCapUsd,
+      observedPeakMarketCapUsd,
+      scan.marketCapUsd,
+    );
+    const currentMarketCapMultiplier =
+      entryMarketCapUsd > 0
+        ? scan.marketCapUsd / entryMarketCapUsd
+        : pnl.currentMultiplier;
+    const peakMarketCapMultiplier =
+      entryMarketCapUsd > 0
+        ? Math.max(currentMarketCapMultiplier, peakMarketCapUsd / entryMarketCapUsd)
+        : pnl.athMultiplier;
+    const marketCapReturnPct = (currentMarketCapMultiplier - 1) * 100;
     if (call) {
       await db
         .update(callsTable)
@@ -717,9 +757,7 @@ export async function executeDiscordCommand(
           currentMultiplier: pnl.currentMultiplier,
           athMultiplier: pnl.athMultiplier,
           athPriceUsd: reachedNewPeak ? scan.priceUsd : call.athPriceUsd,
-          athMarketCapUsd: reachedNewPeak
-            ? scan.marketCapUsd
-            : call.athMarketCapUsd,
+          athMarketCapUsd: Math.max(call.athMarketCapUsd, scan.marketCapUsd),
           netReturnPct: pnl.netReturnPct,
           lastUpdatedAt: new Date(),
         })
@@ -730,7 +768,8 @@ export async function executeDiscordCommand(
 
     const trackedAge = formatCallAge(Date.now() - trackedAt.getTime());
     const trackingLabel = call ? "Called" : "First scanned";
-    const returnColor = pnl.currentMultiplier >= 1 ? 0x22c55e : 0xef4444;
+    const returnColor =
+      currentMarketCapMultiplier >= 1 ? 0x22c55e : 0xef4444;
     let imageAttachment: BotCommandResult["imageAttachment"];
     try {
       imageAttachment = {
@@ -739,8 +778,8 @@ export async function executeDiscordCommand(
           tokenName: scan.name,
           tokenSymbol: scan.symbol,
           imageUrl: scan.imageUrl,
-          currentMultiplier: pnl.currentMultiplier.toFixed(2),
-          peakMultiplier: pnl.athMultiplier.toFixed(2),
+          currentMultiplier: currentMarketCapMultiplier.toFixed(2),
+          peakMultiplier: peakMarketCapMultiplier.toFixed(2),
           entryMarketCap: formatCompactUsd(entryMarketCapUsd),
           currentMarketCap: formatCompactUsd(scan.marketCapUsd),
           peakMarketCap: formatCompactUsd(peakMarketCapUsd),
@@ -757,11 +796,11 @@ export async function executeDiscordCommand(
       command: "pnl",
       content: imageAttachment
         ? undefined
-        : `📈 **${scan.symbol} PnL** — ${pnl.athMultiplier.toFixed(2)}x peak`,
+        : `📈 **${scan.symbol} PnL** — ${peakMarketCapMultiplier.toFixed(2)}x peak`,
       scan,
       ...(imageAttachment ? { imageAttachment } : {}),
       embed: {
-        title: `${scan.symbol} — ${pnl.athMultiplier.toFixed(2)}x peak`,
+        title: `${scan.symbol} — ${peakMarketCapMultiplier.toFixed(2)}x peak`,
         url: scan.links.dexscreener,
         description: `${trackingLabel} at **${formatCompactUsd(entryMarketCapUsd)} MC** · **${trackedAge} ago** by @${caller.username}`,
         color: returnColor,
@@ -769,7 +808,7 @@ export async function executeDiscordCommand(
         fields: [
           {
             name: "Current return",
-            value: `**${pnl.currentMultiplier.toFixed(2)}x** · **${formatPct(pnl.netReturnPct)}**`,
+            value: `**${currentMarketCapMultiplier.toFixed(2)}x** · **${formatPct(marketCapReturnPct)}**`,
             inline: true,
           },
           {
@@ -779,7 +818,7 @@ export async function executeDiscordCommand(
           },
           {
             name: "Peak multiple",
-            value: `**${pnl.athMultiplier.toFixed(2)}x**`,
+            value: `**${peakMarketCapMultiplier.toFixed(2)}x**`,
             inline: true,
           },
           {
@@ -793,19 +832,21 @@ export async function executeDiscordCommand(
             inline: false,
           },
         ],
-        footerText: `Live price refreshed ${new Date(scan.fetchedAt).toLocaleString()} · Price return only; not realized profit`,
+        footerText: `Live market cap refreshed ${new Date(scan.fetchedAt).toLocaleString()} · Market-cap change only; not realized profit`,
         timestamp: scan.fetchedAt,
       },
       data: {
         ...(call ? { callId: call.id } : {}),
         source: call ? "call" : "scan",
         mint: selectedMint,
-        currentMultiplier: pnl.currentMultiplier,
-        athMultiplier: pnl.athMultiplier,
+        currentMultiplier: currentMarketCapMultiplier,
+        athMultiplier: peakMarketCapMultiplier,
         entryMarketCapUsd,
         currentMarketCapUsd: scan.marketCapUsd,
         peakMarketCapUsd,
-        netReturnPct: pnl.netReturnPct,
+        netReturnPct: marketCapReturnPct,
+        priceCurrentMultiplier: pnl.currentMultiplier,
+        priceReturnPct: pnl.netReturnPct,
         refreshed: true,
       },
     };

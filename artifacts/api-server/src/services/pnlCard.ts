@@ -121,7 +121,7 @@ function buildPnlCardSvg(data: PnlCardData, imageDataUri: string | null): string
   <text x="82" y="330" class="muted label">PEAK MULTIPLIER</text>
   <text x="82" y="416" fill="#57e0b5" font-size="82" font-weight="800">${escapeXml(data.peakMultiplier)}<tspan font-size="45">x</tspan></text>
   <text x="84" y="466" class="muted" font-size="21">Current: ${escapeXml(data.currentMultiplier)}x</text>
-  <text x="82" y="550" class="muted" font-size="16" font-weight="700" letter-spacing="2">SOLANA · LIVE PRICE RETURN</text>
+  <text x="82" y="550" class="muted" font-size="16" font-weight="700" letter-spacing="2">SOLANA · LIVE MARKET-CAP MULTIPLE</text>
   <text x="82" y="579" fill="#74879b" font-size="13">Mint ${mint}…</text>
   <rect x="650" y="292" width="472" height="78" rx="16" fill="#172638" stroke="#344357" stroke-width="2" />
   <text x="680" y="321" class="muted label">ENTRY MARKET CAP</text>
@@ -132,7 +132,7 @@ function buildPnlCardSvg(data: PnlCardData, imageDataUri: string | null): string
   <rect x="650" y="472" width="472" height="78" rx="16" fill="#172638" stroke="#344357" stroke-width="2" />
   <text x="680" y="501" class="muted label">PEAK MARKET CAP</text>
   <text x="680" y="532" class="value">${escapeXml(data.peakMarketCap)}</text>
-  <text x="1120" y="590" text-anchor="end" fill="#74879b" font-size="14">Price return only · Not realized profit</text>
+  <text x="1120" y="590" text-anchor="end" fill="#74879b" font-size="14">Market-cap change only · Not realized profit</text>
   </svg>`;
 }
 

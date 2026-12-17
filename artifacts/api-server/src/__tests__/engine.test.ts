@@ -293,8 +293,8 @@ describe("Discord commands list", () => {
       name: "Test Token",
       pairAddress: null,
       dexId: "test",
-      priceUsd: 0.05,
-      marketCapUsd: 50_000,
+      priceUsd: 0.0108,
+      marketCapUsd: 4_700,
       fdvUsd: null,
       liquidityUsd: 10_000,
       volume5mUsd: 0,
@@ -343,7 +343,7 @@ describe("Discord commands list", () => {
           symbol: "TEST",
           name: "Test Token",
           priceUsd: 0.01,
-          marketCapUsd: 10_000,
+          marketCapUsd: 6_900,
           liquidityUsd: 2_000,
           scannedByDiscordId: discordUserId,
           scannedAt: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000),
@@ -352,8 +352,8 @@ describe("Discord commands list", () => {
           mint,
           symbol: "TEST",
           name: "Test Token",
-          priceUsd: 0.03,
-          marketCapUsd: 30_000,
+          priceUsd: 0.0105,
+          marketCapUsd: 6_200,
           liquidityUsd: 3_000,
           scannedByDiscordId: discordUserId,
           scannedAt: new Date(Date.now() - 24 * 60 * 60 * 1000),
@@ -368,8 +368,10 @@ describe("Discord commands list", () => {
 
       expect(scanSpy).toHaveBeenCalledWith(mint);
       expect(result.data?.source).toBe("scan");
-      expect(result.data?.currentMultiplier).toBe(5);
-      expect(result.data?.athMultiplier).toBe(5);
+      expect(result.data?.currentMultiplier).toBeCloseTo(4_700 / 6_900);
+      expect(result.data?.athMultiplier).toBe(1);
+      expect(result.data?.netReturnPct).toBeLessThan(0);
+      expect(result.data?.priceCurrentMultiplier).toBeCloseTo(1.08);
       expect(result.embed?.description).toContain("First scanned at");
       expect(result.content).toBeUndefined();
       expect(result.imageAttachment).toBeDefined();
