@@ -718,27 +718,29 @@ export function buildPhanesRickEmbed(
       ? `🧑‍💻 DEV: **${formatRickMetricPct(analytics.devPercentage)}%**`
       : null;
 
-  const descriptionLines = [
+  const marketLines = [
     pumpProgressLine,
     fdvLine,
     `📊 Vol: **${formatRickUsd(scan.volume24hUsd)}** · Age: **${formatAge(scan.pairCreatedAt)}**`,
     `🚀 5M: **${formatRickUsd(scan.volume5mUsd)}** · **${formatPct(scan.priceChange5m)}**${scan.buys5m !== null && scan.sells5m !== null ? ` · **B ${scan.buys5m} / S ${scan.sells5m}**` : ""}`,
-    topHolderLine,
-    holderAgeLine,
+  ].filter((line): line is string => Boolean(line));
+  const holderLines = [topHolderLine, holderAgeLine].filter(
+    (line): line is string => Boolean(line),
+  );
+  const walletRiskLines = [
     bundleLine,
     sniperLine,
     freshLine,
     insiderLine,
     devLine,
-  ];
-
-  if (callContext) {
-    descriptionLines.push(
-      `👤 First: **${callContext.firstCallerName}** · Entry **${formatRickUsd(callContext.firstCallMcUsd)}** · ATH **${callContext.athMultiplier.toFixed(2)}x**`,
-    );
-  }
+  ].filter((line): line is string => Boolean(line));
+  const callLines = callContext
+    ? [
+        `👤 First: **${callContext.firstCallerName}** · Entry **${formatRickUsd(callContext.firstCallMcUsd)}** · ATH **${callContext.athMultiplier.toFixed(2)}x**`,
+      ]
+    : [];
   if (callContext?.vaultBuyTriggered) {
-    descriptionLines.push("🟢 3-vault simulated buy triggered");
+    callLines.push("🟢 3-vault simulated buy triggered");
   }
 
   const chartLinks = [
@@ -755,19 +757,24 @@ export function buildPhanesRickEmbed(
     scan.links.telegram ? `[Telegram](${scan.links.telegram})` : null,
   ].filter(Boolean);
 
-  descriptionLines.push(`📈 Chart: ${chartLinks.join(" · ")}`);
+  const linkLines = [`📈 Chart: ${chartLinks.join(" · ")}`];
   if (moreLinks.length > 0) {
-    descriptionLines.push(`🧰 More: ${moreLinks.join(" · ")}`);
+    linkLines.push(`🧰 More: ${moreLinks.join(" · ")}`);
   }
-  if (scan.analyticsWarning) {
-    descriptionLines.push(scan.analyticsWarning);
-  }
-  descriptionLines.push(`\`\`\`${scan.mint}\`\`\``);
+  const descriptionGroups = [
+    marketLines.join("\n"),
+    holderLines.join("\n"),
+    walletRiskLines.join("\n"),
+    callLines.join("\n"),
+    linkLines.join("\n"),
+    scan.analyticsWarning,
+    `\`\`\`${scan.mint}\`\`\``,
+  ].filter((group): group is string => Boolean(group));
 
   return {
     title: "",
     url: "",
-    description: descriptionLines.filter(Boolean).join("\n"),
+    description: descriptionGroups.join("\n\n"),
     color: 0x4d86c6,
     fields: [],
     footerText: "",

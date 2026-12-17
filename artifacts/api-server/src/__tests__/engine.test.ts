@@ -90,6 +90,10 @@ describe("M1: Live Solana Scanner & Phanes/Rick Discord Formatting", () => {
     expect(enrichedEmbed.description).toContain("Snipers: 4 · **0.031%**");
     expect(enrichedEmbed.description).toContain("Fresh: 5");
     expect(enrichedEmbed.description).toContain("DEV: **0%**");
+    expect(enrichedEmbed.description).toContain("\n\n👥 TH:");
+    expect(enrichedEmbed.description).toContain("\n\n📦 Bundlers:");
+    expect(enrichedEmbed.description).toContain("\n\n📈 Chart:");
+    expect(enrichedEmbed.description).toContain("\n\n```");
   }, 15_000);
 });
 
