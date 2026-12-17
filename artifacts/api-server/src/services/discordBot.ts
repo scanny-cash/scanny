@@ -57,6 +57,10 @@ export interface BotCommandResult {
   data?: Record<string, unknown>;
 }
 
+function buildDiscordScanHeading(scan: LiveTokenAnalytics): string {
+  return `🆕 💊 **${scan.name.toUpperCase()} IN PUBLIC - $${scan.symbol.toUpperCase()}**`;
+}
+
 async function getOrCreateCaller(ctx: BotCommandContext) {
   const existing = await db
     .select()
@@ -228,6 +232,7 @@ export async function executeDiscordCommand(
       });
       return {
         command: "auto_scan",
+        content: buildDiscordScanHeading(result.scan),
         scan: result.scan,
         embed: result.embed,
       };
@@ -251,6 +256,7 @@ export async function executeDiscordCommand(
     if (cmd === "holders") {
       return {
         command: "holders",
+        content: buildDiscordScanHeading(result.scan),
         scan: result.scan,
         embed: {
           title: `Holder & Security Audit — ${result.scan.name} ($${result.scan.symbol})`,
@@ -284,6 +290,7 @@ export async function executeDiscordCommand(
     }
     return {
       command: cmd,
+      content: buildDiscordScanHeading(result.scan),
       scan: result.scan,
       embed: result.embed,
     };
@@ -303,6 +310,7 @@ export async function executeDiscordCommand(
     });
     return {
       command: "call",
+      content: buildDiscordScanHeading(result.scan),
       scan: result.scan,
       embed: result.embed,
       data: {
@@ -479,15 +487,21 @@ export async function executeDiscordCommand(
 
 function toDiscordJsEmbed(payload: PhanesRickEmbedPayload): EmbedBuilder {
   const builder = new EmbedBuilder()
-    .setTitle(payload.title)
-    .setURL(payload.url)
     .setDescription(payload.description)
-    .setColor(payload.color)
-    .setFooter({ text: payload.footerText })
-    .setTimestamp(new Date(payload.timestamp));
+    .setColor(payload.color);
 
+  if (payload.title) {
+    builder.setTitle(payload.title);
+    if (payload.url) builder.setURL(payload.url);
+  }
   if (payload.thumbnailUrl) {
     builder.setThumbnail(payload.thumbnailUrl);
+  }
+  if (payload.footerText) {
+    builder.setFooter({ text: payload.footerText });
+  }
+  if (payload.timestamp) {
+    builder.setTimestamp(new Date(payload.timestamp));
   }
   for (const field of payload.fields) {
     builder.addFields({
@@ -518,7 +532,6 @@ function toDiscordActionRow(
       .setEmoji("♻️")
       .setStyle(ButtonStyle.Success),
     new ButtonBuilder()
-      .setLabel("Chart")
       .setEmoji("🔭")
       .setStyle(ButtonStyle.Link)
       .setURL(scan.links.dexscreener),
@@ -670,6 +683,7 @@ export async function startDiscordBotIfConfigured(): Promise<void> {
         });
         if (res.embed) {
           await message.reply({
+            content: res.content,
             embeds: [toDiscordJsEmbed(res.embed)],
             ...(res.scan ? { components: [toDiscordActionRow(res.scan)] } : {}),
           });

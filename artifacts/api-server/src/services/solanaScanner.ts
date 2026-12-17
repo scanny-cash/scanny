@@ -391,30 +391,6 @@ export function buildPhanesRickEmbed(
     scannedAt: Date | string;
   },
 ): PhanesRickEmbedPayload {
-  const colorByRisk: Record<LiveTokenAnalytics["riskLevel"], number> = {
-    low: 0x10b981,
-    medium: 0xf59e0b,
-    high: 0xf97316,
-    critical: 0xef4444,
-  };
-
-  const riskBadge =
-    scan.riskLevel === "low"
-      ? "LOW RISK"
-      : scan.riskLevel === "medium"
-        ? "MEDIUM RISK"
-        : scan.riskLevel === "high"
-          ? "HIGH RISK"
-          : "CRITICAL RISK";
-
-  const securityLine = [
-    `Mint ${scan.mintAuthorityRevoked === false ? "Active" : "Revoked"}`,
-    `Freeze ${scan.freezeAuthorityRevoked === false ? "Active" : "Revoked"}`,
-    scan.lpBurnedPct !== null ? `LP ${scan.lpBurnedPct}%` : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
-
   const currentFdv = scan.fdvUsd;
   const previousFdv = previousScan?.fdvUsd ?? null;
   const comparisonAge = previousScan
@@ -429,44 +405,23 @@ export function buildPhanesRickEmbed(
 
   const topHolderLine =
     scan.top10HolderPct !== null
-      ? `👥 Top 10: **${scan.top10HolderPct}%**`
+      ? `👥 TH (top 10 total): **${scan.top10HolderPct}%**`
       : null;
 
-  const description = [
+  const descriptionLines = [
     fdvLine,
     `📊 Vol: **${formatRickUsd(scan.volume24hUsd)}** · Age: **${formatAge(scan.pairCreatedAt)}**`,
     `🚀 5M: **${formatRickUsd(scan.volume5mUsd)}** · **${formatPct(scan.priceChange5m)}**${scan.buys5m !== null && scan.sells5m !== null ? ` · **B ${scan.buys5m} / S ${scan.sells5m}**` : ""}`,
     topHolderLine,
-    `🛡️ **${riskBadge}**${securityLine ? ` · ${securityLine}` : ""}`,
-    `💧 Liq: **${formatRickUsd(scan.liquidityUsd)}** · Price: **${formatRickUsd(scan.priceUsd)}**`,
-    `CA: \`${scan.mint}\``,
-  ]
-    .filter(Boolean)
-    .join("\n");
-
-  const fields: DiscordEmbedField[] = [
-    {
-      name: "Security",
-      value:
-        scan.riskFlags.length > 0
-          ? scan.riskFlags.slice(0, 4).map((flag) => `• ${flag}`).join("\n")
-          : "No active risk flags detected.",
-      inline: false,
-    },
   ];
 
   if (callContext) {
-    fields.push({
-      name: "Call Tracker & Vault Routing",
-      value: [
-        `First: **${callContext.firstCallerName}** ${callContext.callerCertified ? "[CERTIFIED]" : "[UNVERIFIED]"}`,
-        `Entry: **${formatRickUsd(callContext.firstCallMcUsd)}** · ATH: **${callContext.athMultiplier.toFixed(2)}x**`,
-        callContext.vaultBuyTriggered
-          ? "3-Vault: **Simulated buy across Alpha, Beta, Gamma**"
-          : "3-Vault: Analytics only",
-      ].join("\n"),
-      inline: false,
-    });
+    descriptionLines.push(
+      `👤 First: **${callContext.firstCallerName}** · Entry **${formatRickUsd(callContext.firstCallMcUsd)}** · ATH **${callContext.athMultiplier.toFixed(2)}x**`,
+    );
+  }
+  if (callContext?.vaultBuyTriggered) {
+    descriptionLines.push("🟢 3-vault simulated buy triggered");
   }
 
   const chartLinks = [
@@ -483,28 +438,20 @@ export function buildPhanesRickEmbed(
     scan.links.telegram ? `[Telegram](${scan.links.telegram})` : null,
   ].filter(Boolean);
 
-  fields.push({
-    name: "Chart",
-    value: chartLinks.join(" · "),
-    inline: true,
-  });
+  descriptionLines.push(`📈 Chart: ${chartLinks.join(" · ")}`);
   if (moreLinks.length > 0) {
-    fields.push({
-      name: "More",
-      value: moreLinks.join(" · "),
-      inline: true,
-    });
+    descriptionLines.push(`🧰 More: ${moreLinks.join(" · ")}`);
   }
+  descriptionLines.push(`\`\`\`${scan.mint}\`\`\``);
 
   return {
-    title: `🆕 💊 ${scan.name.toUpperCase()} IN PUBLIC - $${scan.symbol.toUpperCase()}`,
-    url: scan.links.dexscreener,
-    description: `${scan.isPumpFun ? "🪙 Pump.fun token\n" : ""}${description}\n📈 DEX: **${scan.dexId ?? "Solana"}**`,
-    color: colorByRisk[scan.riskLevel],
-    ...(scan.imageUrl ? { thumbnailUrl: scan.imageUrl } : {}),
-    fields,
-    footerText: `Solana Scanner · Data: ${scan.dataSources.join(", ")}`,
-    timestamp: scan.fetchedAt,
+    title: "",
+    url: "",
+    description: descriptionLines.filter(Boolean).join("\n"),
+    color: 0x4d86c6,
+    fields: [],
+    footerText: "",
+    timestamp: "",
   };
 }
 

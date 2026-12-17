@@ -83,52 +83,68 @@ function DiscordEmbedCard({ embed }: { embed: DiscordEmbedPayload }) {
       className="rounded-lg bg-[#2b2d31] p-4 text-sm text-slate-200 shadow-lg border border-slate-800"
       style={{ borderLeft: `4px solid ${borderHex}` }}
     >
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <a
-            href={embed.url}
-            target="_blank"
-            rel="noreferrer"
-            className="text-base font-semibold text-sky-400 hover:underline inline-flex items-center gap-1.5"
-          >
-            {embed.title}
-            <ExternalLink className="h-3.5 w-3.5" />
-          </a>
-          <p className="mt-1 text-xs text-slate-300 font-mono break-all">
-            {embed.description.replace(/\*\*/g, "").replace(/`/g, "")}
-          </p>
-        </div>
-        {embed.thumbnailUrl && (
-          <img
-            src={embed.thumbnailUrl}
-            alt="Token"
-            className="h-12 w-12 rounded-md object-cover border border-slate-700 shrink-0"
-          />
-        )}
-      </div>
-
-      <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
-        {embed.fields.map((f, i) => (
-          <div
-            key={i}
-            className={
-              f.inline ? "rounded bg-[#1e1f22] p-2.5" : "sm:col-span-2 rounded bg-[#1e1f22] p-2.5"
-            }
-          >
-            <div className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-              {f.name}
-            </div>
-            <div className="mt-1 whitespace-pre-line text-xs leading-relaxed text-slate-200">
-              {f.value.replace(/\*\*/g, "")}
-            </div>
+      {(embed.title || embed.thumbnailUrl) && (
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            {embed.title && (
+              <a
+                href={embed.url || undefined}
+                target="_blank"
+                rel="noreferrer"
+                className="text-base font-semibold text-sky-400 hover:underline inline-flex items-center gap-1.5"
+              >
+                {embed.title}
+                {embed.url && <ExternalLink className="h-3.5 w-3.5" />}
+              </a>
+            )}
           </div>
-        ))}
-      </div>
+          {embed.thumbnailUrl && (
+            <img
+              src={embed.thumbnailUrl}
+              alt="Token"
+              className="h-12 w-12 rounded-md object-cover border border-slate-700 shrink-0"
+            />
+          )}
+        </div>
+      )}
+      {embed.description && (
+        <p className="whitespace-pre-line break-words text-sm leading-relaxed text-slate-100">
+          {embed.description.replace(/\*\*/g, "").replace(/`/g, "")}
+        </p>
+      )}
 
-      <div className="mt-3 flex items-center justify-between border-t border-slate-700/60 pt-2 text-[11px] text-slate-400">
-        <span>{embed.footerText}</span>
-        <span>{new Date(embed.timestamp).toLocaleTimeString()}</span>
-      </div>
+      {embed.fields.length > 0 && (
+        <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+          {embed.fields.map((f, i) => (
+            <div
+              key={i}
+              className={
+                f.inline
+                  ? "rounded bg-[#1e1f22] p-2.5"
+                  : "sm:col-span-2 rounded bg-[#1e1f22] p-2.5"
+              }
+            >
+              <div className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                {f.name}
+              </div>
+              <div className="mt-1 whitespace-pre-line text-xs leading-relaxed text-slate-200">
+                {f.value.replace(/\*\*/g, "")}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {(embed.footerText || embed.timestamp) && (
+        <div className="mt-3 flex items-center justify-between border-t border-slate-700/60 pt-2 text-[11px] text-slate-400">
+          <span>{embed.footerText}</span>
+          <span>
+            {embed.timestamp
+              ? new Date(embed.timestamp).toLocaleTimeString()
+              : ""}
+          </span>
+        </div>
+      )}
     </div>
   );
 }
@@ -610,9 +626,9 @@ export default function App() {
 
                 <div className="mt-4">
                   {botReplyText && (
-                    <div className="mb-3 rounded-lg bg-[#2b2d31] p-3 font-mono text-xs text-slate-200">
-                      {botReplyText}
-                    </div>
+                    <p className="mb-1 px-1 text-sm font-semibold text-slate-100">
+                      {botReplyText.replace(/\*\*/g, "")}
+                    </p>
                   )}
                   {lastEmbed ? (
                     <DiscordEmbedCard embed={lastEmbed} />
