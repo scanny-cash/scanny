@@ -2,6 +2,7 @@ import app from "./app";
 import { logger } from "./lib/logger";
 import { ensureSeededTreasuryAndDemoData } from "./services/treasuryVaultEngine";
 import { startDiscordBotIfConfigured } from "./services/discordBot";
+import { startTelegramBotIfConfigured } from "./services/telegramBot";
 
 const rawPort = process.env["PORT"];
 
@@ -25,7 +26,12 @@ app.listen(port, (err) => {
 
   logger.info({ port }, "Server listening");
   void ensureSeededTreasuryAndDemoData()
-    .then(() => startDiscordBotIfConfigured())
+    .then(async () => {
+      await Promise.all([
+        startDiscordBotIfConfigured(),
+        startTelegramBotIfConfigured(),
+      ]);
+    })
     .catch((bootErr) => {
       logger.error({ err: bootErr }, "Background bootstrap error");
     });

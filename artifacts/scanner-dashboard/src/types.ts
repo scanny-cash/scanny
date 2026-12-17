@@ -171,10 +171,18 @@ export interface CallerPayoutItem {
 
 export interface OverviewResponse {
   botStatus: {
-    connected: boolean;
-    mode: "live_discord" | "simulator_ready";
-    botTag: string | null;
-    guildCount: number;
+    discord: {
+      connected: boolean;
+      mode: "live_discord" | "simulator_ready";
+      botTag: string | null;
+      guildCount: number;
+      lastError: string | null;
+    };
+    telegram: {
+      connected: boolean;
+      botTag: string | null;
+      lastError: string | null;
+    };
   };
   counts: {
     totalCallers: number;

@@ -1,0 +1,239 @@
+import { logger } from "../lib/logger";
+import { executeDiscordCommand } from "./discordBot";
+import { extractSolanaAddresses } from "./solanaScanner";
+
+interface TelegramUser {
+  id: number;
+  username?: string;
+  first_name: string;
+  last_name?: string;
+  is_bot?: boolean;
+}
+
+interface TelegramMessage {
+  text?: string;
+  from?: TelegramUser;
+  chat: { id: number; type: string };
+}
+
+interface TelegramUpdate {
+  update_id: number;
+  message?: TelegramMessage;
+}
+
+interface TelegramApiResponse<T> {
+  ok: boolean;
+  result: T;
+  description?: string;
+}
+
+class TelegramApiError extends Error {
+  constructor(
+    message: string,
+    readonly statusCode: number,
+  ) {
+    super(message);
+  }
+}
+
+export interface TelegramBotStatus {
+  connected: boolean;
+  botTag: string | null;
+  lastError: string | null;
+}
+
+let telegramBotStatus: TelegramBotStatus = {
+  connected: false,
+  botTag: null,
+  lastError: null,
+};
+
+export function getTelegramBotStatus(): TelegramBotStatus {
+  return telegramBotStatus;
+}
+
+async function telegramApi<T>(
+  token: string,
+  method: string,
+  body?: Record<string, unknown>,
+): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(`https://api.telegram.org/bot${token}/${method}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body ?? {}),
+      signal: AbortSignal.timeout(35_000),
+    });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Network request failed";
+    throw new Error(
+      message
+        .replaceAll(token, "[redacted]")
+        .replace(/https:\/\/api\.telegram\.org\/bot[^/\s]+/g, "[Telegram API URL]"),
+    );
+  }
+
+  const payload = (await response.json()) as TelegramApiResponse<T>;
+  if (!response.ok || !payload.ok) {
+    throw new TelegramApiError(
+      `Telegram API ${method} failed: ${payload.description ?? `HTTP ${response.status}`}`,
+      response.status || 400,
+    );
+  }
+  return payload.result;
+}
+
+export function normalizeTelegramCommand(input: string): string {
+  return input.replace(
+    /^\/([a-z0-9_]+)(?:@[a-z0-9_]+)?/i,
+    (_match, command: string) => `/${command}`,
+  );
+}
+
+export function formatTelegramResult(result: {
+  content?: string;
+  embed?: {
+    title: string;
+    url: string;
+    description: string;
+    fields: { name: string; value: string }[];
+    footerText: string;
+  };
+}): string {
+  const sections: string[] = [];
+  if (result.embed) {
+    sections.push(result.embed.title);
+    if (result.embed.description) sections.push(result.embed.description);
+    for (const field of result.embed.fields) {
+      sections.push(`${field.name}\n${field.value}`);
+    }
+    if (result.embed.url) sections.push(result.embed.url);
+    if (result.embed.footerText) sections.push(result.embed.footerText);
+  }
+  if (result.content) sections.unshift(result.content);
+
+  const plainText = sections
+    .join("\n\n")
+    .replace(/\*\*(.*?)\*\*/g, "$1")
+    .replace(/`([^`]*)`/g, "$1");
+  return plainText.length > 3900
+    ? `${plainText.slice(0, 3890)}\n\n[Message shortened]`
+    : plainText || "Command completed.";
+}
+
+function getTelegramCommandContext(message: TelegramMessage) {
+  const user = message.from;
+  const username = user?.username ?? `telegram_${user?.id ?? "unknown"}`;
+  const displayName = [user?.first_name, user?.last_name]
+    .filter(Boolean)
+    .join(" ");
+  const chatId = String(message.chat.id);
+  const isGroup =
+    message.chat.type === "group" || message.chat.type === "supergroup";
+
+  return {
+    discordUserId: `telegram:${user?.id ?? "unknown"}`,
+    username,
+    displayName: displayName || username,
+    channelId: `telegram:${chatId}`,
+    guildId: isGroup ? `telegram:${chatId}` : "telegram-private",
+  };
+}
+
+export async function startTelegramBotIfConfigured(): Promise<void> {
+  const token = process.env["TELEGRAM_BOT_TOKEN"];
+  if (!token) {
+    telegramBotStatus = {
+      connected: false,
+      botTag: null,
+      lastError: null,
+    };
+    logger.info("TELEGRAM_BOT_TOKEN not set; Telegram bot is disabled.");
+    return;
+  }
+
+  try {
+    const me = await telegramApi<TelegramUser>(token, "getMe");
+    telegramBotStatus = {
+      connected: true,
+      botTag: me.username ?? null,
+      lastError: null,
+    };
+    logger.info({ botTag: me.username }, "Telegram bot connected");
+    void pollTelegramUpdates(token);
+  } catch (err) {
+    const message = getSafeTelegramError(err, token);
+    telegramBotStatus = {
+      connected: false,
+      botTag: null,
+      lastError: message,
+    };
+    logger.error({ error: message }, "Telegram bot failed to connect");
+  }
+}
+
+function getSafeTelegramError(err: unknown, token: string): string {
+  const message = err instanceof Error ? err.message : String(err);
+  return message
+    .replaceAll(token, "[redacted]")
+    .replace(/https:\/\/api\.telegram\.org\/bot[^/\s]+/g, "[Telegram API URL]");
+}
+
+async function pollTelegramUpdates(token: string): Promise<void> {
+  let offset = 0;
+
+  while (telegramBotStatus.connected) {
+    try {
+      const updates = await telegramApi<TelegramUpdate[]>(token, "getUpdates", {
+        offset,
+        timeout: 30,
+        allowed_updates: ["message"],
+      });
+
+      for (const update of updates) {
+        offset = update.update_id + 1;
+        const message = update.message;
+        if (!message?.text || message.from?.is_bot) continue;
+
+        const input = normalizeTelegramCommand(message.text);
+        const isCommand = input.startsWith("/");
+        const hasAddress = extractSolanaAddresses(input).length > 0;
+        if (!isCommand && !hasAddress) continue;
+
+        try {
+          const result = await executeDiscordCommand(
+            input,
+            getTelegramCommandContext(message),
+          );
+          await telegramApi(token, "sendMessage", {
+            chat_id: message.chat.id,
+            text: formatTelegramResult(result),
+            disable_web_page_preview: true,
+          });
+        } catch (err) {
+          const errorMessage = getSafeTelegramError(err, token);
+          logger.warn({ error: errorMessage }, "Telegram bot command failed");
+          await telegramApi(token, "sendMessage", {
+            chat_id: message.chat.id,
+            text: `Unable to run that command: ${errorMessage}`,
+          });
+        }
+      }
+    } catch (err) {
+      const message = getSafeTelegramError(err, token);
+      telegramBotStatus.lastError = message;
+      if (
+        err instanceof TelegramApiError &&
+        err.statusCode !== 429 &&
+        err.statusCode < 500
+      ) {
+        telegramBotStatus.connected = false;
+        logger.error({ error: message }, "Telegram bot polling stopped");
+        return;
+      }
+      logger.warn({ error: message }, "Telegram update polling failed");
+      await new Promise((resolve) => setTimeout(resolve, 3000));
+    }
+  }
+}

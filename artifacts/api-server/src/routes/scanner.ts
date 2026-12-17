@@ -15,6 +15,7 @@ import {
   getDiscordBotStatus,
   recordLiveScanAndCall,
 } from "../services/discordBot";
+import { getTelegramBotStatus } from "../services/telegramBot";
 import {
   approveCallerCertification,
   evaluateCallerCertification,
@@ -72,7 +73,10 @@ router.get("/overview", async (_req, res, next) => {
     ).length;
 
     res.json({
-      botStatus: getDiscordBotStatus(),
+      botStatus: {
+        discord: getDiscordBotStatus(),
+        telegram: getTelegramBotStatus(),
+      },
       counts: {
         totalCallers: leaderboard.length,
         certifiedCallers: certifiedCount,

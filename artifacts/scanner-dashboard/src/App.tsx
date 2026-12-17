@@ -349,9 +349,9 @@ export default function App() {
             </span>
             <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-700 bg-slate-800/70 px-3 py-1 text-xs font-medium text-slate-300">
               <Terminal className="h-3.5 w-3.5 text-emerald-400" />
-              {overview?.botStatus.connected
-                ? `Discord: ${overview.botStatus.botTag}`
-                : "Discord: Simulator Ready"}
+              {overview
+                ? `Discord: ${overview.botStatus.discord.connected ? overview.botStatus.discord.botTag : "Offline"} · Telegram: ${overview.botStatus.telegram.connected ? overview.botStatus.telegram.botTag : "Offline"}`
+                : "Bots: Checking status"}
             </span>
             <button
               onClick={() => void loadAll()}
