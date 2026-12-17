@@ -210,6 +210,8 @@ export async function getPersonalScanTracking(
 
 interface CallPerformanceLine {
   username: string;
+  entryMarketCapUsd: number;
+  callAge: string;
   currentMultiplier: number;
   peakMultiplier: number;
 }
@@ -256,6 +258,8 @@ async function getFirstCallPerformanceForMintInGuild(
       : 1;
   return {
     username: caller.username,
+    entryMarketCapUsd: call.entryMarketCapUsd,
+    callAge: formatCallAge(Date.now() - call.calledAt.getTime()),
     currentMultiplier: pnl.currentMultiplier,
     peakMultiplier: Math.max(pnl.athMultiplier, observedPeakMultiplier),
   };

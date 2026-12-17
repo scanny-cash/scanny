@@ -68,6 +68,8 @@ describe("M1: Live Solana Scanner & Phanes/Rick Discord Formatting", () => {
       firstCallerScope: "server",
       firstCallPerformance: {
         username: "SolSniper",
+        entryMarketCapUsd: 42_500,
+        callAge: "36m",
         currentMultiplier: 1.5,
         peakMultiplier: 2.0,
       },
@@ -78,12 +80,10 @@ describe("M1: Live Solana Scanner & Phanes/Rick Discord Formatting", () => {
     expect(embed.fields).toHaveLength(0);
     expect(embed.description).toContain("FDV:");
     expect(embed.description).toContain("Age:");
-    expect(embed.description).toContain(
-      "First caller in this server: **@SolSniper**",
-    );
-    expect(embed.description).toContain(
-      "Current **1.50x** · Peak **2.00x**",
-    );
+    const callerFooter =
+      "🏆 First in this server: **@SolSniper** · Called at **$42.5K** · 36m · Current **1.50x** · Peak **2.00x**";
+    expect(embed.description).toContain(callerFooter);
+    expect(embed.description.endsWith(callerFooter)).toBe(true);
     expect(embed.description).toContain("Chart:");
     expect(embed.description).toContain("More:");
 
@@ -91,12 +91,14 @@ describe("M1: Live Solana Scanner & Phanes/Rick Discord Formatting", () => {
       firstCallerScope: "chat",
       firstCallPerformance: {
         username: "SolSniper",
+        entryMarketCapUsd: 42_500,
+        callAge: "36m",
         currentMultiplier: 1.5,
         peakMultiplier: 2.0,
       },
     });
     expect(telegramEmbed.description).toContain(
-      "First caller in this chat: **@SolSniper**",
+      "First in this chat: **@SolSniper**",
     );
 
     const enrichedEmbed = buildPhanesRickEmbed({

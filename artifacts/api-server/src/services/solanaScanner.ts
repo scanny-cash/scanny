@@ -635,6 +635,8 @@ export function buildPhanesRickEmbed(
     firstCallerScope?: "server" | "chat";
     firstCallPerformance?: {
       username: string;
+      entryMarketCapUsd: number;
+      callAge: string;
       currentMultiplier: number;
       peakMultiplier: number;
     };
@@ -739,13 +741,12 @@ export function buildPhanesRickEmbed(
   const firstCall = callContext?.firstCallPerformance;
   const callLines = firstCall
     ? [
-        `👤 First caller in this ${callContext?.firstCallerScope ?? "server"}: **@${firstCall.username}**`,
-        `📈 Current **${firstCall.currentMultiplier.toFixed(2)}x** · Peak **${firstCall.peakMultiplier.toFixed(2)}x**`,
+        `🏆 First in this ${callContext?.firstCallerScope ?? "server"}: **@${firstCall.username}** · Called at **${formatRickUsd(firstCall.entryMarketCapUsd)}** · ${firstCall.callAge} · Current **${firstCall.currentMultiplier.toFixed(2)}x** · Peak **${firstCall.peakMultiplier.toFixed(2)}x**`,
       ]
     : [];
-  if (callContext?.vaultBuyTriggered) {
-    callLines.push("🟢 3-vault simulated buy triggered");
-  }
+  const vaultBuyLine = callContext?.vaultBuyTriggered
+    ? "🟢 3-vault simulated buy triggered"
+    : null;
 
   const chartLinks = [
     `[DEX](${scan.links.dexscreener})`,
@@ -769,10 +770,11 @@ export function buildPhanesRickEmbed(
     marketLines.join("\n"),
     holderLines.join("\n"),
     walletRiskLines.join("\n"),
-    callLines.join("\n"),
+    vaultBuyLine,
     linkLines.join("\n"),
     scan.analyticsWarning,
     `\`\`\`${scan.mint}\`\`\``,
+    callLines.join("\n"),
   ].filter((group): group is string => Boolean(group));
 
   return {
