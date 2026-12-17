@@ -19,7 +19,7 @@ import {
   callsTable,
   tokenScansTable,
 } from "@workspace/db/schema";
-import { and, asc, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq } from "drizzle-orm";
 import {
   buildPhanesRickEmbed,
   extractSolanaAddresses,
@@ -210,69 +210,55 @@ export async function getPersonalScanTracking(
 
 interface CallPerformanceLine {
   username: string;
-  entryMarketCapUsd: number;
-  currentMarketCapUsd: number;
   currentMultiplier: number;
-  peakMarketCapUsd: number;
   peakMultiplier: number;
 }
 
-async function getCallPerformanceForMint(
+async function getFirstCallPerformanceForMintInGuild(
   scan: LiveTokenAnalytics,
-): Promise<CallPerformanceLine[]> {
-  const calls = await db
+  guildId: string,
+): Promise<CallPerformanceLine | null> {
+  const [call] = await db
     .select()
     .from(callsTable)
-    .where(eq(callsTable.mint, scan.mint))
-    .orderBy(asc(callsTable.calledAt));
-  if (calls.length === 0) return [];
+    .where(
+      and(
+        eq(callsTable.mint, scan.mint),
+        eq(callsTable.guildId, guildId),
+      ),
+    )
+    .orderBy(asc(callsTable.calledAt), asc(callsTable.id))
+    .limit(1);
+  if (!call) return null;
 
   const [peakScan] = await db
     .select({
       priceUsd: tokenScansTable.priceUsd,
-      marketCapUsd: tokenScansTable.marketCapUsd,
     })
     .from(tokenScansTable)
     .where(eq(tokenScansTable.mint, scan.mint))
     .orderBy(desc(tokenScansTable.priceUsd))
     .limit(1);
-  const callers = await db
+  const [caller] = await db
     .select({ id: callersTable.id, username: callersTable.username })
     .from(callersTable)
-    .where(inArray(callersTable.id, [...new Set(calls.map((call) => call.callerId))]));
-  const callerNames = new Map(
-    callers.map((caller) => [caller.id, caller.username]),
+    .where(eq(callersTable.id, call.callerId));
+  const pnl = calculateCallPnl(
+    call.entryPriceUsd,
+    scan.priceUsd,
+    call.athMultiplier,
   );
-  const seenCallers = new Set<number>();
+  if (!pnl || !caller) return null;
 
-  return calls.flatMap((call) => {
-    if (seenCallers.has(call.callerId)) return [];
-    seenCallers.add(call.callerId);
-
-    const pnl = calculateCallPnl(
-      call.entryPriceUsd,
-      scan.priceUsd,
-      call.athMultiplier,
-    );
-    const username = callerNames.get(call.callerId);
-    if (!pnl || !username) return [];
-
-    const observedPeakMultiplier =
-      peakScan && call.entryPriceUsd > 0
-        ? peakScan.priceUsd / call.entryPriceUsd
-        : 1;
-    const useStoredPeak = call.athMultiplier > observedPeakMultiplier;
-    return [{
-      username,
-      entryMarketCapUsd: call.entryMarketCapUsd,
-      currentMarketCapUsd: scan.marketCapUsd,
-      currentMultiplier: pnl.currentMultiplier,
-      peakMarketCapUsd: useStoredPeak
-        ? call.athMarketCapUsd
-        : peakScan?.marketCapUsd ?? scan.marketCapUsd,
-      peakMultiplier: Math.max(pnl.athMultiplier, observedPeakMultiplier),
-    }];
-  });
+  const observedPeakMultiplier =
+    peakScan && call.entryPriceUsd > 0
+      ? peakScan.priceUsd / call.entryPriceUsd
+      : 1;
+  return {
+    username: caller.username,
+    currentMultiplier: pnl.currentMultiplier,
+    peakMultiplier: Math.max(pnl.athMultiplier, observedPeakMultiplier),
+  };
 }
 
 export async function recordLiveScanAndCall(params: {
@@ -292,35 +278,20 @@ export async function recordLiveScanAndCall(params: {
     .limit(1);
 
   await saveTokenScanSnapshot(scan, params.ctx);
+  const firstCallerScope: "server" | "chat" =
+    (params.ctx.guildId ?? "").startsWith("telegram") ? "chat" : "server";
 
   if (!params.logAsCall) {
-    const callPerformances = await getCallPerformanceForMint(scan);
-    const priorCalls = await db
-      .select()
-      .from(callsTable)
-      .where(eq(callsTable.mint, scan.mint))
-      .orderBy(asc(callsTable.calledAt))
-      .limit(1);
-
-    let callContext;
-    if (priorCalls.length > 0) {
-      const first = priorCalls[0]!;
-      const [firstCaller] = await db
-        .select()
-        .from(callersTable)
-        .where(eq(callersTable.id, first.callerId));
-      const mult =
-        first.entryPriceUsd > 0 ? scan.priceUsd / first.entryPriceUsd : 1;
-      const athMult = Math.max(first.athMultiplier, mult);
-      callContext = {
-        firstCallerName: firstCaller?.displayName || firstCaller?.username || "Caller",
-        firstCallMcUsd: first.entryMarketCapUsd,
-        athMultiplier: athMult,
-        callerCertified: firstCaller?.certificationStatus === "certified",
-        vaultBuyTriggered: first.triggeredVaultBuy,
-        callPerformances,
-      };
-    }
+    const firstCallPerformance = await getFirstCallPerformanceForMintInGuild(
+      scan,
+      params.ctx.guildId ?? "default-guild",
+    );
+    const callContext = firstCallPerformance
+      ? {
+          firstCallerScope,
+          firstCallPerformance,
+        }
+      : undefined;
 
     return {
       scan,
@@ -362,15 +333,15 @@ export async function recordLiveScanAndCall(params: {
 
   await syncCallerEligibility(caller.id);
   const vaultBuy = await executeVaultBuysForCertifiedCall(call!.id);
-  const callPerformances = await getCallPerformanceForMint(scan);
+  const firstCallPerformance = await getFirstCallPerformanceForMintInGuild(
+    scan,
+    params.ctx.guildId ?? "default-guild",
+  );
 
   const embed = buildPhanesRickEmbed(scan, {
-    firstCallerName: caller.displayName,
-    firstCallMcUsd: call!.entryMarketCapUsd,
-    athMultiplier: callPerformances[0]?.peakMultiplier ?? 1,
-    callerCertified: caller.certificationStatus === "certified",
+    firstCallerScope,
+    firstCallPerformance: firstCallPerformance ?? undefined,
     vaultBuyTriggered: vaultBuy.executed,
-    callPerformances,
   }, previousScan);
 
   return { scan, embed, call: call!, vaultBuy };

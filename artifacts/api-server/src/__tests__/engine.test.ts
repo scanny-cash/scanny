@@ -65,10 +65,12 @@ describe("M1: Live Solana Scanner & Phanes/Rick Discord Formatting", () => {
     expect(Array.isArray(scan.riskFlags)).toBe(true);
 
     const embed = buildPhanesRickEmbed(scan, {
-      firstCallerName: "SolSniper",
-      firstCallMcUsd: scan.marketCapUsd / 2,
-      athMultiplier: 2.0,
-      callerCertified: true,
+      firstCallerScope: "server",
+      firstCallPerformance: {
+        username: "SolSniper",
+        currentMultiplier: 1.5,
+        peakMultiplier: 2.0,
+      },
       vaultBuyTriggered: true,
     });
 
@@ -76,31 +78,25 @@ describe("M1: Live Solana Scanner & Phanes/Rick Discord Formatting", () => {
     expect(embed.fields).toHaveLength(0);
     expect(embed.description).toContain("FDV:");
     expect(embed.description).toContain("Age:");
-    expect(embed.description).toContain("First:");
+    expect(embed.description).toContain(
+      "First caller in this server: **@SolSniper**",
+    );
+    expect(embed.description).toContain(
+      "Current **1.50x** · Peak **2.00x**",
+    );
     expect(embed.description).toContain("Chart:");
     expect(embed.description).toContain("More:");
 
-    const callerPerformanceEmbed = buildPhanesRickEmbed(scan, {
-      firstCallerName: "Laoy",
-      firstCallMcUsd: 1_100_000,
-      athMultiplier: 3,
-      callerCertified: false,
-      callPerformances: [
-        {
-          username: "laoy",
-          entryMarketCapUsd: 1_100_000,
-          currentMarketCapUsd: 2_200_000,
-          currentMultiplier: 2,
-          peakMarketCapUsd: 3_300_000,
-          peakMultiplier: 3,
-        },
-      ],
+    const telegramEmbed = buildPhanesRickEmbed(scan, {
+      firstCallerScope: "chat",
+      firstCallPerformance: {
+        username: "SolSniper",
+        currentMultiplier: 1.5,
+        peakMultiplier: 2.0,
+      },
     });
-    expect(callerPerformanceEmbed.description).toContain(
-      "@laoy · $1.1M → $3.3M · **3.00x peak**",
-    );
-    expect(callerPerformanceEmbed.description).toContain(
-      "↳ @laoy · Current **2.00x** · $2.2M MC",
+    expect(telegramEmbed.description).toContain(
+      "First caller in this chat: **@SolSniper**",
     );
 
     const enrichedEmbed = buildPhanesRickEmbed({
