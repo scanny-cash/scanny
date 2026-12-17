@@ -19,7 +19,7 @@ import {
   callsTable,
   tokenScansTable,
 } from "@workspace/db/schema";
-import { and, asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, gte, sql } from "drizzle-orm";
 import {
   buildPhanesRickEmbed,
   extractSolanaAddresses,
@@ -139,7 +139,15 @@ async function getOrCreateCaller(ctx: BotCommandContext) {
 async function saveTokenScanSnapshot(
   scan: LiveTokenAnalytics,
   ctx: BotCommandContext,
+  options?: { chatCaAttribution?: boolean },
 ): Promise<void> {
+  const botAttribution = options?.chatCaAttribution
+    ? {
+        kind: "chat-ca",
+        guildId: ctx.guildId ?? "default-guild",
+        username: ctx.username,
+      }
+    : undefined;
   await db.insert(tokenScansTable).values({
     mint: scan.mint,
     symbol: scan.symbol,
@@ -169,7 +177,10 @@ async function saveTokenScanSnapshot(
     lpBurnedPct: scan.lpBurnedPct,
     isPumpFun: scan.isPumpFun,
     pairCreatedAt: scan.pairCreatedAt ? new Date(scan.pairCreatedAt) : null,
-    rawSnapshot: scan as unknown as Record<string, unknown>,
+    rawSnapshot: {
+      ...(scan as unknown as Record<string, unknown>),
+      ...(botAttribution ? { _botAttribution: botAttribution } : {}),
+    },
     scannedByDiscordId: ctx.discordUserId,
     channelId: ctx.channelId ?? "#scanner",
   });
@@ -214,6 +225,7 @@ interface CallPerformanceLine {
   callAge: string;
   currentMultiplier: number;
   peakMultiplier: number;
+  occurredAt: Date;
 }
 
 async function getFirstCallPerformanceForMintInGuild(
@@ -238,7 +250,12 @@ async function getFirstCallPerformanceForMintInGuild(
       priceUsd: tokenScansTable.priceUsd,
     })
     .from(tokenScansTable)
-    .where(eq(tokenScansTable.mint, scan.mint))
+    .where(
+      and(
+        eq(tokenScansTable.mint, scan.mint),
+        gte(tokenScansTable.scannedAt, call.calledAt),
+      ),
+    )
     .orderBy(desc(tokenScansTable.priceUsd))
     .limit(1);
   const [caller] = await db
@@ -262,13 +279,78 @@ async function getFirstCallPerformanceForMintInGuild(
     callAge: formatCallAge(Date.now() - call.calledAt.getTime()),
     currentMultiplier: pnl.currentMultiplier,
     peakMultiplier: Math.max(pnl.athMultiplier, observedPeakMultiplier),
+    occurredAt: call.calledAt,
   };
+}
+
+async function getFirstChatCaPerformanceForMintInGuild(
+  scan: LiveTokenAnalytics,
+  guildId: string,
+): Promise<CallPerformanceLine | null> {
+  const [firstChatCa] = await db
+    .select({
+      priceUsd: tokenScansTable.priceUsd,
+      marketCapUsd: tokenScansTable.marketCapUsd,
+      scannedAt: tokenScansTable.scannedAt,
+      username: sql<string | null>`${tokenScansTable.rawSnapshot}->'_botAttribution'->>'username'`,
+    })
+    .from(tokenScansTable)
+    .where(
+      and(
+        eq(tokenScansTable.mint, scan.mint),
+        sql`${tokenScansTable.rawSnapshot}->'_botAttribution'->>'kind' = 'chat-ca'`,
+        sql`${tokenScansTable.rawSnapshot}->'_botAttribution'->>'guildId' = ${guildId}`,
+      ),
+    )
+    .orderBy(asc(tokenScansTable.scannedAt), asc(tokenScansTable.id))
+    .limit(1);
+  if (!firstChatCa?.username || firstChatCa.priceUsd <= 0) return null;
+
+  const [peakScan] = await db
+    .select({ priceUsd: tokenScansTable.priceUsd })
+    .from(tokenScansTable)
+    .where(
+      and(
+        eq(tokenScansTable.mint, scan.mint),
+        gte(tokenScansTable.scannedAt, firstChatCa.scannedAt),
+      ),
+    )
+    .orderBy(desc(tokenScansTable.priceUsd))
+    .limit(1);
+  const currentMultiplier = scan.priceUsd / firstChatCa.priceUsd;
+  const observedPeakMultiplier = peakScan
+    ? peakScan.priceUsd / firstChatCa.priceUsd
+    : currentMultiplier;
+  return {
+    username: firstChatCa.username,
+    entryMarketCapUsd: firstChatCa.marketCapUsd,
+    callAge: formatCallAge(Date.now() - firstChatCa.scannedAt.getTime()),
+    currentMultiplier,
+    peakMultiplier: Math.max(currentMultiplier, observedPeakMultiplier),
+    occurredAt: firstChatCa.scannedAt,
+  };
+}
+
+async function getFirstCallerPerformanceForMintInGuild(
+  scan: LiveTokenAnalytics,
+  guildId: string,
+): Promise<CallPerformanceLine | null> {
+  const [firstCall, firstChatCa] = await Promise.all([
+    getFirstCallPerformanceForMintInGuild(scan, guildId),
+    getFirstChatCaPerformanceForMintInGuild(scan, guildId),
+  ]);
+  if (!firstCall) return firstChatCa;
+  if (!firstChatCa) return firstCall;
+  return firstCall.occurredAt <= firstChatCa.occurredAt
+    ? firstCall
+    : firstChatCa;
 }
 
 export async function recordLiveScanAndCall(params: {
   mint: string;
   ctx: BotCommandContext;
   logAsCall: boolean;
+  chatCaAttribution?: boolean;
 }) {
   const scan = await scanSolanaTokenLive(params.mint);
   const [previousScan] = await db
@@ -281,12 +363,14 @@ export async function recordLiveScanAndCall(params: {
     .orderBy(desc(tokenScansTable.scannedAt))
     .limit(1);
 
-  await saveTokenScanSnapshot(scan, params.ctx);
+  await saveTokenScanSnapshot(scan, params.ctx, {
+    chatCaAttribution: params.chatCaAttribution,
+  });
   const firstCallerScope: "server" | "chat" =
     (params.ctx.guildId ?? "").startsWith("telegram") ? "chat" : "server";
 
   if (!params.logAsCall) {
-    const firstCallPerformance = await getFirstCallPerformanceForMintInGuild(
+    const firstCallPerformance = await getFirstCallerPerformanceForMintInGuild(
       scan,
       params.ctx.guildId ?? "default-guild",
     );
@@ -337,7 +421,7 @@ export async function recordLiveScanAndCall(params: {
 
   await syncCallerEligibility(caller.id);
   const vaultBuy = await executeVaultBuysForCertifiedCall(call!.id);
-  const firstCallPerformance = await getFirstCallPerformanceForMintInGuild(
+  const firstCallPerformance = await getFirstCallerPerformanceForMintInGuild(
     scan,
     params.ctx.guildId ?? "default-guild",
   );
@@ -368,6 +452,7 @@ export async function executeDiscordCommand(
         mint: addresses[0]!,
         ctx,
         logAsCall: false,
+        chatCaAttribution: true,
       });
       return {
         command: "auto_scan",
