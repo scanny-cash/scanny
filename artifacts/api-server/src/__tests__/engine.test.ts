@@ -27,6 +27,7 @@ import {
   rankCallerEarnings,
   LAMPORTS_PER_SOL,
 } from "../services/treasuryVaultEngine";
+import { generatePnlCardImage } from "../services/pnlCard";
 
 describe("M1: Live Solana Scanner & Phanes/Rick Discord Formatting", () => {
   it("validates and extracts Solana base58 mint addresses from Discord chat messages", () => {
@@ -227,6 +228,28 @@ describe("Discord commands list", () => {
     expect(pnl?.netReturnPct).toBe(30_600);
     expect(calculateCallPnl(0, 2, 1)).toBeNull();
     expect(formatCallAge((3 * 24 + 2) * 60 * 60 * 1000)).toBe("3d, 2h");
+  });
+});
+
+describe("shareable PnL cards", () => {
+  it("renders a valid card without a token image or with a long token name", async () => {
+    const image = await generatePnlCardImage({
+      tokenName: "A token name long enough to be safely shortened on the card",
+      tokenSymbol: "LONGTICKER",
+      imageUrl: null,
+      currentMultiplier: "3.14",
+      bestMultiplier: "8.20",
+      entryMarketCap: "$42.00K",
+      callAge: "2d, 3h",
+      caller: "A caller with a long display name (@long_caller_name)",
+      mint: "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263",
+    });
+
+    expect(image.subarray(0, 8)).toEqual(
+      Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    );
+    expect(image.readUInt32BE(16)).toBe(1200);
+    expect(image.readUInt32BE(20)).toBe(630);
   });
 });
 

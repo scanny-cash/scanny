@@ -2,6 +2,11 @@ import { logger } from "../lib/logger";
 import { executeDiscordCommand } from "./discordBot";
 import { extractSolanaAddresses } from "./solanaScanner";
 
+interface TelegramImageAttachment {
+  fileName: string;
+  data: Buffer;
+}
+
 interface TelegramUser {
   id: number;
   username?: string;
@@ -100,6 +105,7 @@ export function formatTelegramResult(result: {
     fields: { name: string; value: string }[];
     footerText: string;
   };
+  imageAttachment?: TelegramImageAttachment;
 }): string {
   const sections: string[] = [];
   if (result.embed) {
@@ -120,6 +126,46 @@ export function formatTelegramResult(result: {
   return plainText.length > 3900
     ? `${plainText.slice(0, 3890)}\n\n[Message shortened]`
     : plainText || "Command completed.";
+}
+
+async function telegramSendPhoto(
+  token: string,
+  chatId: number,
+  image: TelegramImageAttachment,
+  caption?: string,
+): Promise<void> {
+  const form = new FormData();
+  form.append("chat_id", String(chatId));
+  if (caption) form.append("caption", caption);
+  form.append(
+    "photo",
+    new Blob([new Uint8Array(image.data)], { type: "image/png" }),
+    image.fileName,
+  );
+
+  let response: Response;
+  try {
+    response = await fetch(`https://api.telegram.org/bot${token}/sendPhoto`, {
+      method: "POST",
+      body: form,
+      signal: AbortSignal.timeout(35_000),
+    });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Network request failed";
+    throw new Error(
+      message
+        .replaceAll(token, "[redacted]")
+        .replace(/https:\/\/api\.telegram\.org\/bot[^/\s]+/g, "[Telegram API URL]"),
+    );
+  }
+
+  const payload = (await response.json()) as TelegramApiResponse<unknown>;
+  if (!response.ok || !payload.ok) {
+    throw new TelegramApiError(
+      `Telegram API sendPhoto failed: ${payload.description ?? `HTTP ${response.status}`}`,
+      response.status || 400,
+    );
+  }
 }
 
 function getTelegramCommandContext(message: TelegramMessage) {
@@ -206,11 +252,38 @@ async function pollTelegramUpdates(token: string): Promise<void> {
             input,
             getTelegramCommandContext(message),
           );
-          await telegramApi(token, "sendMessage", {
-            chat_id: message.chat.id,
-            text: formatTelegramResult(result),
-            disable_web_page_preview: true,
-          });
+          const text = formatTelegramResult(result);
+          if (result.imageAttachment) {
+            const caption = text.length <= 1024 ? text : undefined;
+            let photoSent = false;
+            try {
+              await telegramSendPhoto(
+                token,
+                message.chat.id,
+                result.imageAttachment,
+                caption,
+              );
+              photoSent = true;
+            } catch (err) {
+              logger.warn(
+                { error: getSafeTelegramError(err, token) },
+                "Telegram PnL card delivery failed",
+              );
+            }
+            if (!photoSent || !caption) {
+              await telegramApi(token, "sendMessage", {
+                chat_id: message.chat.id,
+                text,
+                disable_web_page_preview: true,
+              });
+            }
+          } else {
+            await telegramApi(token, "sendMessage", {
+              chat_id: message.chat.id,
+              text,
+              disable_web_page_preview: true,
+            });
+          }
         } catch (err) {
           const errorMessage = getSafeTelegramError(err, token);
           logger.warn({ error: errorMessage }, "Telegram bot command failed");

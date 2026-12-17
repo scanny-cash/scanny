@@ -5,6 +5,7 @@ import {
   Client,
   GatewayIntentBits,
   EmbedBuilder,
+  AttachmentBuilder,
   MessageFlags,
   REST,
   Routes,
@@ -41,6 +42,7 @@ import {
   lamportsToSol,
 } from "./treasuryVaultEngine";
 import { logger } from "../lib/logger";
+import { generatePnlCardImage } from "./pnlCard";
 
 export interface BotCommandContext {
   discordUserId: string;
@@ -56,6 +58,7 @@ export interface BotCommandResult {
   ephemeral?: boolean;
   embed?: PhanesRickEmbedPayload;
   scan?: LiveTokenAnalytics;
+  imageAttachment?: { fileName: string; data: Buffer };
   data?: Record<string, unknown>;
 }
 
@@ -444,10 +447,30 @@ export async function executeDiscordCommand(
 
     const callAge = formatCallAge(Date.now() - call.calledAt.getTime());
     const returnColor = pnl.currentMultiplier >= 1 ? 0x22c55e : 0xef4444;
+    let imageAttachment: BotCommandResult["imageAttachment"];
+    try {
+      imageAttachment = {
+        fileName: "pnl-card.png",
+        data: await generatePnlCardImage({
+          tokenName: scan.name,
+          tokenSymbol: scan.symbol,
+          imageUrl: scan.imageUrl,
+          currentMultiplier: pnl.currentMultiplier.toFixed(2),
+          bestMultiplier: pnl.athMultiplier.toFixed(2),
+          entryMarketCap: formatCompactUsd(call.entryMarketCapUsd),
+          callAge,
+          caller: `${caller.displayName || caller.username} (@${caller.username})`,
+          mint: call.mint,
+        }),
+      };
+    } catch (err) {
+      logger.warn({ err, mint: call.mint }, "PnL card image generation failed");
+    }
     return {
       command: "pnl",
       content: `📈 **${scan.symbol} PnL** — ${pnl.currentMultiplier.toFixed(2)}x`,
       scan,
+      ...(imageAttachment ? { imageAttachment } : {}),
       embed: {
         title: `${scan.symbol} — ${pnl.currentMultiplier.toFixed(2)}x`,
         url: scan.links.dexscreener,
@@ -727,7 +750,10 @@ export async function executeDiscordCommand(
   };
 }
 
-function toDiscordJsEmbed(payload: PhanesRickEmbedPayload): EmbedBuilder {
+function toDiscordJsEmbed(
+  payload: PhanesRickEmbedPayload,
+  imageAttachment?: BotCommandResult["imageAttachment"],
+): EmbedBuilder {
   const builder = new EmbedBuilder()
     .setDescription(payload.description)
     .setColor(payload.color);
@@ -738,6 +764,9 @@ function toDiscordJsEmbed(payload: PhanesRickEmbedPayload): EmbedBuilder {
   }
   if (payload.thumbnailUrl) {
     builder.setThumbnail(payload.thumbnailUrl);
+  }
+  if (imageAttachment) {
+    builder.setImage(`attachment://${imageAttachment.fileName}`);
   }
   if (payload.footerText) {
     builder.setFooter({ text: payload.footerText });
@@ -957,7 +986,16 @@ export async function startDiscordBotIfConfigured(): Promise<void> {
         if (res.embed) {
           await message.reply({
             content: res.content,
-            embeds: [toDiscordJsEmbed(res.embed)],
+            embeds: [toDiscordJsEmbed(res.embed, res.imageAttachment)],
+            ...(res.imageAttachment
+              ? {
+                  files: [
+                    new AttachmentBuilder(res.imageAttachment.data, {
+                      name: res.imageAttachment.fileName,
+                    }),
+                  ],
+                }
+              : {}),
             ...(res.scan ? { components: [toDiscordActionRow(res.scan)] } : {}),
           });
         }
@@ -1005,7 +1043,16 @@ async function handleSlashInteraction(
     if (res.embed) {
       await interaction.editReply({
         content: res.content,
-        embeds: [toDiscordJsEmbed(res.embed)],
+        embeds: [toDiscordJsEmbed(res.embed, res.imageAttachment)],
+        ...(res.imageAttachment
+          ? {
+              files: [
+                new AttachmentBuilder(res.imageAttachment.data, {
+                  name: res.imageAttachment.fileName,
+                }),
+              ],
+            }
+          : {}),
         ...(res.scan ? { components: [toDiscordActionRow(res.scan)] } : {}),
       });
     } else {
