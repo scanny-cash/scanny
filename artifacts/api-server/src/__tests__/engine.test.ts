@@ -19,6 +19,11 @@ import {
   SLASH_COMMANDS,
 } from "../services/discordBot";
 import {
+  getCallThesisForUser,
+  listCallThesesForGuild,
+  upsertCallThesis,
+} from "../services/callThesisService";
+import {
   buildPhanesRickEmbed,
   extractSolanaAddresses,
   isValidSolanaAddress,
@@ -242,9 +247,82 @@ describe("Discord commands list", () => {
     expect(listedCommands).toContain("/pnl");
     expect(listedCommands).toContain("/wallet");
     expect(listedCommands).toContain("/commands");
+    expect(listedCommands).toContain("/theses");
     expect(registeredNames).toContain("commands");
+    expect(registeredNames).toContain("theses");
     expect(registeredNames).toContain("pnl");
     expect(invalidPnl.content).toContain("Usage: `/pnl [solana_mint_address]`");
+  });
+
+  it("saves one editable thesis per member and lists it within its server", async () => {
+    const suffix = Date.now().toString();
+    const discordUserId = `call-thesis-test-${suffix}`;
+    const guildId = `call-thesis-guild-${suffix}`;
+    const mint = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
+    let callId: number | undefined;
+
+    try {
+      const [caller] = await db
+        .insert(callersTable)
+        .values({
+          discordUserId,
+          username: "thesis_tester",
+          displayName: "Thesis Tester",
+          guildId,
+        })
+        .returning();
+      const [call] = await db
+        .insert(callsTable)
+        .values({
+          callerId: caller!.id,
+          mint,
+          symbol: "THS",
+          name: "Thesis Token",
+          guildId,
+          channelId: "test-channel",
+          entryPriceUsd: 0.01,
+          entryMarketCapUsd: 10_000,
+          currentPriceUsd: 0.01,
+          currentMarketCapUsd: 10_000,
+          athPriceUsd: 0.01,
+          athMarketCapUsd: 10_000,
+        })
+        .returning();
+      callId = call!.id;
+
+      const first = await upsertCallThesis({
+        callId,
+        guildId,
+        discordUserId,
+        username: "thesis_tester",
+        displayName: "Thesis Tester",
+        thesis: "First thesis with catalysts and risk notes.",
+      });
+      const updated = await upsertCallThesis({
+        callId,
+        guildId,
+        discordUserId,
+        username: "thesis_tester",
+        displayName: "Thesis Tester",
+        thesis: "Updated thesis with a new catalyst.",
+      });
+      const saved = await getCallThesisForUser(callId, discordUserId);
+      const listed = await listCallThesesForGuild(guildId, mint);
+
+      expect(first?.submission.thesis).toContain("First thesis");
+      expect(updated?.previous?.thesis).toContain("First thesis");
+      expect(saved?.thesis).toBe("Updated thesis with a new catalyst.");
+      expect(listed).toHaveLength(1);
+      expect(listed[0]?.symbol).toBe("THS");
+      expect(listed[0]?.thesis).toBe("Updated thesis with a new catalyst.");
+    } finally {
+      if (callId !== undefined) {
+        await db.delete(callsTable).where(eq(callsTable.id, callId));
+      }
+      await db
+        .delete(callersTable)
+        .where(eq(callersTable.discordUserId, discordUserId));
+    }
   });
 
   it("uses a caller's first scan as the entry and keeps their best scanned price", async () => {

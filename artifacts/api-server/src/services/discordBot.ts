@@ -5,6 +5,10 @@ import {
   Client,
   GatewayIntentBits,
   EmbedBuilder,
+  ModalBuilder,
+  PermissionFlagsBits,
+  TextInputBuilder,
+  TextInputStyle,
   AttachmentBuilder,
   MessageFlags,
   REST,
@@ -12,6 +16,7 @@ import {
   SlashCommandBuilder,
   type ButtonInteraction,
   type ChatInputCommandInteraction,
+  type ModalSubmitInteraction,
 } from "discord.js";
 import { db } from "@workspace/db";
 import {
@@ -43,6 +48,12 @@ import {
 } from "./treasuryVaultEngine";
 import { logger } from "../lib/logger";
 import { generatePnlCardImage } from "./pnlCard";
+import {
+  getCallThesisForUser,
+  listCallThesesForGuild,
+  updateCallThesisPublicMessage,
+  upsertCallThesis,
+} from "./callThesisService";
 
 export interface BotCommandContext {
   discordUserId: string;
@@ -84,7 +95,7 @@ function buildDiscordScanHeading(scan: LiveTokenAnalytics): string {
 }
 
 export function isPrivateSlashCommand(commandName: string): boolean {
-  return commandName === "wallet";
+  return commandName === "wallet" || commandName === "theses";
 }
 
 export function maskPayoutWalletAddress(address: string): string {
@@ -1068,7 +1079,7 @@ export async function executeDiscordCommand(
         {
           name: "Caller Analytics, PnL & Certification",
           value:
-            "`/call <mint>` — Log a call (triggers 3-vault buy if certified)\n`/pnl [mint]` — Live multiplier and return for your latest scanned coin or call\n`/hitrate` — Check your 30-day hit rate\n`/lb [7d|30d|all]` — Top callers by hit rate and return\n`/earners [7d|30d|all]` — Top recorded caller payouts\n`/profile [user]` — Check certification gate progress\n`/wallet [address]` — Privately set or check your payout wallet",
+            "`/call <mint>` — Log a call (triggers 3-vault buy if certified)\n📝 Add thesis on a call — Submit or update your coin thesis\n`/pnl [mint]` — Live multiplier and return for your latest scanned coin or call\n`/hitrate` — Check your 30-day hit rate\n`/lb [7d|30d|all]` — Top callers by hit rate and return\n`/earners [7d|30d|all]` — Top recorded caller payouts\n`/profile [user]` — Check certification gate progress\n`/wallet [address]` — Privately set or check your payout wallet\n`/theses [mint]` — Admin-only thesis review",
           inline: false,
         },
         {
@@ -1128,8 +1139,9 @@ function toDiscordJsEmbed(
 
 function toDiscordActionRow(
   scan: LiveTokenAnalytics,
+  callId?: number,
 ): ActionRowBuilder<ButtonBuilder> {
-  return new ActionRowBuilder<ButtonBuilder>().addComponents(
+  const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
       .setCustomId(`scan:dismiss:${scan.mint}`)
       .setEmoji("❌")
@@ -1149,6 +1161,16 @@ function toDiscordActionRow(
       .setStyle(ButtonStyle.Link)
       .setURL(scan.links.dexscreener),
   );
+  if (callId !== undefined) {
+    row.addComponents(
+      new ButtonBuilder()
+        .setCustomId(`call:thesis:${callId}`)
+        .setLabel("Add thesis")
+        .setEmoji("📝")
+        .setStyle(ButtonStyle.Primary),
+    );
+  }
+  return row;
 }
 
 export const SLASH_COMMANDS = [
@@ -1229,6 +1251,13 @@ export const SLASH_COMMANDS = [
   new SlashCommandBuilder()
     .setName("treasury")
     .setDescription("View Pump.fun fee-collector wallet and equal-third splits"),
+  new SlashCommandBuilder()
+    .setName("theses")
+    .setDescription("Admin: review submitted coin theses")
+    .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
+    .addStringOption((opt) =>
+      opt.setName("mint").setDescription("Filter by Solana token mint"),
+    ),
   new SlashCommandBuilder()
     .setName("help")
     .setDescription("Show all available bot commands"),
@@ -1311,6 +1340,8 @@ export async function startDiscordBotIfConfigured(): Promise<void> {
         await handleSlashInteraction(interaction);
       } else if (interaction.isButton()) {
         await handleScanButton(interaction);
+      } else if (interaction.isModalSubmit()) {
+        await handleThesisModalSubmit(interaction);
       }
     });
 
@@ -1377,6 +1408,55 @@ async function handleSlashInteraction(
     "";
 
   try {
+    if (cmd === "theses") {
+      if (
+        !interaction.guildId ||
+        !interaction.memberPermissions?.has(PermissionFlagsBits.Administrator)
+      ) {
+        await interaction.editReply("Only server administrators can review theses.");
+        return;
+      }
+
+      const mint = interaction.options.getString("mint")?.trim();
+      if (mint && !isValidSolanaAddress(mint)) {
+        await interaction.editReply("That is not a valid Solana mint address.");
+        return;
+      }
+
+      const submissions = await listCallThesesForGuild(
+        interaction.guildId,
+        mint,
+      );
+      if (submissions.length === 0) {
+        await interaction.editReply(
+          mint
+            ? "No theses have been submitted for that mint in this server."
+            : "No coin theses have been submitted in this server yet.",
+        );
+        return;
+      }
+
+      const embed = new EmbedBuilder()
+        .setTitle(mint ? "Coin theses for this mint" : "Recent coin theses")
+        .setDescription("Latest submissions from this server.")
+        .setColor(0x5865f2)
+        .addFields(
+          submissions.map((submission) => ({
+            name: `${submission.symbol} · ${submission.submitterDisplayName} (@${submission.submitterUsername})`.slice(
+              0,
+              256,
+            ),
+            value: `Mint: ${submission.mint}\n${submission.thesis}`.slice(
+              0,
+              1024,
+            ),
+            inline: false,
+          })),
+        );
+      await interaction.editReply({ embeds: [embed] });
+      return;
+    }
+
     const res = await executeDiscordCommand(`/${cmd} ${arg}`.trim(), {
       discordUserId: interaction.user.id,
       username: interaction.user.username,
@@ -1395,7 +1475,9 @@ async function handleSlashInteraction(
         ],
       });
     } else if (res.embed) {
-      await interaction.editReply({
+      const callId =
+        typeof res.data?.callId === "number" ? res.data.callId : undefined;
+      const replyMessage = await interaction.editReply({
         content: res.content,
         embeds: [toDiscordJsEmbed(res.embed, res.imageAttachment)],
         ...(res.imageAttachment
@@ -1407,8 +1489,21 @@ async function handleSlashInteraction(
               ],
             }
           : {}),
-        ...(res.scan ? { components: [toDiscordActionRow(res.scan)] } : {}),
+        ...(res.scan
+          ? { components: [toDiscordActionRow(res.scan, callId)] }
+          : {}),
       });
+      if (callId !== undefined && interaction.guildId) {
+        await db
+          .update(callsTable)
+          .set({ messageId: replyMessage.id })
+          .where(
+            and(
+              eq(callsTable.id, callId),
+              eq(callsTable.guildId, interaction.guildId),
+            ),
+          );
+      }
     } else {
       await interaction.editReply({
         content: res.content || `Executed /${cmd}`,
@@ -1422,7 +1517,16 @@ async function handleSlashInteraction(
 }
 
 async function handleScanButton(interaction: ButtonInteraction): Promise<void> {
-  const [namespace, action, mint] = interaction.customId.split(":");
+  const [namespace, action, resourceId] = interaction.customId.split(":");
+  if (namespace === "call" && action === "thesis") {
+    const callId = Number(resourceId);
+    if (Number.isInteger(callId) && callId > 0) {
+      await openCallThesisModal(interaction, callId);
+    }
+    return;
+  }
+
+  const mint = resourceId;
   if (namespace !== "scan" || !mint || !isValidSolanaAddress(mint)) return;
 
   if (action === "dismiss") {
@@ -1445,6 +1549,11 @@ async function handleScanButton(interaction: ButtonInteraction): Promise<void> {
   if (action === "refresh") {
     await interaction.deferUpdate();
     try {
+        const [callRecord] = await db
+          .select({ id: callsTable.id })
+          .from(callsTable)
+          .where(eq(callsTable.messageId, interaction.message.id))
+          .limit(1);
       const result = await recordLiveScanAndCall({
         mint,
         ctx: {
@@ -1459,7 +1568,9 @@ async function handleScanButton(interaction: ButtonInteraction): Promise<void> {
       });
       await interaction.message.edit({
         embeds: [toDiscordJsEmbed(result.embed)],
-        components: [toDiscordActionRow(result.scan)],
+        components: [
+          toDiscordActionRow(result.scan, callRecord?.id),
+        ],
       });
     } catch (err) {
       logger.warn({ err, mint }, "Discord scan refresh failed");
@@ -1469,4 +1580,153 @@ async function handleScanButton(interaction: ButtonInteraction): Promise<void> {
       });
     }
   }
+}
+
+async function openCallThesisModal(
+  interaction: ButtonInteraction,
+  callId: number,
+): Promise<void> {
+  try {
+    const [call] = await db
+      .select()
+      .from(callsTable)
+      .where(
+        and(
+          eq(callsTable.id, callId),
+          eq(callsTable.guildId, interaction.guildId ?? "default-guild"),
+        ),
+      )
+      .limit(1);
+    if (!call) {
+      await interaction.reply({
+        content: "That call could not be found in this server.",
+        flags: MessageFlags.Ephemeral,
+      });
+      return;
+    }
+
+    const submission = await getCallThesisForUser(callId, interaction.user.id);
+    const input = new TextInputBuilder()
+      .setCustomId("thesis")
+      .setLabel("Your coin thesis")
+      .setStyle(TextInputStyle.Paragraph)
+      .setPlaceholder("Catalysts, risks, or what would invalidate your thesis")
+      .setMinLength(1)
+      .setMaxLength(1000)
+      .setRequired(true);
+    if (submission) input.setValue(submission.thesis);
+
+    const modal = new ModalBuilder()
+      .setCustomId(`call:thesis-submit:${callId}`)
+      .setTitle(submission ? "Update your thesis" : "Add your thesis")
+      .addComponents(
+        new ActionRowBuilder<TextInputBuilder>().addComponents(input),
+      );
+    await interaction.showModal(modal);
+  } catch (err) {
+    logger.warn({ err, callId }, "Could not open call thesis modal");
+    await interaction.reply({
+      content: "Could not open the thesis form. Try again shortly.",
+      flags: MessageFlags.Ephemeral,
+    });
+  }
+}
+
+async function handleThesisModalSubmit(
+  interaction: ModalSubmitInteraction,
+): Promise<void> {
+  const [namespace, action, rawCallId] = interaction.customId.split(":");
+  if (namespace !== "call" || action !== "thesis-submit") return;
+
+  const callId = Number(rawCallId);
+  const guildId = interaction.guildId;
+  const thesis = interaction.fields.getTextInputValue("thesis").trim();
+  if (!Number.isInteger(callId) || callId <= 0 || !guildId || !thesis) {
+    await interaction.reply({
+      content: "The call or thesis text is invalid. Nothing was saved.",
+      flags: MessageFlags.Ephemeral,
+    });
+    return;
+  }
+
+  try {
+    const saved = await upsertCallThesis({
+      callId,
+      guildId,
+      discordUserId: interaction.user.id,
+      username: interaction.user.username,
+      displayName: interaction.user.displayName,
+      thesis,
+    });
+    if (!saved) {
+      await interaction.reply({
+        content: "That call could not be found in this server. Nothing was saved.",
+        flags: MessageFlags.Ephemeral,
+      });
+      return;
+    }
+
+    try {
+      const publicMessageId = await postThesisUnderCall(
+        interaction,
+        saved.call,
+        thesis,
+        saved.previous?.publicMessageId ?? null,
+      );
+      await updateCallThesisPublicMessage(
+        saved.submission.id,
+        publicMessageId,
+      );
+      await interaction.reply({
+        content: "Your thesis is posted under the call and saved for admin review.",
+        flags: MessageFlags.Ephemeral,
+      });
+    } catch (err) {
+      logger.warn({ err, callId }, "Thesis saved but could not be posted");
+      await interaction.reply({
+        content: "Your thesis was saved for admin review, but I couldn't post it under the call.",
+        flags: MessageFlags.Ephemeral,
+      });
+    }
+  } catch (err) {
+    logger.error({ err, callId }, "Failed to save call thesis");
+    await interaction.reply({
+      content: "Could not save your thesis. Try again shortly.",
+      flags: MessageFlags.Ephemeral,
+    });
+  }
+}
+
+async function postThesisUnderCall(
+  interaction: ModalSubmitInteraction,
+  call: typeof callsTable.$inferSelect,
+  thesis: string,
+  existingPublicMessageId: string | null,
+): Promise<string> {
+  if (!call.messageId) throw new Error("The call message is not linked.");
+  const channel = await interaction.client.channels.fetch(call.channelId);
+  if (!channel?.isTextBased() || !("messages" in channel)) {
+    throw new Error("The call channel cannot receive messages.");
+  }
+
+  const callMessage = await channel.messages.fetch(call.messageId);
+  const content = `📝 **${call.symbol} thesis by ${interaction.user.displayName}**\n${thesis}`;
+  if (existingPublicMessageId) {
+    try {
+      const previousPost = await channel.messages.fetch(existingPublicMessageId);
+      const editedPost = await previousPost.edit({
+        content,
+        allowedMentions: { parse: [] },
+      });
+      return editedPost.id;
+    } catch {
+      // Recreate the public reply if the original post was deleted.
+    }
+  }
+
+  const post = await callMessage.reply({
+    content,
+    allowedMentions: { parse: [] },
+  });
+  return post.id;
 }

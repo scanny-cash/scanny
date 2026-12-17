@@ -8,6 +8,7 @@ import {
   timestamp,
   bigint,
   jsonb,
+  uniqueIndex,
 } from "drizzle-orm/pg-core";
 
 export const callersTable = pgTable("callers", {
@@ -89,6 +90,30 @@ export const callsTable = pgTable("calls", {
   calledAt: timestamp("called_at").notNull().defaultNow(),
   lastUpdatedAt: timestamp("last_updated_at").notNull().defaultNow(),
 });
+
+export const callThesesTable = pgTable(
+  "call_theses",
+  {
+    id: serial("id").primaryKey(),
+    callId: integer("call_id")
+      .notNull()
+      .references(() => callsTable.id, { onDelete: "cascade" }),
+    guildId: text("guild_id").notNull(),
+    submitterDiscordId: text("submitter_discord_id").notNull(),
+    submitterUsername: text("submitter_username").notNull(),
+    submitterDisplayName: text("submitter_display_name").notNull(),
+    thesis: text("thesis").notNull(),
+    publicMessageId: text("public_message_id"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (table) => ({
+    callSubmitterUnique: uniqueIndex("call_theses_call_submitter_unique").on(
+      table.callId,
+      table.submitterDiscordId,
+    ),
+  }),
+);
 
 export const vaultsTable = pgTable("vaults", {
   id: serial("id").primaryKey(),
@@ -252,6 +277,7 @@ export const certificationAuditLogTable = pgTable("certification_audit_log", {
 export type Caller = typeof callersTable.$inferSelect;
 export type TokenScan = typeof tokenScansTable.$inferSelect;
 export type Call = typeof callsTable.$inferSelect;
+export type CallThesis = typeof callThesesTable.$inferSelect;
 export type Vault = typeof vaultsTable.$inferSelect;
 export type TreasuryConfig = typeof treasuryConfigTable.$inferSelect;
 export type FeeSplit = typeof feeSplitsTable.$inferSelect;
