@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { Resvg } from "@resvg/resvg-js";
+import type { PnlChartCandle } from "./marketChart";
 
 export interface PnlCardData {
   tokenName: string;
@@ -17,6 +18,7 @@ export interface PnlCardData {
   referralCode: string;
   callerAvatarUrl?: string | null;
   callerAvatarDataUri?: string | null;
+  candles?: PnlChartCandle[];
 }
 
 const CARD_WIDTH = 1200;
@@ -65,6 +67,118 @@ function callerHandle(value: string): string {
 function tokenInitials(symbol: string): string {
   const normalized = symbol.trim().replace(/^\$/, "");
   return shorten(normalized || "?", 3).toUpperCase();
+}
+
+export function normalizePnlCandles(
+  input: PnlChartCandle[],
+  nowSeconds = Math.floor(Date.now() / 1000),
+): PnlChartCandle[] {
+  const endTime = Math.floor(nowSeconds / 60) * 60;
+  const startTime = endTime - 31 * 60;
+  const byMinute = new Map<number, PnlChartCandle>();
+
+  for (const candle of input) {
+    if (
+      !Number.isFinite(candle.timeSec) ||
+      ![candle.open, candle.high, candle.low, candle.close].every(
+        (value) => Number.isFinite(value) && value > 0,
+      )
+    ) {
+      continue;
+    }
+    const bucket = Math.floor(candle.timeSec / 60) * 60;
+    if (bucket < startTime || bucket > endTime) continue;
+    byMinute.set(bucket, {
+      ...candle,
+      high: Math.max(candle.open, candle.high, candle.low, candle.close),
+      low: Math.min(candle.open, candle.high, candle.low, candle.close),
+    });
+  }
+
+  if (byMinute.size === 0) return [];
+
+  const firstObserved = [...byMinute.entries()].sort(([a], [b]) => a - b)[0]![1];
+  let previousClose: number | null = firstObserved.open;
+  const candles: PnlChartCandle[] = [];
+
+  for (let index = 0; index < 32; index += 1) {
+    const timeSec = startTime + index * 60;
+    const observed = byMinute.get(timeSec);
+    if (observed) {
+      candles.push(observed);
+      previousClose = observed.close;
+    } else if (previousClose !== null) {
+      candles.push({
+        timeSec,
+        open: previousClose,
+        high: previousClose,
+        low: previousClose,
+        close: previousClose,
+      });
+    }
+  }
+
+  return candles;
+}
+
+export function buildPnlCandlestickChartMarkup(
+  input: PnlChartCandle[],
+  nowSeconds = Math.floor(Date.now() / 1000),
+): string {
+  const candles = normalizePnlCandles(input, nowSeconds);
+  if (candles.length !== 32) return "";
+
+  const panelX = 52;
+  const panelY = 108;
+  const panelWidth = 500;
+  const panelHeight = 294;
+  const plotLeft = 82;
+  const plotTop = 164;
+  const plotWidth = 438;
+  const plotHeight = 202;
+  const values = candles.flatMap((candle) => [
+    candle.low,
+    candle.high,
+    candle.open,
+    candle.close,
+  ]);
+  let minLog = Math.log(Math.min(...values));
+  let maxLog = Math.log(Math.max(...values));
+  if (maxLog - minLog < 0.0001) {
+    minLog -= 0.05;
+    maxLog += 0.05;
+  }
+  const yFor = (value: number) =>
+    plotTop + ((maxLog - Math.log(value)) / (maxLog - minLog)) * plotHeight;
+  const slotWidth = plotWidth / candles.length;
+  const bodyWidth = Math.min(8, slotWidth * 0.62);
+  const gridLines = [0, 1, 2, 3]
+    .map((index) => {
+      const y = plotTop + (plotHeight * index) / 3;
+      return `<line x1="${plotLeft}" y1="${y.toFixed(1)}" x2="${(plotLeft + plotWidth).toFixed(1)}" y2="${y.toFixed(1)}" stroke="#f4f3fb" stroke-opacity=".18" stroke-width="1" />`;
+    })
+    .join("");
+  const candleMarkup = candles
+    .map((candle, index) => {
+      const centerX = plotLeft + slotWidth * (index + 0.5);
+      const highY = yFor(candle.high);
+      const lowY = yFor(candle.low);
+      const openY = yFor(candle.open);
+      const closeY = yFor(candle.close);
+      const top = Math.min(openY, closeY);
+      const bodyHeight = Math.max(4, Math.abs(closeY - openY));
+      const color = candle.close >= candle.open ? "#4be0a3" : "#ff6684";
+      return `<line x1="${centerX.toFixed(1)}" y1="${highY.toFixed(1)}" x2="${centerX.toFixed(1)}" y2="${lowY.toFixed(1)}" stroke="${color}" stroke-width="2" stroke-linecap="round" /><rect x="${(centerX - bodyWidth / 2).toFixed(1)}" y="${top.toFixed(1)}" width="${bodyWidth.toFixed(1)}" height="${bodyHeight.toFixed(1)}" rx="3" fill="${color}" />`;
+    })
+    .join("");
+
+  return `<g aria-label="32 one-minute market-cap candles">
+    <rect x="${panelX}" y="${panelY}" width="${panelWidth}" height="${panelHeight}" rx="18" fill="#10101b" fill-opacity=".60" stroke="#f0eff7" stroke-opacity=".32" stroke-width="1.5" />
+    <text x="${panelX + 24}" y="${panelY + 29}" fill="#f5f2fc" fill-opacity=".94" font-size="15" letter-spacing="1.2">MCAP · 1M</text>
+    <text x="${panelX + panelWidth - 22}" y="${panelY + 29}" text-anchor="end" fill="#f5f2fc" fill-opacity=".72" font-size="12" letter-spacing=".6">32 CANDLES</text>
+    ${gridLines}
+    ${candleMarkup}
+  </g>`;
 }
 
 async function getPnlBackgroundDataUri(): Promise<string> {
@@ -218,6 +332,9 @@ function buildPnlCardSvg(
     23,
     Math.max(15, Math.floor(700 / Math.max(30, currentAndPeak.length * 0.64))),
   );
+  const candlestickChart = data.candles?.length
+    ? buildPnlCandlestickChartMarkup(data.candles)
+    : "";
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${CARD_WIDTH}" height="${CARD_HEIGHT}" viewBox="0 0 ${CARD_WIDTH} ${CARD_HEIGHT}">
   <defs>
     <linearGradient id="rightShade" x1="0" y1="0" x2="1" y2="0">
@@ -254,6 +371,7 @@ function buildPnlCardSvg(
   <image href="${backgroundDataUri}" x="0" y="0" width="${CARD_WIDTH}" height="${CARD_HEIGHT}" preserveAspectRatio="xMidYMid slice" />
   <rect width="${CARD_WIDTH}" height="${CARD_HEIGHT}" fill="#090814" opacity=".12" />
   <rect x="330" y="0" width="870" height="${CARD_HEIGHT}" fill="url(#rightShade)" />
+  ${candlestickChart}
   <circle cx="600" cy="46" r="39" fill="#151420" stroke="url(#iridescent)" stroke-width="3" />
   ${tokenAvatarDataUri
     ? `<image href="${tokenAvatarDataUri}" x="566" y="12" width="68" height="68" preserveAspectRatio="xMidYMid slice" clip-path="url(#tokenAvatarClip)" />`

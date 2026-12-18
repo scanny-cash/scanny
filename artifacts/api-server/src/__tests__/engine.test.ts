@@ -44,7 +44,11 @@ import {
   rankCallerEarnings,
   LAMPORTS_PER_SOL,
 } from "../services/treasuryVaultEngine";
-import { generatePnlCardImage } from "../services/pnlCard";
+import {
+  buildPnlCandlestickChartMarkup,
+  generatePnlCardImage,
+  normalizePnlCandles,
+} from "../services/pnlCard";
 
 describe("M1: Live Solana Scanner & Phanes/Rick Discord Formatting", () => {
   it("validates and extracts Solana base58 mint addresses from Discord chat messages", () => {
@@ -468,6 +472,7 @@ describe("Discord commands list", () => {
     const scanSpy = vi
       .spyOn(solanaScanner, "scanSolanaTokenLive")
       .mockResolvedValue(liveScan);
+    vi.stubEnv("SOLANA_TRACKER_API_KEY", "");
 
     try {
       await db.insert(tokenScansTable).values([
@@ -520,6 +525,7 @@ describe("Discord commands list", () => {
       expect(calls).toHaveLength(0);
     } finally {
       scanSpy.mockRestore();
+      vi.unstubAllEnvs();
       await db
         .delete(tokenScansTable)
         .where(eq(tokenScansTable.scannedByDiscordId, discordUserId));
@@ -546,7 +552,53 @@ describe("Discord commands list", () => {
 });
 
 describe("shareable PnL cards", () => {
+  it("builds a rounded 32-candle market-cap chart with wicks", () => {
+    const nowSeconds = 2_000_030;
+    const firstMinute = Math.floor(nowSeconds / 60) * 60 - 31 * 60;
+    const candles = normalizePnlCandles(
+      [
+        {
+          timeSec: firstMinute + 120,
+          open: 1,
+          high: 1.25,
+          low: 0.9,
+          close: 1.1,
+        },
+        {
+          timeSec: firstMinute + 31 * 60,
+          open: 1.1,
+          high: 1.4,
+          low: 1.05,
+          close: 1.3,
+        },
+      ],
+      nowSeconds,
+    );
+
+    expect(candles).toHaveLength(32);
+    expect(candles[0]?.open).toBe(1);
+    expect(candles[2]?.close).toBe(1.1);
+    expect(candles[31]?.close).toBe(1.3);
+    const chart = buildPnlCandlestickChartMarkup(candles, nowSeconds);
+    expect(chart.match(/<rect /g)).toHaveLength(33);
+    expect(chart.match(/<line /g)).toHaveLength(36);
+    expect(chart).toContain('rx="3"');
+    expect(chart).toContain('stroke-linecap="round"');
+  });
+
   it("renders the custom-background card with long token names", async () => {
+    const currentMinute = Math.floor(Date.now() / 60_000) * 60;
+    const candles = Array.from({ length: 32 }, (_, index) => {
+      const open = 42_000 + index * 950;
+      const close = open + (index % 2 === 0 ? 360 : -240);
+      return {
+        timeSec: currentMinute - (31 - index) * 60,
+        open,
+        high: Math.max(open, close) + 190,
+        low: Math.min(open, close) - 170,
+        close,
+      };
+    });
     const image = await generatePnlCardImage({
       tokenName: "A token name long enough to be safely shortened on the card",
       tokenSymbol: "LONGTICKER",
@@ -558,6 +610,7 @@ describe("shareable PnL cards", () => {
       callAge: "2d, 3h",
       caller: "A caller with a long display name (@long_caller_name)",
       referralCode: "long_caller_name",
+      candles,
     });
 
     expect(image.subarray(0, 8)).toEqual(

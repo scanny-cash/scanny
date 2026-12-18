@@ -49,6 +49,7 @@ import {
 } from "./treasuryVaultEngine";
 import { logger } from "../lib/logger";
 import { generatePnlCardImage } from "./pnlCard";
+import { getPnlMarketCapCandles } from "./marketChart";
 import {
   getCallThesisForUser,
   listCallThesesForGuild,
@@ -700,14 +701,24 @@ export async function executeDiscordCommand(
     }
 
     let scan: LiveTokenAnalytics;
+    let chartCandles: Awaited<ReturnType<typeof getPnlMarketCapCandles>> = [];
     try {
-      scan = await scanSolanaTokenLive(selectedMint);
+      [scan, chartCandles] = await Promise.all([
+        scanSolanaTokenLive(selectedMint),
+        getPnlMarketCapCandles(selectedMint),
+      ]);
     } catch {
       return {
         command: "pnl",
         content: "I couldn't refresh the live price, so I didn't show a PnL estimate. Try again shortly.",
         data: { mint: selectedMint, refreshed: false },
       };
+    }
+    if (chartCandles.length === 0) {
+      logger.warn(
+        { mint: selectedMint },
+        "PnL card chart candles are unavailable",
+      );
     }
 
     const entryPriceUsd = call?.entryPriceUsd ?? scanTracking!.entryScan.priceUsd;
@@ -807,6 +818,7 @@ export async function executeDiscordCommand(
           referralCode: caller.username,
           callerAvatarUrl,
           callerAvatarDataUri: ctx.callerAvatarDataUri,
+          candles: chartCandles,
         }),
       };
     } catch (err) {
