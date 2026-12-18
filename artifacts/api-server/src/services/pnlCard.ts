@@ -152,7 +152,7 @@ function buildPnlCardSvg(
     30,
     Math.max(19, Math.floor(700 / Math.max(24, callLine.length * 0.62))),
   );
-  const currentAndPeak = `Current mcap ${data.currentMarketCap} · Peak mcap ${data.peakMarketCap}`;
+  const currentAndPeak = `Current ${data.currentMarketCap} · Peak ${data.peakMarketCap}`;
   const currentAndPeakSize = Math.min(
     23,
     Math.max(15, Math.floor(700 / Math.max(30, currentAndPeak.length * 0.64))),
