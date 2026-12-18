@@ -185,6 +185,7 @@ function buildPnlCardSvg(
     <style>
       text { font-family: "DynaPuff", "DejaVu Sans", Arial, sans-serif; font-weight: 700; }
       .outlined { paint-order: stroke; stroke: #171622; stroke-width: 3px; stroke-linejoin: round; }
+      .heroMultiplier { paint-order: stroke fill; stroke: url(#iridescent); stroke-width: 1px; stroke-linejoin: round; }
     </style>
   </defs>
   <image href="${backgroundDataUri}" x="0" y="0" width="${CARD_WIDTH}" height="${CARD_HEIGHT}" preserveAspectRatio="xMidYMid slice" />
@@ -192,7 +193,7 @@ function buildPnlCardSvg(
   <rect x="330" y="0" width="870" height="${CARD_HEIGHT}" fill="url(#rightShade)" />
   <text x="1116" y="132" text-anchor="end" fill="#ffffff" font-size="${titleSize}" class="outlined">${tokenName}</text>
   <text x="1114" y="178" text-anchor="end" fill="#ffffff" font-size="25" letter-spacing="3" class="outlined">$${tokenSymbol}</text>
-  <text x="1114" y="344" text-anchor="end" fill="url(#iridescent)" font-size="${heroSize}" letter-spacing="-3" class="outlined">${safeHeroMultiplier}</text>
+  <text x="1114" y="344" text-anchor="end" fill="url(#iridescent)" font-size="${heroSize}" letter-spacing="-3" class="heroMultiplier">${safeHeroMultiplier}</text>
   <text x="1110" y="411" text-anchor="end" fill="#f1edf8" font-size="${callLineSize}" class="outlined">${callLineMarkup}</text>
   <text x="1110" y="458" text-anchor="end" fill="#ffffff" font-size="${currentAndPeakSize}" class="outlined">${escapeXml(currentAndPeak)}</text>
   <line x1="680" y1="482" x2="1110" y2="482" stroke="url(#iridescent)" stroke-opacity=".62" stroke-width="2" />
