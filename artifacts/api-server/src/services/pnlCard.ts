@@ -147,19 +147,11 @@ function buildPnlCardSvg(
     ? `${trimmedTrackingLabel[0]!.toUpperCase()}${trimmedTrackingLabel.slice(1)}`
     : "Scanned";
   const callLine = `${trackingLabel} at ${data.entryMarketCap} · ${data.callAge}`;
+  const callLineMarkup = `<tspan fill="#f1edf8">${escapeXml(`${trackingLabel} at `)}</tspan><tspan fill="url(#iridescent)" style="fill:url(#iridescent)">${escapeXml(data.entryMarketCap)}</tspan><tspan fill="#f1edf8">${escapeXml(` · ${data.callAge}`)}</tspan>`;
   const callLineSize = Math.min(
     30,
     Math.max(19, Math.floor(700 / Math.max(24, callLine.length * 0.62))),
   );
-  const callLabel = `${trackingLabel} at`;
-  const entryMarketCapText = ` ${data.entryMarketCap}`;
-  const callAgeText = ` · ${data.callAge}`;
-  const callLabelWidth = callLabel.length * callLineSize * 0.62;
-  const callAgeWidth = callAgeText.length * callLineSize * 0.62;
-  const entryMarketCapWidth = entryMarketCapText.length * callLineSize * 0.62;
-  const entryMarketCapRightX = 1110 - callAgeWidth;
-  const callLabelX =
-    entryMarketCapRightX - entryMarketCapWidth - callLabelWidth;
   const currentAndPeak = `Current ${data.currentMarketCap} · Peak ${data.peakMarketCap}`;
   const currentAndPeakSize = Math.min(
     23,
@@ -201,9 +193,7 @@ function buildPnlCardSvg(
   <text x="1116" y="132" text-anchor="end" fill="#ffffff" font-size="${titleSize}" class="outlined">${tokenName}</text>
   <text x="1114" y="178" text-anchor="end" fill="#ffffff" font-size="25" letter-spacing="3" class="outlined">$${tokenSymbol}</text>
   <text x="1114" y="344" text-anchor="end" fill="url(#iridescent)" font-size="${heroSize}" letter-spacing="-3" class="outlined">${safeHeroMultiplier}</text>
-  <text x="${callLabelX}" y="411" fill="#f1edf8" font-size="${callLineSize}" class="outlined">${escapeXml(callLabel)}</text>
-  <text x="${entryMarketCapRightX}" y="411" text-anchor="end" fill="url(#iridescent)" font-size="${callLineSize}" class="outlined">${escapeXml(entryMarketCapText)}</text>
-  <text x="1110" y="411" text-anchor="end" fill="#f1edf8" font-size="${callLineSize}" class="outlined">${escapeXml(callAgeText)}</text>
+  <text x="1110" y="411" text-anchor="end" fill="#f1edf8" font-size="${callLineSize}" class="outlined">${callLineMarkup}</text>
   <text x="1110" y="458" text-anchor="end" fill="#ffffff" font-size="${currentAndPeakSize}" class="outlined">${escapeXml(currentAndPeak)}</text>
   <line x1="680" y1="482" x2="1110" y2="482" stroke="url(#iridescent)" stroke-opacity=".62" stroke-width="2" />
   <circle cx="${callerAvatarCenterX}" cy="536" r="24" fill="#151420" stroke="url(#iridescent)" stroke-width="2" />
