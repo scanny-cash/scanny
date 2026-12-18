@@ -33,6 +33,11 @@ export interface LiveTokenAnalytics {
   pairCreatedAt: string | null;
   oldestPairCreatedAt?: string | null;
   tokenCreatedAt?: string | null;
+  bondingCurvePool?: {
+    poolId: string;
+    createdAt: string | null;
+    migratedAt: string | null;
+  } | null;
   imageUrl: string | null;
   links: {
     dexscreener: string;
@@ -208,8 +213,10 @@ interface SolanaTrackerTokenResponse {
     dev?: { percentage?: number };
   };
   pools?: Array<{
+    poolId?: string;
     market?: string;
     curvePercentage?: number;
+    createdAt?: number;
   }>;
 }
 
@@ -514,6 +521,44 @@ export async function scanSolanaTokenLive(
   const tokenCreatedAtSec = finiteNumber(
     trackerTokenData?.token?.creation?.created_time,
   );
+  const trackerPools = trackerTokenData?.pools ?? [];
+  const curvePoolEntry = trackerPools.find((pool) => {
+    const market = pool.market?.toLowerCase() ?? "";
+    return (
+      Boolean(pool.poolId) &&
+      (market === "pumpfun" ||
+        market === "meteora-curve" ||
+        market === "boop" ||
+        market === "launchpad")
+    );
+  });
+  const migratedPoolCreatedAtMs = trackerPools.reduce((earliest, pool) => {
+    const market = pool.market?.toLowerCase() ?? "";
+    const isCurve =
+      market === "pumpfun" ||
+      market === "meteora-curve" ||
+      market === "boop" ||
+      market === "launchpad";
+    const createdAt = finiteNumber(pool.createdAt);
+    if (!isCurve && createdAt !== null && createdAt > 0) {
+      return Math.min(earliest, createdAt);
+    }
+    return earliest;
+  }, Number.POSITIVE_INFINITY);
+  const curvePoolCreatedAtMs = finiteNumber(curvePoolEntry?.createdAt);
+  const bondingCurvePool =
+    curvePoolEntry?.poolId && Number.isFinite(migratedPoolCreatedAtMs)
+      ? {
+          poolId: curvePoolEntry.poolId,
+          createdAt:
+            curvePoolCreatedAtMs !== null && curvePoolCreatedAtMs > 0
+              ? new Date(curvePoolCreatedAtMs).toISOString()
+              : tokenCreatedAtSec !== null && tokenCreatedAtSec > 0
+                ? new Date(tokenCreatedAtSec * 1000).toISOString()
+                : null,
+          migratedAt: new Date(migratedPoolCreatedAtMs).toISOString(),
+        }
+      : null;
   const solanaTrackerMetrics = buildSolanaTrackerMetrics(
     trackerTokenData,
     trackerHoldersData,
@@ -636,6 +681,7 @@ export async function scanSolanaTokenLive(
       tokenCreatedAtSec !== null && tokenCreatedAtSec > 0
         ? new Date(tokenCreatedAtSec * 1000).toISOString()
         : null,
+    bondingCurvePool,
     imageUrl: topPair.info?.imageUrl ?? null,
     links: {
       dexscreener:

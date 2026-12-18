@@ -49,6 +49,7 @@ import {
   generatePnlCardImage,
   normalizePnlCandles,
 } from "../services/pnlCard";
+import { mergePreAndPostMigrationCandles } from "../services/marketChart";
 
 describe("M1: Live Solana Scanner & Phanes/Rick Discord Formatting", () => {
   it("validates and extracts Solana base58 mint addresses from Discord chat messages", () => {
@@ -590,6 +591,52 @@ describe("shareable PnL cards", () => {
     expect(chart).toContain('rx="4"');
     expect(chart).toContain('stroke-linecap="round"');
     expect(chart).not.toContain("<text");
+  });
+
+  it("merges pre-migration bonding-curve candles ahead of straddling post-migration buckets", () => {
+    const migratedAtSec = 1_797_550_649;
+    const merged = mergePreAndPostMigrationCandles(
+      [
+        {
+          timeSec: 1_797_550_630,
+          open: 1_569,
+          high: 21_436,
+          low: 1_569,
+          close: 20_880,
+        },
+      ],
+      [
+        {
+          timeSec: 1_797_550_560, // 3m bucket straddling migration
+          open: 40_683,
+          high: 82_399,
+          low: 27_108,
+          close: 82_231,
+        },
+        {
+          timeSec: 1_797_550_820,
+          open: 82_231,
+          high: 90_000,
+          low: 70_000,
+          close: 75_000,
+        },
+      ],
+      migratedAtSec,
+      180,
+    );
+
+    expect(merged).toHaveLength(3);
+    expect(merged[0]?.open).toBe(1_569);
+    expect(merged[1]?.timeSec).toBe(migratedAtSec);
+    expect(merged[1]?.close).toBe(82_231);
+    const normalized = normalizePnlCandles(
+      merged,
+      1_797_550_630,
+      1_797_550_630 + 45 * 180,
+    );
+    expect(normalized[0]?.open).toBe(1_569);
+    expect(normalized[0]?.low).toBe(1_569);
+    expect(normalized[0]?.close).toBe(82_231);
   });
 
   it("renders the custom-background card with long token names", async () => {

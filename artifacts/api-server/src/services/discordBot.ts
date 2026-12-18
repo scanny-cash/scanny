@@ -710,6 +710,7 @@ export async function executeDiscordCommand(
           liveScan.tokenCreatedAt ??
             liveScan.oldestPairCreatedAt ??
             liveScan.pairCreatedAt,
+          liveScan.bondingCurvePool,
         ),
       );
       [scan, chartHistory] = await Promise.all([scanRequest, chartRequest]);
