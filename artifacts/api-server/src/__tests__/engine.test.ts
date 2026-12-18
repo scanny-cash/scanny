@@ -639,7 +639,7 @@ describe("shareable PnL cards", () => {
     expect(normalized[0]?.close).toBe(82_231);
   });
 
-  it("renders the custom-background card with long token names", async () => {
+  it("randomly selects either PnL card background with long token names", async () => {
     const currentMinute = Math.floor(Date.now() / 60_000) * 60;
     const chartStartTimeSec = currentMinute - 44 * 60;
     const chartEndTimeSec = currentMinute;
@@ -654,7 +654,7 @@ describe("shareable PnL cards", () => {
         close,
       };
     });
-    const image = await generatePnlCardImage({
+    const cardData = {
       tokenName: "A token name long enough to be safely shortened on the card",
       tokenSymbol: "LONGTICKER",
       peakMultiplier: "8.20",
@@ -668,8 +668,20 @@ describe("shareable PnL cards", () => {
       candles,
       chartStartTimeSec,
       chartEndTimeSec,
-    });
+    };
+    const randomSpy = vi.spyOn(Math, "random");
+    let image: Buffer;
+    let alternateImage: Buffer;
+    try {
+      randomSpy.mockReturnValueOnce(0.25);
+      image = await generatePnlCardImage(cardData);
+      randomSpy.mockReturnValueOnce(0.75);
+      alternateImage = await generatePnlCardImage(cardData);
+    } finally {
+      randomSpy.mockRestore();
+    }
 
+    expect(image.equals(alternateImage)).toBe(false);
     expect(image.subarray(0, 8)).toEqual(
       Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
     );

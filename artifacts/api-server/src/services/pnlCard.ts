@@ -25,15 +25,15 @@ export interface PnlCardData {
 
 const CARD_WIDTH = 1200;
 const CARD_HEIGHT = 675;
-const pnlBackgroundPath = resolve(
-  process.cwd(),
-  "assets/pnl-card-background.jpg",
-);
+const pnlBackgroundPaths = [
+  resolve(process.cwd(), "assets/pnl-card-background.jpg"),
+  resolve(process.cwd(), "assets/pnl-card-background-2.jpg"),
+];
 const pnlFontPath = resolve(
   process.cwd(),
   "assets/fonts/DynaPuff-variable.ttf",
 );
-let pnlBackgroundPromise: Promise<string> | undefined;
+const pnlBackgroundPromises: Array<Promise<string> | undefined> = [];
 const MAX_CALLER_AVATAR_BYTES = 1_000_000;
 const MAX_TOKEN_IMAGE_BYTES = 2_000_000;
 
@@ -194,13 +194,15 @@ export function buildPnlCandlestickChartMarkup(
 }
 
 async function getPnlBackgroundDataUri(): Promise<string> {
-  pnlBackgroundPromise ??= readFile(pnlBackgroundPath).then((image) => {
+  const backgroundIndex = Math.random() < 0.5 ? 0 : 1;
+  const backgroundPath = pnlBackgroundPaths[backgroundIndex]!;
+  pnlBackgroundPromises[backgroundIndex] ??= readFile(backgroundPath).then((image) => {
     if (image.length === 0) {
-      throw new Error(`PnL card background is empty: ${pnlBackgroundPath}`);
+      throw new Error(`PnL card background is empty: ${backgroundPath}`);
     }
     return `data:image/jpeg;base64,${image.toString("base64")}`;
   });
-  return pnlBackgroundPromise;
+  return pnlBackgroundPromises[backgroundIndex]!;
 }
 
 async function getTokenAvatarDataUri(data: PnlCardData): Promise<string | null> {
