@@ -553,41 +553,49 @@ describe("Discord commands list", () => {
 
 describe("shareable PnL cards", () => {
   it("builds a rounded 32-candle market-cap chart with wicks", () => {
-    const nowSeconds = 2_000_030;
-    const firstMinute = Math.floor(nowSeconds / 60) * 60 - 31 * 60;
+    const chartStartTimeSec = 1_998_000;
+    const chartEndTimeSec = chartStartTimeSec + 32 * 60;
     const candles = normalizePnlCandles(
       [
         {
-          timeSec: firstMinute + 120,
+          timeSec: chartStartTimeSec + 120,
           open: 1,
           high: 1.25,
           low: 0.9,
           close: 1.1,
         },
         {
-          timeSec: firstMinute + 31 * 60,
+          timeSec: chartEndTimeSec - 60,
           open: 1.1,
           high: 1.4,
           low: 1.05,
           close: 1.3,
         },
       ],
-      nowSeconds,
+      chartStartTimeSec,
+      chartEndTimeSec,
     );
 
     expect(candles).toHaveLength(32);
     expect(candles[0]?.open).toBe(1);
     expect(candles[2]?.close).toBe(1.1);
     expect(candles[31]?.close).toBe(1.3);
-    const chart = buildPnlCandlestickChartMarkup(candles, nowSeconds);
-    expect(chart.match(/<rect /g)).toHaveLength(33);
-    expect(chart.match(/<line /g)).toHaveLength(36);
-    expect(chart).toContain('rx="3"');
+    const chart = buildPnlCandlestickChartMarkup(
+      candles,
+      chartStartTimeSec,
+      chartEndTimeSec,
+    );
+    expect(chart.match(/<rect /g)).toHaveLength(32);
+    expect(chart.match(/<line /g)).toHaveLength(32);
+    expect(chart).toContain('rx="4"');
     expect(chart).toContain('stroke-linecap="round"');
+    expect(chart).not.toContain("<text");
   });
 
   it("renders the custom-background card with long token names", async () => {
     const currentMinute = Math.floor(Date.now() / 60_000) * 60;
+    const chartStartTimeSec = currentMinute - 31 * 60;
+    const chartEndTimeSec = currentMinute;
     const candles = Array.from({ length: 32 }, (_, index) => {
       const open = 42_000 + index * 950;
       const close = open + (index % 2 === 0 ? 360 : -240);
@@ -611,6 +619,8 @@ describe("shareable PnL cards", () => {
       caller: "A caller with a long display name (@long_caller_name)",
       referralCode: "long_caller_name",
       candles,
+      chartStartTimeSec,
+      chartEndTimeSec,
     });
 
     expect(image.subarray(0, 8)).toEqual(

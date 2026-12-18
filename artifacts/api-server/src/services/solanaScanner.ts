@@ -31,6 +31,7 @@ export interface LiveTokenAnalytics {
   lpBurnedPct: number | null;
   isPumpFun: boolean;
   pairCreatedAt: string | null;
+  oldestPairCreatedAt?: string | null;
   imageUrl: string | null;
   links: {
     dexscreener: string;
@@ -484,6 +485,13 @@ export async function scanSolanaTokenLive(
     (a, b) => (b.liquidity?.usd ?? 0) - (a.liquidity?.usd ?? 0),
   );
   const topPair = solanaPairs[0]!;
+  const oldestPairCreatedAtMs = solanaPairs.reduce(
+    (earliest, pair) =>
+      Number.isFinite(pair.pairCreatedAt) && (pair.pairCreatedAt ?? 0) > 0
+        ? Math.min(earliest, pair.pairCreatedAt!)
+        : earliest,
+    Number.POSITIVE_INFINITY,
+  );
 
   const priceUsd = Number(topPair.priceUsd ?? 0);
   const marketCapUsd = Number(topPair.marketCap ?? topPair.fdv ?? 0);
@@ -611,6 +619,9 @@ export async function scanSolanaTokenLive(
     isPumpFun,
     pairCreatedAt: topPair.pairCreatedAt
       ? new Date(topPair.pairCreatedAt).toISOString()
+      : null,
+    oldestPairCreatedAt: Number.isFinite(oldestPairCreatedAtMs)
+      ? new Date(oldestPairCreatedAtMs).toISOString()
       : null,
     imageUrl: topPair.info?.imageUrl ?? null,
     links: {

@@ -701,12 +701,16 @@ export async function executeDiscordCommand(
     }
 
     let scan: LiveTokenAnalytics;
-    let chartCandles: Awaited<ReturnType<typeof getPnlMarketCapCandles>> = [];
+    let chartHistory: Awaited<ReturnType<typeof getPnlMarketCapCandles>> = null;
     try {
-      [scan, chartCandles] = await Promise.all([
-        scanSolanaTokenLive(selectedMint),
-        getPnlMarketCapCandles(selectedMint),
-      ]);
+      const scanRequest = scanSolanaTokenLive(selectedMint);
+      const chartRequest = scanRequest.then((liveScan) =>
+        getPnlMarketCapCandles(
+          selectedMint,
+          liveScan.oldestPairCreatedAt ?? liveScan.pairCreatedAt,
+        ),
+      );
+      [scan, chartHistory] = await Promise.all([scanRequest, chartRequest]);
     } catch {
       return {
         command: "pnl",
@@ -714,7 +718,7 @@ export async function executeDiscordCommand(
         data: { mint: selectedMint, refreshed: false },
       };
     }
-    if (chartCandles.length === 0) {
+    if (!chartHistory?.candles.length) {
       logger.warn(
         { mint: selectedMint },
         "PnL card chart candles are unavailable",
@@ -818,7 +822,9 @@ export async function executeDiscordCommand(
           referralCode: caller.username,
           callerAvatarUrl,
           callerAvatarDataUri: ctx.callerAvatarDataUri,
-          candles: chartCandles,
+          candles: chartHistory?.candles,
+          chartStartTimeSec: chartHistory?.startTimeSec,
+          chartEndTimeSec: chartHistory?.endTimeSec,
         }),
       };
     } catch (err) {
