@@ -185,7 +185,7 @@ export function buildPnlCandlestickChartMarkup(
       const closeY = yFor(candle.close);
       const top = Math.min(openY, closeY);
       const bodyHeight = Math.max(4, Math.abs(closeY - openY));
-      const color = candle.close >= candle.open ? "#4be0a3" : "#ff6684";
+      const color = candle.close >= candle.open ? "#00c951" : "#fa2a36";
       return `<line x1="${centerX.toFixed(1)}" y1="${highY.toFixed(1)}" x2="${centerX.toFixed(1)}" y2="${lowY.toFixed(1)}" stroke="${color}" stroke-width="2.4" stroke-linecap="round" /><rect x="${(centerX - bodyWidth / 2).toFixed(1)}" y="${top.toFixed(1)}" width="${bodyWidth.toFixed(1)}" height="${bodyHeight.toFixed(1)}" rx="4" fill="${color}" />`;
     })
     .join("");
