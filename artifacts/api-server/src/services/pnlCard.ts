@@ -334,7 +334,7 @@ function buildPnlCardSvg(
     ? `${trimmedTrackingLabel[0]!.toUpperCase()}${trimmedTrackingLabel.slice(1)}`
     : "Scanned";
   const callLine = `${trackingLabel} at ${data.entryMarketCap} | ${data.callAge}`;
-  const callLineMarkup = `<tspan fill="#f1edf8">${escapeXml(`${trackingLabel} at `)}</tspan><tspan fill="url(#iridescent)" style="fill:url(#iridescent)">${escapeXml(data.entryMarketCap)}</tspan><tspan fill="#f1edf8">${escapeXml(` | ${data.callAge}`)}</tspan>`;
+  const callLineMarkup = `<tspan fill="#f2f4f7">${escapeXml(`${trackingLabel} at `)}</tspan><tspan fill="url(#metallicInline)" style="fill:url(#metallicInline)">${escapeXml(data.entryMarketCap)}</tspan><tspan fill="#f2f4f7">${escapeXml(` | ${data.callAge}`)}</tspan>`;
   const callLineSize = Math.min(
     30,
     Math.max(19, Math.floor(700 / Math.max(24, callLine.length * 0.62))),
@@ -357,23 +357,23 @@ function buildPnlCardSvg(
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${CARD_WIDTH}" height="${CARD_HEIGHT}" viewBox="0 0 ${CARD_WIDTH} ${CARD_HEIGHT}">
   <defs>
     <linearGradient id="rightShade" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0" stop-color="#070712" stop-opacity="0" />
-      <stop offset=".34" stop-color="#11101c" stop-opacity=".36" />
-      <stop offset="1" stop-color="#11101c" stop-opacity=".78" />
+      <stop offset="0" stop-color="#0b0d10" stop-opacity="0" />
+      <stop offset=".34" stop-color="#111318" stop-opacity=".36" />
+      <stop offset="1" stop-color="#111318" stop-opacity=".78" />
     </linearGradient>
-    <linearGradient id="chrome" x1="0" y1="0" x2="0" y2="1">
+    <linearGradient id="metallicHero" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="#ffffff" />
-      <stop offset=".16" stop-color="#dce7f2" />
-      <stop offset=".32" stop-color="#8a98aa" />
-      <stop offset=".48" stop-color="#f8fcff" />
-      <stop offset=".67" stop-color="#bdc8d5" />
-      <stop offset=".83" stop-color="#f0e7ff" />
-      <stop offset="1" stop-color="#778599" />
+      <stop offset=".22" stop-color="#dfe4ea" />
+      <stop offset=".44" stop-color="#8d96a0" />
+      <stop offset=".54" stop-color="#f7f9fb" />
+      <stop offset=".78" stop-color="#bfc7d0" />
+      <stop offset="1" stop-color="#767f8a" />
     </linearGradient>
-    <linearGradient id="iridescent" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0" stop-color="#a5efff" />
-      <stop offset=".48" stop-color="#f0ddff" />
-      <stop offset="1" stop-color="#b2c8ff" />
+    <linearGradient id="metallicInline" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffffff" />
+      <stop offset=".35" stop-color="#cfd6de" />
+      <stop offset=".65" stop-color="#f4f6f9" />
+      <stop offset="1" stop-color="#9ca5b0" />
     </linearGradient>
     <clipPath id="callerAvatarClip">
       <circle cx="${callerAvatarCenterX}" cy="536" r="22" />
@@ -383,31 +383,31 @@ function buildPnlCardSvg(
     </clipPath>
     <style>
       text { font-family: "DynaPuff", "DejaVu Sans", Arial, sans-serif; font-weight: 700; }
-      .outlined { paint-order: stroke; stroke: #171622; stroke-width: 3px; stroke-linejoin: round; }
-      .heroMultiplier { paint-order: stroke fill; stroke: url(#iridescent); stroke-width: 1px; stroke-linejoin: round; }
+      .outlined { paint-order: stroke; stroke: #14161a; stroke-width: 3px; stroke-linejoin: round; }
+      .heroMultiplier { paint-order: stroke fill; stroke: #22262c; stroke-width: 4px; stroke-linejoin: round; }
     </style>
   </defs>
   <image href="${backgroundDataUri}" x="0" y="0" width="${CARD_WIDTH}" height="${CARD_HEIGHT}" preserveAspectRatio="xMidYMid slice" />
-  <rect width="${CARD_WIDTH}" height="${CARD_HEIGHT}" fill="#090814" opacity=".12" />
+  <rect width="${CARD_WIDTH}" height="${CARD_HEIGHT}" fill="#0c0e12" opacity=".12" />
   <rect x="330" y="0" width="870" height="${CARD_HEIGHT}" fill="url(#rightShade)" />
   ${candlestickChart}
-  <circle cx="600" cy="46" r="39" fill="#151420" stroke="url(#iridescent)" stroke-width="3" />
+  <circle cx="600" cy="46" r="39" fill="#16181d" stroke="url(#metallicInline)" stroke-width="3" />
   ${tokenAvatarDataUri
     ? `<image href="${tokenAvatarDataUri}" x="566" y="12" width="68" height="68" preserveAspectRatio="xMidYMid slice" clip-path="url(#tokenAvatarClip)" />`
     : `<text x="600" y="54" text-anchor="middle" fill="#ffffff" font-size="24" class="outlined">${safeTokenInitials}</text>`}
   <text x="1116" y="132" text-anchor="end" fill="#ffffff" font-size="${titleSize}" class="outlined">${tokenName}</text>
   <text x="1114" y="178" text-anchor="end" fill="#ffffff" font-size="25" letter-spacing="3" class="outlined">$${tokenSymbol}</text>
-  <text x="1114" y="344" text-anchor="end" fill="url(#iridescent)" font-size="${heroSize}" letter-spacing="-3" class="heroMultiplier">${safeHeroMultiplier}</text>
-  <text x="1110" y="411" text-anchor="end" fill="#f1edf8" font-size="${callLineSize}" class="outlined">${callLineMarkup}</text>
+  <text x="1114" y="344" text-anchor="end" fill="url(#metallicHero)" font-size="${heroSize}" letter-spacing="-3" class="heroMultiplier">${safeHeroMultiplier}</text>
+  <text x="1110" y="411" text-anchor="end" fill="#f2f4f7" font-size="${callLineSize}" class="outlined">${callLineMarkup}</text>
   <text x="1110" y="458" text-anchor="end" fill="#ffffff" font-size="${currentAndPeakSize}" class="outlined">${escapeXml(currentAndPeak)}</text>
-  <line x1="680" y1="482" x2="1110" y2="482" stroke="url(#iridescent)" stroke-opacity=".62" stroke-width="2" />
-  <circle cx="${callerAvatarCenterX}" cy="536" r="24" fill="#151420" stroke="url(#iridescent)" stroke-width="2" />
+  <line x1="680" y1="482" x2="1110" y2="482" stroke="url(#metallicInline)" stroke-opacity=".68" stroke-width="2" />
+  <circle cx="${callerAvatarCenterX}" cy="536" r="24" fill="#16181d" stroke="url(#metallicInline)" stroke-width="2" />
   ${callerAvatarDataUri
     ? `<image href="${callerAvatarDataUri}" x="${callerAvatarX}" y="514" width="44" height="44" preserveAspectRatio="xMidYMid slice" clip-path="url(#callerAvatarClip)" />`
     : `<text x="${callerAvatarCenterX}" y="544" text-anchor="middle" fill="#ffffff" font-size="22" class="outlined">${escapeXml(caller.slice(1, 2).toUpperCase() || "?")}</text>`}
   <text x="${callerTextX}" y="548" fill="#ffffff" font-size="${callerFontSize}" class="outlined">${caller}</text>
   <text x="60" y="621" text-anchor="start" fill="#ffffff" font-size="20" class="outlined">Get paid to call coins on solana for FREE!</text>
-  <text x="1140" y="621" text-anchor="end" fill="#f1edf8" font-size="18" class="outlined">25% earnings bonus with <tspan fill="url(#iridescent)" style="fill:url(#iridescent)">Usescan.bot/${referralCode}</tspan></text>
+  <text x="1140" y="621" text-anchor="end" fill="#f2f4f7" font-size="18" class="outlined">25% earnings bonus with <tspan fill="url(#metallicInline)" style="fill:url(#metallicInline)">Usescan.bot/${referralCode}</tspan></text>
   </svg>`;
 }
 
