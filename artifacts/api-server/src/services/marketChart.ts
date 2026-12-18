@@ -22,7 +22,7 @@ interface SolanaTrackerChartResponse {
   }>;
 }
 
-const CANDLE_COUNT = 32;
+export const PNL_CANDLE_COUNT = 45;
 const CHART_CACHE_TTL_MS = 60_000;
 const CHART_CACHE_MAX_ENTRIES = 200;
 const CHART_INTERVALS = [
@@ -73,7 +73,7 @@ export function getPnlMarketCapCandles(
   const timeTo = Math.floor(Date.now() / 1000);
   const timeFrom = Math.floor(coinStartAtMs / 1000);
   if (timeFrom >= timeTo) return Promise.resolve(null);
-  const targetIntervalSeconds = (timeTo - timeFrom) / CANDLE_COUNT;
+  const targetIntervalSeconds = (timeTo - timeFrom) / PNL_CANDLE_COUNT;
   const interval =
     [...CHART_INTERVALS]
       .reverse()

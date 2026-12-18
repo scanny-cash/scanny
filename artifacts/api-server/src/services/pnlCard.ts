@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { Resvg } from "@resvg/resvg-js";
-import type { PnlChartCandle } from "./marketChart";
+import { PNL_CANDLE_COUNT, type PnlChartCandle } from "./marketChart";
 
 export interface PnlCardData {
   tokenName: string;
@@ -80,7 +80,7 @@ export function normalizePnlCandles(
   if (!Number.isFinite(duration) || duration <= 0) return [];
 
   const grouped: PnlChartCandle[][] = Array.from(
-    { length: 32 },
+    { length: PNL_CANDLE_COUNT },
     () => [],
   );
 
@@ -97,8 +97,10 @@ export function normalizePnlCandles(
       continue;
     }
     const bucket = Math.min(
-      31,
-      Math.floor(((candle.timeSec - startTimeSec) / duration) * 32),
+      PNL_CANDLE_COUNT - 1,
+      Math.floor(
+        ((candle.timeSec - startTimeSec) / duration) * PNL_CANDLE_COUNT,
+      ),
     );
     grouped[bucket]!.push({
       ...candle,
@@ -113,8 +115,10 @@ export function normalizePnlCandles(
   let previousClose = observed[0]!.open;
   const candles: PnlChartCandle[] = [];
 
-  for (let index = 0; index < 32; index += 1) {
-    const timeSec = startTimeSec + (duration * (index + 0.5)) / 32;
+  for (let index = 0; index < PNL_CANDLE_COUNT; index += 1) {
+    const timeSec =
+      startTimeSec +
+      (duration * (index + 0.5)) / PNL_CANDLE_COUNT;
     const bucketCandles = grouped[index]!.sort(
       (a, b) => a.timeSec - b.timeSec,
     );
@@ -150,7 +154,7 @@ export function buildPnlCandlestickChartMarkup(
   endTimeSec: number,
 ): string {
   const candles = normalizePnlCandles(input, startTimeSec, endTimeSec);
-  if (candles.length !== 32) return "";
+  if (candles.length !== PNL_CANDLE_COUNT) return "";
 
   const plotLeft = 56;
   const plotTop = 132;
@@ -186,7 +190,7 @@ export function buildPnlCandlestickChartMarkup(
     })
     .join("");
 
-  return `<g aria-label="32 all-time market-cap candles">${candleMarkup}</g>`;
+  return `<g aria-label="${PNL_CANDLE_COUNT} all-time market-cap candles">${candleMarkup}</g>`;
 }
 
 async function getPnlBackgroundDataUri(): Promise<string> {

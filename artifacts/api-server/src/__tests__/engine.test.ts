@@ -552,9 +552,9 @@ describe("Discord commands list", () => {
 });
 
 describe("shareable PnL cards", () => {
-  it("builds a rounded 32-candle market-cap chart with wicks", () => {
+  it("builds a rounded 45-candle market-cap chart with wicks", () => {
     const chartStartTimeSec = 1_998_000;
-    const chartEndTimeSec = chartStartTimeSec + 32 * 60;
+    const chartEndTimeSec = chartStartTimeSec + 45 * 60;
     const candles = normalizePnlCandles(
       [
         {
@@ -576,17 +576,17 @@ describe("shareable PnL cards", () => {
       chartEndTimeSec,
     );
 
-    expect(candles).toHaveLength(32);
+    expect(candles).toHaveLength(45);
     expect(candles[0]?.open).toBe(1);
     expect(candles[2]?.close).toBe(1.1);
-    expect(candles[31]?.close).toBe(1.3);
+    expect(candles[44]?.close).toBe(1.3);
     const chart = buildPnlCandlestickChartMarkup(
       candles,
       chartStartTimeSec,
       chartEndTimeSec,
     );
-    expect(chart.match(/<rect /g)).toHaveLength(32);
-    expect(chart.match(/<line /g)).toHaveLength(32);
+    expect(chart.match(/<rect /g)).toHaveLength(45);
+    expect(chart.match(/<line /g)).toHaveLength(45);
     expect(chart).toContain('rx="4"');
     expect(chart).toContain('stroke-linecap="round"');
     expect(chart).not.toContain("<text");
@@ -594,13 +594,13 @@ describe("shareable PnL cards", () => {
 
   it("renders the custom-background card with long token names", async () => {
     const currentMinute = Math.floor(Date.now() / 60_000) * 60;
-    const chartStartTimeSec = currentMinute - 31 * 60;
+    const chartStartTimeSec = currentMinute - 44 * 60;
     const chartEndTimeSec = currentMinute;
-    const candles = Array.from({ length: 32 }, (_, index) => {
+    const candles = Array.from({ length: 45 }, (_, index) => {
       const open = 42_000 + index * 950;
       const close = open + (index % 2 === 0 ? 360 : -240);
       return {
-        timeSec: currentMinute - (31 - index) * 60,
+        timeSec: currentMinute - (44 - index) * 60,
         open,
         high: Math.max(open, close) + 190,
         low: Math.min(open, close) - 170,
