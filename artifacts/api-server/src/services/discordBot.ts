@@ -796,7 +796,6 @@ export async function executeDiscordCommand(
         data: await generatePnlCardImage({
           tokenName: scan.name,
           tokenSymbol: scan.symbol,
-          currentMultiplier: currentMarketCapMultiplier.toFixed(2),
           peakMultiplier: peakMarketCapMultiplier.toFixed(2),
           entryMarketCap: formatCompactUsd(entryMarketCapUsd),
           currentMarketCap: formatCompactUsd(scan.marketCapUsd),

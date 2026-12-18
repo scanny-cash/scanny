@@ -550,7 +550,6 @@ describe("shareable PnL cards", () => {
     const image = await generatePnlCardImage({
       tokenName: "A token name long enough to be safely shortened on the card",
       tokenSymbol: "LONGTICKER",
-      currentMultiplier: "3.14",
       peakMultiplier: "8.20",
       entryMarketCap: "$42.00K",
       currentMarketCap: "$76.20K",
