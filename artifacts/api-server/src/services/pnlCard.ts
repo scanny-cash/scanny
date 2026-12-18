@@ -200,7 +200,7 @@ function buildPnlCardSvg(
   ${callerAvatarDataUri
     ? `<image href="${callerAvatarDataUri}" x="${callerAvatarX}" y="514" width="44" height="44" preserveAspectRatio="xMidYMid slice" clip-path="url(#callerAvatarClip)" />`
     : `<text x="${callerAvatarCenterX}" y="544" text-anchor="middle" fill="#ffffff" font-size="22" class="outlined">${escapeXml(caller.slice(1, 2).toUpperCase() || "?")}</text>`}
-  <text x="${callerTextX}" y="548" fill="url(#chrome)" font-size="${callerFontSize}" class="outlined">${caller}</text>
+  <text x="${callerTextX}" y="548" fill="#ffffff" font-size="${callerFontSize}" class="outlined">${caller}</text>
   <text x="1110" y="585" text-anchor="end" fill="#d4d4e2" font-size="15" letter-spacing="1" class="outlined">MINT ${mint}… · MARKET-CAP MULTIPLE</text>
   </svg>`;
 }
