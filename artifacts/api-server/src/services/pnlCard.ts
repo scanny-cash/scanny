@@ -122,10 +122,10 @@ function buildPnlCardSvg(data: PnlCardData, backgroundDataUri: string): string {
   <image href="${backgroundDataUri}" x="0" y="0" width="${CARD_WIDTH}" height="${CARD_HEIGHT}" preserveAspectRatio="xMidYMid slice" />
   <rect width="${CARD_WIDTH}" height="${CARD_HEIGHT}" fill="#090814" opacity=".12" />
   <rect x="330" y="0" width="870" height="${CARD_HEIGHT}" fill="url(#rightShade)" />
-  <text x="1116" y="132" text-anchor="end" fill="url(#chrome)" font-size="${titleSize}" class="outlined">${tokenName}</text>
-  <text x="1114" y="178" text-anchor="end" fill="url(#iridescent)" font-size="25" letter-spacing="3" class="outlined">$${tokenSymbol}</text>
+  <text x="1116" y="132" text-anchor="end" fill="#ffffff" font-size="${titleSize}" class="outlined">${tokenName}</text>
+  <text x="1114" y="178" text-anchor="end" fill="#ffffff" font-size="25" letter-spacing="3" class="outlined">$${tokenSymbol}</text>
   <text x="1114" y="222" text-anchor="end" fill="#dce4f0" font-size="18" letter-spacing="3" class="outlined">PEAK MULTIPLE</text>
-  <text x="1114" y="344" text-anchor="end" fill="url(#chrome)" font-size="${heroSize}" letter-spacing="-3" class="outlined">${safeHeroMultiplier}</text>
+  <text x="1114" y="344" text-anchor="end" fill="url(#iridescent)" font-size="${heroSize}" letter-spacing="-3" class="outlined">${safeHeroMultiplier}</text>
   <text x="1110" y="411" text-anchor="end" fill="#f1edf8" font-size="${callLineSize}" class="outlined">${escapeXml(callLine)}</text>
   <text x="1110" y="458" text-anchor="end" fill="url(#iridescent)" font-size="${currentAndPeakSize}" class="outlined">${escapeXml(currentAndPeak)}</text>
   <line x1="680" y1="482" x2="1110" y2="482" stroke="url(#iridescent)" stroke-opacity=".62" stroke-width="2" />
