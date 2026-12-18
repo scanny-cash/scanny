@@ -158,7 +158,7 @@ export function buildPnlCandlestickChartMarkup(
 
   const plotLeft = 56;
   const plotTop = 132;
-  const plotWidth = 518;
+  const plotWidth = 610;
   const plotHeight = 410;
   const values = candles.flatMap((candle) => [
     candle.low,
@@ -175,7 +175,7 @@ export function buildPnlCandlestickChartMarkup(
   const yFor = (value: number) =>
     plotTop + ((maxLog - Math.log(value)) / (maxLog - minLog)) * plotHeight;
   const slotWidth = plotWidth / candles.length;
-  const bodyWidth = Math.min(11, slotWidth * 0.68);
+  const bodyWidth = Math.min(12, slotWidth * 0.74);
   const candleMarkup = candles
     .map((candle, index) => {
       const centerX = plotLeft + slotWidth * (index + 0.5);
