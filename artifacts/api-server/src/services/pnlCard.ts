@@ -5,6 +5,8 @@ import { Resvg } from "@resvg/resvg-js";
 export interface PnlCardData {
   tokenName: string;
   tokenSymbol: string;
+  tokenImageUrl?: string | null;
+  tokenAvatarDataUri?: string | null;
   peakMultiplier: string;
   entryMarketCap: string;
   currentMarketCap: string;
@@ -29,6 +31,7 @@ const pnlFontPath = resolve(
 );
 let pnlBackgroundPromise: Promise<string> | undefined;
 const MAX_CALLER_AVATAR_BYTES = 1_000_000;
+const MAX_TOKEN_IMAGE_BYTES = 2_000_000;
 
 function escapeXml(value: string): string {
   return value
@@ -59,6 +62,11 @@ function callerHandle(value: string): string {
   return match ? `@${match[1]}` : value;
 }
 
+function tokenInitials(symbol: string): string {
+  const normalized = symbol.trim().replace(/^\$/, "");
+  return shorten(normalized || "?", 3).toUpperCase();
+}
+
 async function getPnlBackgroundDataUri(): Promise<string> {
   pnlBackgroundPromise ??= readFile(pnlBackgroundPath).then((image) => {
     if (image.length === 0) {
@@ -67,6 +75,54 @@ async function getPnlBackgroundDataUri(): Promise<string> {
     return `data:image/jpeg;base64,${image.toString("base64")}`;
   });
   return pnlBackgroundPromise;
+}
+
+async function getTokenAvatarDataUri(data: PnlCardData): Promise<string | null> {
+  const inlineData = data.tokenAvatarDataUri?.trim();
+  if (
+    inlineData &&
+    inlineData.length <= MAX_TOKEN_IMAGE_BYTES * 2 &&
+    /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(inlineData)
+  ) {
+    return inlineData;
+  }
+
+  if (!data.tokenImageUrl) return null;
+
+  try {
+    const url = new URL(data.tokenImageUrl);
+    if (
+      url.protocol !== "https:" ||
+      url.username ||
+      url.password ||
+      (url.hostname !== "dexscreener.com" &&
+        !url.hostname.endsWith(".dexscreener.com"))
+    ) {
+      return null;
+    }
+
+    const response = await fetch(url, {
+      signal: AbortSignal.timeout(2500),
+      redirect: "error",
+      headers: { Accept: "image/png,image/jpeg,image/webp" },
+    });
+    if (!response.ok) return null;
+    const contentType = response.headers.get("content-type")?.split(";")[0]?.trim();
+    if (
+      !contentType ||
+      !["image/png", "image/jpeg", "image/webp"].includes(contentType)
+    ) {
+      return null;
+    }
+    const declaredLength = Number(response.headers.get("content-length") ?? 0);
+    if (declaredLength > MAX_TOKEN_IMAGE_BYTES) return null;
+
+    const image = new Uint8Array(await response.arrayBuffer());
+    if (image.length === 0 || image.length > MAX_TOKEN_IMAGE_BYTES) return null;
+    return `data:${contentType};base64,${Buffer.from(image).toString("base64")}`;
+  } catch {
+    return null;
+  }
 }
 
 async function getCallerAvatarDataUri(data: PnlCardData): Promise<string | null> {
@@ -119,9 +175,11 @@ function buildPnlCardSvg(
   data: PnlCardData,
   backgroundDataUri: string,
   callerAvatarDataUri: string | null,
+  tokenAvatarDataUri: string | null,
 ): string {
   const tokenName = escapeXml(shorten(data.tokenName.trim() || "Unknown token", 36).toUpperCase());
   const tokenSymbol = escapeXml(shorten(data.tokenSymbol.trim() || "UNKNOWN", 14).toUpperCase());
+  const safeTokenInitials = escapeXml(tokenInitials(data.tokenSymbol));
   const caller = escapeXml(shorten(callerHandle(data.caller.trim() || "Caller"), 32));
   const mint = escapeXml(shorten(data.mint, 16));
   const callerFontSize = Math.min(
@@ -146,13 +204,13 @@ function buildPnlCardSvg(
   const trackingLabel = trimmedTrackingLabel
     ? `${trimmedTrackingLabel[0]!.toUpperCase()}${trimmedTrackingLabel.slice(1)}`
     : "Scanned";
-  const callLine = `${trackingLabel} at ${data.entryMarketCap} · ${data.callAge}`;
-  const callLineMarkup = `<tspan fill="#f1edf8">${escapeXml(`${trackingLabel} at `)}</tspan><tspan fill="url(#iridescent)" style="fill:url(#iridescent)">${escapeXml(data.entryMarketCap)}</tspan><tspan fill="#f1edf8">${escapeXml(` · ${data.callAge}`)}</tspan>`;
+  const callLine = `${trackingLabel} at ${data.entryMarketCap} | ${data.callAge}`;
+  const callLineMarkup = `<tspan fill="#f1edf8">${escapeXml(`${trackingLabel} at `)}</tspan><tspan fill="url(#iridescent)" style="fill:url(#iridescent)">${escapeXml(data.entryMarketCap)}</tspan><tspan fill="#f1edf8">${escapeXml(` | ${data.callAge}`)}</tspan>`;
   const callLineSize = Math.min(
     30,
     Math.max(19, Math.floor(700 / Math.max(24, callLine.length * 0.62))),
   );
-  const currentAndPeak = `Current ${data.currentMarketCap} · Peak ${data.peakMarketCap}`;
+  const currentAndPeak = `Current ${data.currentMarketCap} | Peak ${data.peakMarketCap}`;
   const currentAndPeakSize = Math.min(
     23,
     Math.max(15, Math.floor(700 / Math.max(30, currentAndPeak.length * 0.64))),
@@ -182,6 +240,9 @@ function buildPnlCardSvg(
     <clipPath id="callerAvatarClip">
       <circle cx="${callerAvatarCenterX}" cy="536" r="22" />
     </clipPath>
+    <clipPath id="tokenAvatarClip">
+      <circle cx="600" cy="46" r="34" />
+    </clipPath>
     <style>
       text { font-family: "DynaPuff", "DejaVu Sans", Arial, sans-serif; font-weight: 700; }
       .outlined { paint-order: stroke; stroke: #171622; stroke-width: 3px; stroke-linejoin: round; }
@@ -191,6 +252,10 @@ function buildPnlCardSvg(
   <image href="${backgroundDataUri}" x="0" y="0" width="${CARD_WIDTH}" height="${CARD_HEIGHT}" preserveAspectRatio="xMidYMid slice" />
   <rect width="${CARD_WIDTH}" height="${CARD_HEIGHT}" fill="#090814" opacity=".12" />
   <rect x="330" y="0" width="870" height="${CARD_HEIGHT}" fill="url(#rightShade)" />
+  <circle cx="600" cy="46" r="39" fill="#151420" stroke="url(#iridescent)" stroke-width="3" />
+  ${tokenAvatarDataUri
+    ? `<image href="${tokenAvatarDataUri}" x="566" y="12" width="68" height="68" preserveAspectRatio="xMidYMid slice" clip-path="url(#tokenAvatarClip)" />`
+    : `<text x="600" y="54" text-anchor="middle" fill="#ffffff" font-size="24" class="outlined">${safeTokenInitials}</text>`}
   <text x="1116" y="132" text-anchor="end" fill="#ffffff" font-size="${titleSize}" class="outlined">${tokenName}</text>
   <text x="1114" y="178" text-anchor="end" fill="#ffffff" font-size="25" letter-spacing="3" class="outlined">$${tokenSymbol}</text>
   <text x="1114" y="344" text-anchor="end" fill="url(#iridescent)" font-size="${heroSize}" letter-spacing="-3" class="heroMultiplier">${safeHeroMultiplier}</text>
@@ -202,16 +267,22 @@ function buildPnlCardSvg(
     ? `<image href="${callerAvatarDataUri}" x="${callerAvatarX}" y="514" width="44" height="44" preserveAspectRatio="xMidYMid slice" clip-path="url(#callerAvatarClip)" />`
     : `<text x="${callerAvatarCenterX}" y="544" text-anchor="middle" fill="#ffffff" font-size="22" class="outlined">${escapeXml(caller.slice(1, 2).toUpperCase() || "?")}</text>`}
   <text x="${callerTextX}" y="548" fill="#ffffff" font-size="${callerFontSize}" class="outlined">${caller}</text>
-  <text x="1110" y="585" text-anchor="end" fill="#d4d4e2" font-size="15" letter-spacing="1" class="outlined">MINT ${mint}… · MARKET-CAP MULTIPLE</text>
+  <text x="1110" y="585" text-anchor="end" fill="#d4d4e2" font-size="15" letter-spacing="1" class="outlined">MINT ${mint}… | MARKET-CAP MULTIPLE</text>
   </svg>`;
 }
 
 export async function generatePnlCardImage(data: PnlCardData): Promise<Buffer> {
-  const [backgroundDataUri, callerAvatarDataUri] = await Promise.all([
+  const [backgroundDataUri, callerAvatarDataUri, tokenAvatarDataUri] = await Promise.all([
     getPnlBackgroundDataUri(),
     getCallerAvatarDataUri(data),
+    getTokenAvatarDataUri(data),
   ]);
-  const svg = buildPnlCardSvg(data, backgroundDataUri, callerAvatarDataUri);
+  const svg = buildPnlCardSvg(
+    data,
+    backgroundDataUri,
+    callerAvatarDataUri,
+    tokenAvatarDataUri,
+  );
   return new Resvg(svg, {
     fitTo: { mode: "width", value: CARD_WIDTH },
     font: {
