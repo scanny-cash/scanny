@@ -344,16 +344,6 @@ function buildPnlCardSvg(
     23,
     Math.max(15, Math.floor(700 / Math.max(30, currentAndPeak.length * 0.64))),
   );
-  const candlestickChart =
-    data.candles?.length &&
-    data.chartStartTimeSec !== undefined &&
-    data.chartEndTimeSec !== undefined
-    ? buildPnlCandlestickChartMarkup(
-        data.candles,
-        data.chartStartTimeSec,
-        data.chartEndTimeSec,
-      )
-    : "";
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${CARD_WIDTH}" height="${CARD_HEIGHT}" viewBox="0 0 ${CARD_WIDTH} ${CARD_HEIGHT}">
   <defs>
     <linearGradient id="rightShade" x1="0" y1="0" x2="1" y2="0">
@@ -390,7 +380,6 @@ function buildPnlCardSvg(
   <image href="${backgroundDataUri}" x="0" y="0" width="${CARD_WIDTH}" height="${CARD_HEIGHT}" preserveAspectRatio="xMidYMid slice" />
   <rect width="${CARD_WIDTH}" height="${CARD_HEIGHT}" fill="#0c0e12" opacity=".12" />
   <rect x="330" y="0" width="870" height="${CARD_HEIGHT}" fill="url(#rightShade)" />
-  ${candlestickChart}
   <circle cx="600" cy="46" r="39" fill="#16181d" stroke="url(#metallicInline)" stroke-width="3" />
   ${tokenAvatarDataUri
     ? `<image href="${tokenAvatarDataUri}" x="566" y="12" width="68" height="68" preserveAspectRatio="xMidYMid slice" clip-path="url(#tokenAvatarClip)" />`
