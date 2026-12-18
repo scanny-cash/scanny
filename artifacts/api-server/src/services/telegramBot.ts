@@ -15,6 +15,20 @@ interface TelegramUser {
   is_bot?: boolean;
 }
 
+interface TelegramProfilePhotoSize {
+  file_id: string;
+  width: number;
+  height: number;
+}
+
+interface TelegramUserProfilePhotos {
+  photos: TelegramProfilePhotoSize[][];
+}
+
+interface TelegramFile {
+  file_path?: string;
+}
+
 interface TelegramMessage {
   text?: string;
   from?: TelegramUser;
@@ -168,7 +182,58 @@ async function telegramSendPhoto(
   }
 }
 
-function getTelegramCommandContext(message: TelegramMessage) {
+async function getTelegramProfilePhotoDataUri(
+  token: string,
+  userId: number,
+): Promise<string | null> {
+  try {
+    const profile = await telegramApi<TelegramUserProfilePhotos>(
+      token,
+      "getUserProfilePhotos",
+      { user_id: userId, limit: 1 },
+    );
+    const photoSizes = profile.photos[0];
+    if (!photoSizes?.length) return null;
+    const largestPhoto = photoSizes.reduce((largest, photo) =>
+      photo.width * photo.height > largest.width * largest.height
+        ? photo
+        : largest,
+    );
+    const file = await telegramApi<TelegramFile>(token, "getFile", {
+      file_id: largestPhoto.file_id,
+    });
+    if (!file.file_path || file.file_path.split("/").includes("..")) return null;
+    const filePath = file.file_path
+      .split("/")
+      .map((part) => encodeURIComponent(part))
+      .join("/");
+    const response = await fetch(
+      `https://api.telegram.org/file/bot${token}/${filePath}`,
+      {
+        signal: AbortSignal.timeout(2500),
+        redirect: "error",
+        headers: { Accept: "image/png,image/jpeg" },
+      },
+    );
+    if (!response.ok) return null;
+    const contentType = response.headers.get("content-type")?.split(";")[0]?.trim();
+    if (!contentType || !["image/png", "image/jpeg"].includes(contentType)) {
+      return null;
+    }
+    const declaredLength = Number(response.headers.get("content-length") ?? 0);
+    if (declaredLength > 1_000_000) return null;
+    const image = new Uint8Array(await response.arrayBuffer());
+    if (image.length === 0 || image.length > 1_000_000) return null;
+    return `data:${contentType};base64,${Buffer.from(image).toString("base64")}`;
+  } catch {
+    return null;
+  }
+}
+
+function getTelegramCommandContext(
+  message: TelegramMessage,
+  callerAvatarDataUri?: string | null,
+) {
   const user = message.from;
   const username = user?.username ?? `telegram_${user?.id ?? "unknown"}`;
   const displayName = [user?.first_name, user?.last_name]
@@ -184,6 +249,7 @@ function getTelegramCommandContext(message: TelegramMessage) {
     displayName: displayName || username,
     channelId: `telegram:${chatId}`,
     guildId: isGroup ? `telegram:${chatId}` : "telegram-private",
+    ...(callerAvatarDataUri ? { callerAvatarDataUri } : {}),
   };
 }
 
@@ -248,9 +314,14 @@ async function pollTelegramUpdates(token: string): Promise<void> {
         if (!isCommand && !hasAddress) continue;
 
         try {
+          const commandName = input.split(/\s/, 1)[0]?.toLowerCase();
+          const callerAvatarDataUri =
+            commandName === "/pnl" && message.from?.id
+              ? await getTelegramProfilePhotoDataUri(token, message.from.id)
+              : null;
           const result = await executeDiscordCommand(
             input,
-            getTelegramCommandContext(message),
+            getTelegramCommandContext(message, callerAvatarDataUri),
           );
           const text = formatTelegramResult(result);
           if (result.imageAttachment) {

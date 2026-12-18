@@ -62,6 +62,7 @@ export interface BotCommandContext {
   username: string;
   displayName?: string;
   avatarUrl?: string;
+  callerAvatarDataUri?: string;
   channelId?: string;
   guildId?: string;
 }
@@ -783,6 +784,11 @@ export async function executeDiscordCommand(
     const trackingLabel = call ? "Called" : "First scanned";
     const returnColor =
       currentMarketCapMultiplier >= 1 ? 0x22c55e : 0xef4444;
+    const callerAvatarUrl =
+      ctx.avatarUrl ??
+      (ctx.discordUserId.startsWith("telegram:")
+        ? null
+        : await fetchDiscordAvatarUrl(ctx.discordUserId));
     let imageAttachment: BotCommandResult["imageAttachment"];
     try {
       imageAttachment = {
@@ -798,6 +804,8 @@ export async function executeDiscordCommand(
           trackingLabel,
           callAge: trackedAge,
           caller: `${caller.displayName || caller.username} (@${caller.username})`,
+          callerAvatarUrl,
+          callerAvatarDataUri: ctx.callerAvatarDataUri,
           mint: selectedMint,
         }),
       };
