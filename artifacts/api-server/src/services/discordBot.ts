@@ -804,9 +804,9 @@ export async function executeDiscordCommand(
           trackingLabel,
           callAge: trackedAge,
           caller: `${caller.displayName || caller.username} (@${caller.username})`,
+          referralCode: caller.username,
           callerAvatarUrl,
           callerAvatarDataUri: ctx.callerAvatarDataUri,
-          mint: selectedMint,
         }),
       };
     } catch (err) {

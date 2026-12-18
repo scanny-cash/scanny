@@ -14,9 +14,9 @@ export interface PnlCardData {
   trackingLabel: string;
   callAge: string;
   caller: string;
+  referralCode: string;
   callerAvatarUrl?: string | null;
   callerAvatarDataUri?: string | null;
-  mint: string;
 }
 
 const CARD_WIDTH = 1200;
@@ -181,7 +181,10 @@ function buildPnlCardSvg(
   const tokenSymbol = escapeXml(shorten(data.tokenSymbol.trim() || "UNKNOWN", 14).toUpperCase());
   const safeTokenInitials = escapeXml(tokenInitials(data.tokenSymbol));
   const caller = escapeXml(shorten(callerHandle(data.caller.trim() || "Caller"), 32));
-  const mint = escapeXml(shorten(data.mint, 16));
+  const referralCode = escapeXml(
+    data.referralCode.trim().replace(/^@/, "").replace(/[^a-zA-Z0-9_.-]/g, "") ||
+      "username",
+  );
   const callerFontSize = Math.min(
     33,
     Math.max(22, Math.floor(500 / Math.max(12, caller.length * 0.68))),
@@ -215,7 +218,6 @@ function buildPnlCardSvg(
     23,
     Math.max(15, Math.floor(700 / Math.max(30, currentAndPeak.length * 0.64))),
   );
-
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${CARD_WIDTH}" height="${CARD_HEIGHT}" viewBox="0 0 ${CARD_WIDTH} ${CARD_HEIGHT}">
   <defs>
     <linearGradient id="rightShade" x1="0" y1="0" x2="1" y2="0">
@@ -267,7 +269,8 @@ function buildPnlCardSvg(
     ? `<image href="${callerAvatarDataUri}" x="${callerAvatarX}" y="514" width="44" height="44" preserveAspectRatio="xMidYMid slice" clip-path="url(#callerAvatarClip)" />`
     : `<text x="${callerAvatarCenterX}" y="544" text-anchor="middle" fill="#ffffff" font-size="22" class="outlined">${escapeXml(caller.slice(1, 2).toUpperCase() || "?")}</text>`}
   <text x="${callerTextX}" y="548" fill="#ffffff" font-size="${callerFontSize}" class="outlined">${caller}</text>
-  <text x="1110" y="585" text-anchor="end" fill="#d4d4e2" font-size="15" letter-spacing="1" class="outlined">MINT ${mint}… | MARKET-CAP MULTIPLE</text>
+  <text x="600" y="590" text-anchor="middle" fill="#ffffff" font-size="20" class="outlined">Get paid to call coins on solana for FREE!</text>
+  <text x="600" y="621" text-anchor="middle" fill="#f1edf8" font-size="18" class="outlined">25% earnings bonus with <tspan fill="url(#iridescent)" style="fill:url(#iridescent)">Usescan.bot/${referralCode}</tspan></text>
   </svg>`;
 }
 

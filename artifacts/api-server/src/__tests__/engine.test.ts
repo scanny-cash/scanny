@@ -557,7 +557,7 @@ describe("shareable PnL cards", () => {
       trackingLabel: "Called",
       callAge: "2d, 3h",
       caller: "A caller with a long display name (@long_caller_name)",
-      mint: "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263",
+      referralCode: "long_caller_name",
     });
 
     expect(image.subarray(0, 8)).toEqual(
