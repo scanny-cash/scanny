@@ -32,6 +32,7 @@ export interface LiveTokenAnalytics {
   isPumpFun: boolean;
   pairCreatedAt: string | null;
   oldestPairCreatedAt?: string | null;
+  tokenCreatedAt?: string | null;
   imageUrl: string | null;
   links: {
     dexscreener: string;
@@ -192,6 +193,11 @@ interface SolanaTrackerRiskGroup {
 }
 
 interface SolanaTrackerTokenResponse {
+  token?: {
+    creation?: {
+      created_time?: number;
+    };
+  };
   holders?: number;
   risk?: {
     top10?: number;
@@ -505,6 +511,9 @@ export async function scanSolanaTokenLive(
   let lpBurnedPct: number | null = null;
   const trackerTokenData = trackerResult.token.data;
   const trackerHoldersData = trackerResult.holders.data;
+  const tokenCreatedAtSec = finiteNumber(
+    trackerTokenData?.token?.creation?.created_time,
+  );
   const solanaTrackerMetrics = buildSolanaTrackerMetrics(
     trackerTokenData,
     trackerHoldersData,
@@ -623,6 +632,10 @@ export async function scanSolanaTokenLive(
     oldestPairCreatedAt: Number.isFinite(oldestPairCreatedAtMs)
       ? new Date(oldestPairCreatedAtMs).toISOString()
       : null,
+    tokenCreatedAt:
+      tokenCreatedAtSec !== null && tokenCreatedAtSec > 0
+        ? new Date(tokenCreatedAtSec * 1000).toISOString()
+        : null,
     imageUrl: topPair.info?.imageUrl ?? null,
     links: {
       dexscreener:

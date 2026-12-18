@@ -707,7 +707,9 @@ export async function executeDiscordCommand(
       const chartRequest = scanRequest.then((liveScan) =>
         getPnlMarketCapCandles(
           selectedMint,
-          liveScan.oldestPairCreatedAt ?? liveScan.pairCreatedAt,
+          liveScan.tokenCreatedAt ??
+            liveScan.oldestPairCreatedAt ??
+            liveScan.pairCreatedAt,
         ),
       );
       [scan, chartHistory] = await Promise.all([scanRequest, chartRequest]);

@@ -56,14 +56,14 @@ const chartCache = new Map<
 
 export function getPnlMarketCapCandles(
   mint: string,
-  pairCreatedAt: string | null,
+  coinStartAt: string | null,
 ): Promise<PnlMarketCapChart | null> {
   if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(mint)) {
     return Promise.resolve(null);
   }
   const apiKey = process.env["SOLANA_TRACKER_API_KEY"]?.trim();
-  const pairCreatedAtMs = pairCreatedAt ? Date.parse(pairCreatedAt) : Number.NaN;
-  if (!apiKey || !Number.isFinite(pairCreatedAtMs)) {
+  const coinStartAtMs = coinStartAt ? Date.parse(coinStartAt) : Number.NaN;
+  if (!apiKey || !Number.isFinite(coinStartAtMs)) {
     return Promise.resolve(null);
   }
 
@@ -71,7 +71,7 @@ export function getPnlMarketCapCandles(
   if (cached && cached.expiresAt > Date.now()) return cached.request;
 
   const timeTo = Math.floor(Date.now() / 1000);
-  const timeFrom = Math.floor(pairCreatedAtMs / 1000);
+  const timeFrom = Math.floor(coinStartAtMs / 1000);
   if (timeFrom >= timeTo) return Promise.resolve(null);
   const targetIntervalSeconds = (timeTo - timeFrom) / CANDLE_COUNT;
   const interval =
