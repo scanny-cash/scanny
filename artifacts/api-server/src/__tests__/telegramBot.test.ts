@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   formatTelegramScanResult,
   isGroupPayoutWalletCommand,
+  routePrivateTelegramWalletReply,
 } from "../services/telegramBot";
 import type { LiveTokenAnalytics } from "../services/solanaScanner";
 
@@ -118,5 +119,16 @@ describe("Telegram payout wallet privacy", () => {
     expect(isGroupPayoutWalletCommand("/wallet", "supergroup")).toBe(true);
     expect(isGroupPayoutWalletCommand("/wallet", "private")).toBe(false);
     expect(isGroupPayoutWalletCommand("/scan", "group")).toBe(false);
+  });
+
+  it("routes a raw Solana address to wallet setup only in private chats", () => {
+    const wallet = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
+    expect(routePrivateTelegramWalletReply(wallet, "private")).toBe(
+      `/wallet ${wallet}`,
+    );
+    expect(routePrivateTelegramWalletReply(wallet, "group")).toBe(wallet);
+    expect(routePrivateTelegramWalletReply(`/scan ${wallet}`, "private")).toBe(
+      `/scan ${wallet}`,
+    );
   });
 });

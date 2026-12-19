@@ -19,6 +19,7 @@ import {
   getPersonalScanTracking,
   isPrivateSlashCommand,
   maskPayoutWalletAddress,
+  parsePrivateWalletReply,
   SLASH_COMMANDS,
 } from "../services/discordBot";
 import {
@@ -235,6 +236,16 @@ describe("M1: Caller Stats, Earners, and Private Payout Wallet Commands", () => 
         .delete(callersTable)
         .where(eq(callersTable.discordUserId, discordUserId));
     }
+  });
+});
+
+describe("private Discord wallet replies", () => {
+  it("accepts a valid raw wallet or /wallet command and rejects other text", () => {
+    const wallet = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
+    expect(parsePrivateWalletReply(wallet)).toBe(wallet);
+    expect(parsePrivateWalletReply(`/wallet ${wallet}`)).toBe(wallet);
+    expect(parsePrivateWalletReply("/wallet")).toBeNull();
+    expect(parsePrivateWalletReply("hello")).toBeNull();
   });
 });
 

@@ -120,6 +120,20 @@ export function isGroupPayoutWalletCommand(
   return commandName === "/wallet" && chatType !== "private";
 }
 
+export function routePrivateTelegramWalletReply(
+  input: string,
+  chatType: string,
+): string {
+  const trimmed = input.trim();
+  if (chatType !== "private" || trimmed.startsWith("/")) {
+    return normalizeTelegramCommand(trimmed);
+  }
+  const addresses = extractSolanaAddresses(trimmed);
+  return addresses.length === 1 && addresses[0] === trimmed
+    ? `/wallet ${trimmed}`
+    : trimmed;
+}
+
 export function formatTelegramResult(result: {
   content?: string;
   embed?: {
@@ -360,7 +374,7 @@ export async function sendTelegramMonetizationWelcome(
   const callerTag = /^telegram_\d+$/.test(username) ? displayName : `@${username}`;
   await telegramApi(token, "sendMessage", {
     chat_id: chatId,
-    text: `🎉 Congratulations ${callerTag}, you've been monetized!\n\nTo connect the Solana payout wallet where you want future earnings sent, send /wallet <your Solana address> in this private chat. Never share your seed phrase or private key. Payouts are sent manually after admin confirmation.`,
+    text: `🎉 Congratulations ${callerTag}, you've been monetized!\n\nTo link your payout wallet, reply in this private chat with just the Solana address you want future earnings sent to. The bot will confirm with a masked address. Never share your seed phrase or private key. Payouts are sent manually after admin confirmation.`,
   });
   try {
     await telegramSendPhoto(
@@ -529,7 +543,10 @@ async function pollTelegramUpdates(token: string): Promise<void> {
         const message = update.message;
         if (!message?.text || message.from?.is_bot) continue;
 
-        const input = normalizeTelegramCommand(message.text);
+        const input = routePrivateTelegramWalletReply(
+          message.text,
+          message.chat.type,
+        );
         const isCommand = input.startsWith("/");
         const hasAddress = extractSolanaAddresses(input).length > 0;
         if (!isCommand && !hasAddress) continue;

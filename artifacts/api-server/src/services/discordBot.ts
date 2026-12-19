@@ -3,6 +3,7 @@ import {
   ButtonBuilder,
   ButtonStyle,
   Client,
+  Partials,
   GatewayIntentBits,
   EmbedBuilder,
   escapeMarkdown,
@@ -103,6 +104,13 @@ export function isPrivateSlashCommand(commandName: string): boolean {
 export function maskPayoutWalletAddress(address: string): string {
   if (address.length <= 8) return `${address.slice(0, 2)}…`;
   return `${address.slice(0, 4)}…${address.slice(-4)}`;
+}
+
+export function parsePrivateWalletReply(content: string): string | null {
+  const input = content.trim();
+  const commandMatch = /^\/wallet(?:\s+(.+))?$/i.exec(input);
+  const address = commandMatch ? commandMatch[1]?.trim() : input;
+  return address && isValidSolanaAddress(address) ? address : null;
 }
 
 export function calculateCallPnl(
@@ -1303,7 +1311,7 @@ export async function sendDiscordMonetizationWelcome(
   const user = await activeDiscordClient.users.fetch(discordUserId);
   await user.send({
     content:
-      `🎉 Congratulations <@${discordUserId}>, you've been monetized!\n\nTo connect the Solana payout wallet where you want future earnings sent, use \`/wallet\` in the server and enter your address. The response is private. Never share your seed phrase or private key. Payouts are sent manually after admin confirmation.`,
+      `🎉 Congratulations <@${discordUserId}>, you've been monetized!\n\nTo link your payout wallet, reply in this private chat with just the Solana address you want future earnings sent to. The bot will confirm with a masked address. Never share your seed phrase or private key. Payouts are sent manually after admin confirmation.`,
     allowedMentions: { users: [discordUserId], parse: [] },
   });
   try {
@@ -1366,8 +1374,10 @@ export async function startDiscordBotIfConfigured(): Promise<void> {
       intents: [
         GatewayIntentBits.Guilds,
         GatewayIntentBits.GuildMessages,
+        GatewayIntentBits.DirectMessages,
         GatewayIntentBits.MessageContent,
       ],
+      partials: [Partials.Channel],
     });
     activeDiscordClient = client;
 
@@ -1407,6 +1417,39 @@ export async function startDiscordBotIfConfigured(): Promise<void> {
 
     client.on("messageCreate", async (message) => {
       if (message.author.bot) return;
+      if (message.channel.isDMBased()) {
+        const input = message.content.trim();
+        const requestsWallet = /^\/wallet(?:\s|$)/i.test(input);
+        const walletAddress = parsePrivateWalletReply(input);
+        if (!walletAddress) {
+          if (requestsWallet) {
+            await message.reply(
+              "Reply with just a valid Solana payout wallet address. Never send a seed phrase or private key.",
+            );
+          }
+          return;
+        }
+
+        try {
+          const result = await executeDiscordCommand(`/wallet ${walletAddress}`, {
+            discordUserId: message.author.id,
+            username: message.author.username,
+            displayName: message.author.displayName,
+            avatarUrl: message.author.displayAvatarURL({ size: 64 }),
+            channelId: message.channelId,
+            guildId: "default-guild",
+          });
+          await message.reply({
+            content: result.content ?? "Payout wallet updated.",
+            allowedMentions: { parse: [] },
+          });
+        } catch {
+          await message.reply(
+            "I couldn't save that payout wallet. Check the address and try again.",
+          );
+        }
+        return;
+      }
       const addresses = extractSolanaAddresses(message.content);
       if (addresses.length === 0) return;
 
