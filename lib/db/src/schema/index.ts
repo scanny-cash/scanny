@@ -309,26 +309,37 @@ export const vaultPositionsTable = pgTable("vault_positions", {
   closedAt: timestamp("closed_at"),
 });
 
-export const callerPayoutsTable = pgTable("caller_payouts", {
-  id: serial("id").primaryKey(),
-  callerId: integer("caller_id")
-    .notNull()
-    .references(() => callersTable.id, { onDelete: "cascade" }),
-  vaultId: integer("vault_id")
-    .notNull()
-    .references(() => vaultsTable.id, { onDelete: "cascade" }),
-  positionId: integer("position_id")
-    .notNull()
-    .references(() => vaultPositionsTable.id, { onDelete: "cascade" }),
-  realizedNetProfitLamports: bigint("realized_net_profit_lamports", {
-    mode: "number",
-  }).notNull(),
-  payoutLamports: bigint("payout_lamports", { mode: "number" }).notNull(),
-  shareBps: integer("share_bps").notNull().default(2500),
-  status: text("status").notNull().default("simulated_settled"),
-  payoutWallet: text("payout_wallet"),
-  createdAt: timestamp("created_at").notNull().defaultNow(),
-});
+export const callerPayoutsTable = pgTable(
+  "caller_payouts",
+  {
+    id: serial("id").primaryKey(),
+    callerId: integer("caller_id")
+      .notNull()
+      .references(() => callersTable.id, { onDelete: "cascade" }),
+    guildId: text("guild_id"),
+    vaultId: integer("vault_id")
+      .notNull()
+      .references(() => vaultsTable.id, { onDelete: "cascade" }),
+    positionId: integer("position_id")
+      .notNull()
+      .references(() => vaultPositionsTable.id, { onDelete: "cascade" }),
+    realizedNetProfitLamports: bigint("realized_net_profit_lamports", {
+      mode: "number",
+    }).notNull(),
+    payoutLamports: bigint("payout_lamports", { mode: "number" }).notNull(),
+    shareBps: integer("share_bps").notNull().default(2500),
+    status: text("status").notNull().default("simulated_settled"),
+    payoutWallet: text("payout_wallet"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (table) => ({
+    guildCallerCreatedAtIndex: index("caller_payouts_guild_caller_created_at_idx").on(
+      table.guildId,
+      table.callerId,
+      table.createdAt,
+    ),
+  }),
+);
 
 export const certificationAuditLogTable = pgTable("certification_audit_log", {
   id: serial("id").primaryKey(),

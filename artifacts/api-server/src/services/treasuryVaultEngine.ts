@@ -11,7 +11,8 @@ import {
   type VaultAllocationEntry,
   type VaultPosition,
 } from "@workspace/db/schema";
-import { and, count, eq, asc, desc, gte, sum } from "drizzle-orm";
+import { and, count, eq, asc, desc, gte, sql, sum } from "drizzle-orm";
+import { getOrCreateCallerGroupProfile } from "./callerGroupService";
 
 export const LAMPORTS_PER_SOL = 1_000_000_000;
 export const DEFAULT_CALLER_PROFIT_SHARE_BPS = 2500; // 25.00%
@@ -227,6 +228,7 @@ export function rankCallerEarnings(
 
 export async function getCallerEarningsLeaderboard(options: {
   timeframe?: "7d" | "30d" | "all";
+  guildId?: string;
   now?: Date;
 } = {}) {
   const timeframe = options.timeframe ?? "30d";
@@ -238,10 +240,12 @@ export async function getCallerEarningsLeaderboard(options: {
         ? new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000)
         : null;
   const totalPayoutLamports = sum(callerPayoutsTable.payoutLamports);
+  const effectiveGuildId = sql<string>`coalesce(${callerPayoutsTable.guildId}, ${callsTable.guildId}, ${callersTable.guildId})`;
 
   const rows = await db
     .select({
       callerId: callersTable.id,
+      guildId: effectiveGuildId,
       username: callersTable.username,
       displayName: callersTable.displayName,
       payoutLamports: totalPayoutLamports,
@@ -249,13 +253,24 @@ export async function getCallerEarningsLeaderboard(options: {
     })
     .from(callerPayoutsTable)
     .innerJoin(callersTable, eq(callerPayoutsTable.callerId, callersTable.id))
+    .leftJoin(
+      vaultPositionsTable,
+      eq(callerPayoutsTable.positionId, vaultPositionsTable.id),
+    )
+    .leftJoin(callsTable, eq(vaultPositionsTable.callId, callsTable.id))
     .where(
       and(
         eq(callerPayoutsTable.status, "simulated_settled"),
         cutoff ? gte(callerPayoutsTable.createdAt, cutoff) : undefined,
+        options.guildId ? sql`${effectiveGuildId} = ${options.guildId}` : undefined,
       ),
     )
-    .groupBy(callersTable.id, callersTable.username, callersTable.displayName);
+    .groupBy(
+      callersTable.id,
+      effectiveGuildId,
+      callersTable.username,
+      callersTable.displayName,
+    );
 
   return rankCallerEarnings(
     rows.map((row) => ({
@@ -412,10 +427,11 @@ export async function executeVaultBuysForCertifiedCall(callId: number): Promise<
     .where(eq(callersTable.id, call.callerId));
   if (!caller) throw new Error(`Caller ${call.callerId} not found`);
 
-  if (caller.certificationStatus !== "certified") {
+  const groupCaller = await getOrCreateCallerGroupProfile(caller, call.guildId);
+  if (groupCaller.certificationStatus !== "certified") {
     return {
       executed: false,
-      reason: `Caller @${caller.username} is '${caller.certificationStatus}', not 'certified'. Vaults only buy certified callers' calls.`,
+      reason: `Caller @${caller.username} is '${groupCaller.certificationStatus}' in group ${call.guildId}, not 'certified'. Vaults only buy certified callers' calls.`,
       positions: [],
     };
   }
@@ -507,6 +523,15 @@ export async function closeVaultPosition(
     .select()
     .from(callersTable)
     .where(eq(callersTable.id, position.callerId));
+  const [call] = await db
+    .select({ guildId: callsTable.guildId })
+    .from(callsTable)
+    .where(eq(callsTable.id, position.callId))
+    .limit(1);
+  const effectiveGuildId = call?.guildId ?? caller?.guildId ?? "default-guild";
+  const groupCaller = caller
+    ? await getOrCreateCallerGroupProfile(caller, effectiveGuildId)
+    : null;
 
   const config = await getOrCreateTreasuryConfig();
   const exitPriceUsd =
@@ -566,13 +591,14 @@ export async function closeVaultPosition(
       .insert(callerPayoutsTable)
       .values({
         callerId: position.callerId,
+        guildId: effectiveGuildId,
         vaultId: position.vaultId,
         positionId: position.id,
         realizedNetProfitLamports: settlement.realizedNetProfitLamports,
         payoutLamports: settlement.callerPayoutLamports,
         shareBps: config.callerProfitShareBps,
         status: "simulated_settled",
-        payoutWallet: caller?.payoutWallet ?? null,
+        payoutWallet: groupCaller?.payoutWallet ?? caller?.payoutWallet ?? null,
       })
       .returning();
     payoutRecord = insertedPayout!;

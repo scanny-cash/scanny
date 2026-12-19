@@ -22,11 +22,16 @@ import {
 } from "discord.js";
 import { db } from "@workspace/db";
 import {
+  callerGroupProfilesTable,
   callersTable,
   callsTable,
   tokenScansTable,
 } from "@workspace/db/schema";
 import { and, asc, desc, eq, gte, lte, sql } from "drizzle-orm";
+import {
+  getOrCreateCallerGroupProfile,
+  type GroupCaller,
+} from "./callerGroupService";
 import {
   buildScannerEmbed,
   extractSolanaAddresses,
@@ -180,25 +185,63 @@ export function formatCopyCaReply(mint: string): string {
   return mint;
 }
 
-async function getOrCreateCaller(ctx: BotCommandContext) {
+const scanGuildIdExpr = sql<string | null>`coalesce(${tokenScansTable.guildId}, ${tokenScansTable.rawSnapshot}->'_botContext'->>'guildId', ${tokenScansTable.rawSnapshot}->'_botAttribution'->>'guildId')`;
+
+function resolveGroupId(ctx: Pick<BotCommandContext, "guildId">): string {
+  return ctx.guildId || "default-guild";
+}
+
+function isPrivateGroupId(guildId: string): boolean {
+  return (
+    guildId.startsWith("discord-dm:") ||
+    guildId.startsWith("telegram-private")
+  );
+}
+
+async function getOrCreateCaller(ctx: BotCommandContext): Promise<GroupCaller> {
+  const guildId = resolveGroupId(ctx);
   const existing = await db
     .select()
     .from(callersTable)
     .where(eq(callersTable.discordUserId, ctx.discordUserId))
     .limit(1);
-  if (existing.length > 0) return existing[0]!;
+  let identity = existing[0];
+  if (!identity) {
+    const [created] = await db
+      .insert(callersTable)
+      .values({
+        discordUserId: ctx.discordUserId,
+        username: ctx.username,
+        displayName: ctx.displayName || ctx.username,
+        avatarUrl: ctx.avatarUrl ?? null,
+        guildId,
+        certificationStatus: "unqualified",
+      })
+      .returning();
+    identity = created!;
+  } else {
+    const nextDisplayName = ctx.displayName || ctx.username;
+    const nextAvatarUrl = ctx.avatarUrl ?? identity.avatarUrl;
+    if (
+      identity.username !== ctx.username ||
+      identity.displayName !== nextDisplayName ||
+      identity.avatarUrl !== nextAvatarUrl
+    ) {
+      const [updated] = await db
+        .update(callersTable)
+        .set({
+          username: ctx.username,
+          displayName: nextDisplayName,
+          avatarUrl: nextAvatarUrl,
+          updatedAt: new Date(),
+        })
+        .where(eq(callersTable.id, identity.id))
+        .returning();
+      if (updated) identity = updated;
+    }
+  }
 
-  const [created] = await db
-    .insert(callersTable)
-    .values({
-      discordUserId: ctx.discordUserId,
-      username: ctx.username,
-      displayName: ctx.displayName || ctx.username,
-      guildId: ctx.guildId || "default-guild",
-      certificationStatus: "unqualified",
-    })
-    .returning();
-  return created!;
+  return getOrCreateCallerGroupProfile(identity, guildId);
 }
 
 async function saveTokenScanSnapshot(
@@ -206,8 +249,9 @@ async function saveTokenScanSnapshot(
   ctx: BotCommandContext,
   options?: { chatCaAttribution?: boolean },
 ): Promise<number> {
+  const guildId = resolveGroupId(ctx);
   const botContext = {
-    guildId: ctx.guildId ?? "default-guild",
+    guildId,
     discordUserId: ctx.discordUserId,
     username: ctx.username,
     displayName: ctx.displayName,
@@ -216,8 +260,9 @@ async function saveTokenScanSnapshot(
   const botAttribution = options?.chatCaAttribution
     ? {
         kind: "chat-ca",
-        guildId: ctx.guildId ?? "default-guild",
+        guildId,
         username: ctx.username,
+        displayName: ctx.displayName || ctx.username,
         avatarUrl: ctx.avatarUrl ?? null,
       }
     : undefined;
@@ -255,6 +300,7 @@ async function saveTokenScanSnapshot(
       _botContext: botContext,
       ...(botAttribution ? { _botAttribution: botAttribution } : {}),
     },
+    guildId,
     scannedByDiscordId: ctx.discordUserId,
     channelId: ctx.channelId ?? "#scanner",
   }).returning({ id: tokenScansTable.id });
@@ -284,16 +330,18 @@ export async function deleteDismissedScanHistoryEntry(input: {
 export async function getPersonalScanTracking(
   discordUserId: string,
   mint: string,
+  guildId?: string,
 ) {
   const filters = and(
     eq(tokenScansTable.scannedByDiscordId, discordUserId),
     eq(tokenScansTable.mint, mint),
+    guildId ? sql`${scanGuildIdExpr} = ${guildId}` : undefined,
   );
   const [entryScan] = await db
     .select()
     .from(tokenScansTable)
     .where(filters)
-    .orderBy(asc(tokenScansTable.scannedAt))
+    .orderBy(asc(tokenScansTable.scannedAt), asc(tokenScansTable.id))
     .limit(1);
   if (!entryScan || entryScan.priceUsd <= 0) return null;
 
@@ -324,7 +372,7 @@ export async function getPersonalScanTracking(
   };
 }
 
-async function getFirstPnlCallForMint(mint: string) {
+async function getFirstPnlCallForMint(mint: string, guildId: string) {
   const [firstCall] = await db
     .select({
       id: callsTable.id,
@@ -340,10 +388,11 @@ async function getFirstPnlCallForMint(mint: string) {
       username: callersTable.username,
       displayName: callersTable.displayName,
       discordUserId: callersTable.discordUserId,
+      callerAvatarUrl: callersTable.avatarUrl,
     })
     .from(callsTable)
     .innerJoin(callersTable, eq(callsTable.callerId, callersTable.id))
-    .where(eq(callsTable.mint, mint))
+    .where(and(eq(callsTable.mint, mint), eq(callsTable.guildId, guildId)))
     .orderBy(asc(callsTable.calledAt), asc(callsTable.id))
     .limit(1);
   if (!firstCall) return null;
@@ -358,7 +407,7 @@ async function getFirstPnlCallForMint(mint: string) {
         eq(tokenScansTable.mint, mint),
         eq(tokenScansTable.scannedByDiscordId, firstCall.discordUserId),
         lte(tokenScansTable.scannedAt, firstCall.calledAt),
-        sql`${tokenScansTable.rawSnapshot}->'_botContext'->>'guildId' = ${firstCall.guildId}`,
+        sql`${scanGuildIdExpr} = ${guildId}`,
       ),
     )
     .orderBy(desc(tokenScansTable.scannedAt), desc(tokenScansTable.id))
@@ -368,24 +417,27 @@ async function getFirstPnlCallForMint(mint: string) {
     ...firstCall,
     avatarUrl:
       callerScan?.avatarUrl ??
+      firstCall.callerAvatarUrl ??
       (await fetchDiscordAvatarUrl(firstCall.discordUserId)),
   };
 }
 
-async function getFirstPnlChatCaForMint(mint: string) {
+async function getFirstPnlChatCaForMint(mint: string, guildId: string) {
   const [firstChatCa] = await db
     .select({
       priceUsd: tokenScansTable.priceUsd,
       marketCapUsd: tokenScansTable.marketCapUsd,
       scannedAt: tokenScansTable.scannedAt,
       scannedByDiscordId: tokenScansTable.scannedByDiscordId,
-      username: sql<string | null>`${tokenScansTable.rawSnapshot}->'_botAttribution'->>'username'`,
-      avatarUrl: sql<string | null>`${tokenScansTable.rawSnapshot}->'_botAttribution'->>'avatarUrl'`,
+      username: sql<string | null>`coalesce(${tokenScansTable.rawSnapshot}->'_botAttribution'->>'username', ${tokenScansTable.rawSnapshot}->'_botContext'->>'username')`,
+      displayName: sql<string | null>`coalesce(${tokenScansTable.rawSnapshot}->'_botAttribution'->>'displayName', ${tokenScansTable.rawSnapshot}->'_botContext'->>'displayName', ${tokenScansTable.rawSnapshot}->'_botAttribution'->>'username')`,
+      avatarUrl: sql<string | null>`coalesce(${tokenScansTable.rawSnapshot}->'_botAttribution'->>'avatarUrl', ${tokenScansTable.rawSnapshot}->'_botContext'->>'avatarUrl')`,
     })
     .from(tokenScansTable)
     .where(
       and(
         eq(tokenScansTable.mint, mint),
+        sql`${scanGuildIdExpr} = ${guildId}`,
         sql`${tokenScansTable.rawSnapshot}->'_botAttribution'->>'kind' = 'chat-ca'`,
       ),
     )
@@ -395,6 +447,7 @@ async function getFirstPnlChatCaForMint(mint: string) {
 
   const historyFilter = and(
     eq(tokenScansTable.mint, mint),
+    sql`${scanGuildIdExpr} = ${guildId}`,
     gte(tokenScansTable.scannedAt, firstChatCa.scannedAt),
   );
   const [peakScan, peakMarketCapScan] = await Promise.all([
@@ -421,16 +474,44 @@ async function getFirstPnlChatCaForMint(mint: string) {
   ]);
   if (!peakScan || !peakMarketCapScan) return null;
 
-  const caller = firstChatCa.username
+  let username = firstChatCa.username;
+  let displayName = firstChatCa.displayName;
+  let avatarUrl = firstChatCa.avatarUrl;
+  if (
+    firstChatCa.scannedByDiscordId &&
+    (!username || !displayName || !avatarUrl)
+  ) {
+    const [savedCaller] = await db
+      .select({
+        username: callersTable.username,
+        displayName: callersTable.displayName,
+        avatarUrl: callersTable.avatarUrl,
+      })
+      .from(callersTable)
+      .where(eq(callersTable.discordUserId, firstChatCa.scannedByDiscordId))
+      .limit(1);
+    username ??= savedCaller?.username ?? null;
+    displayName ??= savedCaller?.displayName ?? null;
+    avatarUrl ??= savedCaller?.avatarUrl ?? null;
+  }
+  if (
+    firstChatCa.scannedByDiscordId &&
+    (!username || !displayName || !avatarUrl)
+  ) {
+    const discordProfile = await fetchDiscordUserProfile(
+      firstChatCa.scannedByDiscordId,
+    );
+    username ??= discordProfile?.username ?? null;
+    displayName ??= discordProfile?.displayName ?? null;
+    avatarUrl ??= discordProfile?.avatarUrl ?? null;
+  }
+
+  const caller = username
     ? {
-        username: firstChatCa.username,
-        displayName: firstChatCa.username,
+        username,
+        displayName: displayName ?? username,
         discordUserId: firstChatCa.scannedByDiscordId,
-        avatarUrl:
-          firstChatCa.avatarUrl ??
-          (firstChatCa.scannedByDiscordId
-            ? await fetchDiscordAvatarUrl(firstChatCa.scannedByDiscordId)
-            : null),
+        avatarUrl,
       }
     : null;
 
@@ -450,7 +531,7 @@ async function getFirstPnlChatCaForMint(mint: string) {
   };
 }
 
-async function getFirstPnlScanForMint(mint: string) {
+async function getFirstPnlScanForMint(mint: string, guildId: string) {
   const [firstScan] = await db
     .select({
       priceUsd: tokenScansTable.priceUsd,
@@ -462,13 +543,19 @@ async function getFirstPnlScanForMint(mint: string) {
       avatarUrl: sql<string | null>`coalesce(${tokenScansTable.rawSnapshot}->'_botAttribution'->>'avatarUrl', ${tokenScansTable.rawSnapshot}->'_botContext'->>'avatarUrl')`,
     })
     .from(tokenScansTable)
-    .where(eq(tokenScansTable.mint, mint))
+    .where(
+      and(
+        eq(tokenScansTable.mint, mint),
+        sql`${scanGuildIdExpr} = ${guildId}`,
+      ),
+    )
     .orderBy(asc(tokenScansTable.scannedAt), asc(tokenScansTable.id))
     .limit(1);
   if (!firstScan || firstScan.priceUsd <= 0) return null;
 
   const historyFilter = and(
     eq(tokenScansTable.mint, mint),
+    sql`${scanGuildIdExpr} = ${guildId}`,
     gte(tokenScansTable.scannedAt, firstScan.scannedAt),
   );
   const [peakScan, peakMarketCapScan] = await Promise.all([
@@ -582,6 +669,7 @@ async function getFirstCallPerformanceForMintInGuild(
     .where(
       and(
         eq(tokenScansTable.mint, scan.mint),
+        sql`${scanGuildIdExpr} = ${guildId}`,
         gte(tokenScansTable.scannedAt, call.calledAt),
       ),
     )
@@ -662,7 +750,7 @@ async function getFirstChatCaPerformanceForMintInGuild(
       and(
         eq(tokenScansTable.mint, scan.mint),
         sql`${tokenScansTable.rawSnapshot}->'_botAttribution'->>'kind' = 'chat-ca'`,
-        sql`${tokenScansTable.rawSnapshot}->'_botAttribution'->>'guildId' = ${guildId}`,
+        sql`${scanGuildIdExpr} = ${guildId}`,
       ),
     )
     .orderBy(asc(tokenScansTable.scannedAt), asc(tokenScansTable.id))
@@ -675,6 +763,7 @@ async function getFirstChatCaPerformanceForMintInGuild(
     .where(
       and(
         eq(tokenScansTable.mint, scan.mint),
+        sql`${scanGuildIdExpr} = ${guildId}`,
         gte(tokenScansTable.scannedAt, firstChatCa.scannedAt),
       ),
     )
@@ -726,6 +815,7 @@ export async function recordLiveScanAndCall(params: {
   logAsCall: boolean;
   chatCaAttribution?: boolean;
 }) {
+  const guildId = resolveGroupId(params.ctx);
   const scan = await scanSolanaTokenLive(params.mint);
   const [initialScan] = await db
     .select({
@@ -733,7 +823,12 @@ export async function recordLiveScanAndCall(params: {
       scannedAt: tokenScansTable.scannedAt,
     })
     .from(tokenScansTable)
-    .where(eq(tokenScansTable.mint, scan.mint))
+    .where(
+      and(
+        eq(tokenScansTable.mint, scan.mint),
+        sql`${scanGuildIdExpr} = ${guildId}`,
+      ),
+    )
     .orderBy(asc(tokenScansTable.scannedAt), asc(tokenScansTable.id))
     .limit(1);
 
@@ -744,7 +839,7 @@ export async function recordLiveScanAndCall(params: {
   if (!params.logAsCall) {
     const firstCallPerformance = await getFirstCallerPerformanceForMintInGuild(
       scan,
-      params.ctx.guildId ?? "default-guild",
+      guildId,
       params.ctx,
     );
     const callContext = firstCallPerformance
@@ -766,17 +861,22 @@ export async function recordLiveScanAndCall(params: {
   const existingForMint = await db
     .select()
     .from(callsTable)
-    .where(eq(callsTable.mint, scan.mint))
+    .where(
+      and(
+        eq(callsTable.mint, scan.mint),
+        eq(callsTable.guildId, guildId),
+      ),
+    )
     .limit(1);
 
   const [call] = await db
     .insert(callsTable)
     .values({
-      callerId: caller.id,
+      callerId: caller.callerId,
       mint: scan.mint,
       symbol: scan.symbol,
       name: scan.name,
-      guildId: params.ctx.guildId ?? "default-guild",
+      guildId,
       channelId: params.ctx.channelId ?? "#alpha-calls",
       entryPriceUsd: scan.priceUsd,
       entryMarketCapUsd: scan.marketCapUsd,
@@ -796,7 +896,7 @@ export async function recordLiveScanAndCall(params: {
   const vaultBuy = await executeVaultBuysForCertifiedCall(call!.id);
   const firstCallPerformance = await getFirstCallerPerformanceForMintInGuild(
     scan,
-    params.ctx.guildId ?? "default-guild",
+    guildId,
     params.ctx,
   );
 
@@ -923,6 +1023,7 @@ export async function executeDiscordCommand(
   }
 
   if (cmd === "pnl") {
+    const guildId = resolveGroupId(ctx);
     if (arg1 && !isValidSolanaAddress(arg1)) {
       return {
         command: "pnl",
@@ -937,13 +1038,23 @@ export async function executeDiscordCommand(
         db
           .select({ mint: callsTable.mint, calledAt: callsTable.calledAt })
           .from(callsTable)
-          .where(eq(callsTable.callerId, caller.id))
+          .where(
+            and(
+              eq(callsTable.callerId, caller.callerId),
+              eq(callsTable.guildId, guildId),
+            ),
+          )
           .orderBy(desc(callsTable.calledAt))
           .limit(1),
         db
           .select({ mint: tokenScansTable.mint, scannedAt: tokenScansTable.scannedAt })
           .from(tokenScansTable)
-          .where(eq(tokenScansTable.scannedByDiscordId, ctx.discordUserId))
+          .where(
+            and(
+              eq(tokenScansTable.scannedByDiscordId, ctx.discordUserId),
+              sql`${scanGuildIdExpr} = ${guildId}`,
+            ),
+          )
           .orderBy(desc(tokenScansTable.scannedAt))
           .limit(1),
       ]);
@@ -951,7 +1062,7 @@ export async function executeDiscordCommand(
       if (!latestCall && !latestScan) {
         return {
           command: "pnl",
-          content: "You have no scanned coins or calls yet. Use `/scan <mint>` or `/call <mint>` to start tracking one.",
+          content: "You have no scanned coins or calls in this group yet. Use `/scan <mint>` or `/call <mint>` to start tracking one.",
         };
       }
       selectedMint =
@@ -962,9 +1073,9 @@ export async function executeDiscordCommand(
     }
 
     const [firstCall, firstChatCa, firstScan] = await Promise.all([
-      getFirstPnlCallForMint(selectedMint),
-      getFirstPnlChatCaForMint(selectedMint),
-      getFirstPnlScanForMint(selectedMint),
+      getFirstPnlCallForMint(selectedMint, guildId),
+      getFirstPnlChatCaForMint(selectedMint, guildId),
+      getFirstPnlScanForMint(selectedMint, guildId),
     ]);
     const chatCaWasFirst =
       firstChatCa !== null &&
@@ -977,11 +1088,11 @@ export async function executeDiscordCommand(
       ? null
       : firstChatCa?.tracking ??
         firstScan?.tracking ??
-        (await getPersonalScanTracking(ctx.discordUserId, selectedMint));
+        (await getPersonalScanTracking(ctx.discordUserId, selectedMint, guildId));
     if (!call && !scanTracking) {
       return {
         command: "pnl",
-        content: `No scan or call is saved for that mint in your account. Use \`/scan ${selectedMint}\` or \`/call ${selectedMint}\` first.`,
+        content: `No scan or call is saved for that mint in this group. Use \`/scan ${selectedMint}\` or \`/call ${selectedMint}\` first.`,
       };
     }
 
@@ -1026,6 +1137,7 @@ export async function executeDiscordCommand(
         .where(
           and(
             eq(tokenScansTable.mint, selectedMint),
+            sql`${scanGuildIdExpr} = ${guildId}`,
             gte(tokenScansTable.scannedAt, trackedAt),
           ),
         )
@@ -1062,7 +1174,18 @@ export async function executeDiscordCommand(
           lastUpdatedAt: new Date(),
         })
         .where(eq(callsTable.id, call.id));
-      await syncCallerEligibility(call.callerId);
+      const [callIdentity] = await db
+        .select()
+        .from(callersTable)
+        .where(eq(callersTable.id, call.callerId))
+        .limit(1);
+      if (callIdentity) {
+        const callGroupCaller = await getOrCreateCallerGroupProfile(
+          callIdentity,
+          call.guildId,
+        );
+        await syncCallerEligibility(callGroupCaller.id);
+      }
     }
     await saveTokenScanSnapshot(scan, ctx);
 
@@ -1169,6 +1292,7 @@ export async function executeDiscordCommand(
   }
 
   if (cmd === "wallet") {
+    const guildId = resolveGroupId(ctx);
     if (arg1 && !isValidSolanaAddress(arg1)) {
       return {
         command: "wallet",
@@ -1180,10 +1304,24 @@ export async function executeDiscordCommand(
 
     const caller = await getOrCreateCaller(ctx);
     if (arg1) {
-      await db
-        .update(callersTable)
-        .set({ payoutWallet: arg1, updatedAt: new Date() })
-        .where(eq(callersTable.id, caller.id));
+      const now = new Date();
+      if (isPrivateGroupId(guildId)) {
+        await Promise.all([
+          db
+            .update(callersTable)
+            .set({ payoutWallet: arg1, updatedAt: now })
+            .where(eq(callersTable.id, caller.callerId)),
+          db
+            .update(callerGroupProfilesTable)
+            .set({ payoutWallet: arg1, updatedAt: now })
+            .where(eq(callerGroupProfilesTable.callerId, caller.callerId)),
+        ]);
+      } else {
+        await db
+          .update(callerGroupProfilesTable)
+          .set({ payoutWallet: arg1, updatedAt: now })
+          .where(eq(callerGroupProfilesTable.id, caller.id));
+      }
       const maskedWallet = maskPayoutWalletAddress(arg1);
       return {
         command: "wallet",
@@ -1207,9 +1345,10 @@ export async function executeDiscordCommand(
   }
 
   if (cmd === "lb" || cmd === "top") {
+    const guildId = resolveGroupId(ctx);
     const tf =
       arg1 === "7d" || arg1 === "30d" || arg1 === "all" ? arg1 : "30d";
-    const entries = await getFullLeaderboard({ timeframe: tf });
+    const entries = await getFullLeaderboard({ timeframe: tf, guildId });
     const lines = entries.slice(0, 10).map((e) => {
       const badge =
         e.caller.certificationStatus === "certified"
@@ -1226,7 +1365,7 @@ export async function executeDiscordCommand(
         title: `Caller Leaderboard (${tf.toUpperCase()})`,
         url: "https://dexscreener.com/solana",
         description:
-          lines.length > 0 ? lines.join("\n") : "No calls recorded yet.",
+          lines.length > 0 ? lines.join("\n") : "No calls recorded in this group yet.",
         color: 0x3b82f6,
         fields: [
           {
@@ -1239,14 +1378,15 @@ export async function executeDiscordCommand(
         footerText: "Certified callers earn 25% of realized net profit from 3 Solana vaults",
         timestamp: new Date().toISOString(),
       },
-      data: { timeframe: tf, count: entries.length },
+      data: { timeframe: tf, guildId, count: entries.length },
     };
   }
 
   if (cmd === "earners") {
+    const guildId = resolveGroupId(ctx);
     const tf =
       arg1 === "7d" || arg1 === "30d" || arg1 === "all" ? arg1 : "30d";
-    const entries = await getCallerEarningsLeaderboard({ timeframe: tf });
+    const entries = await getCallerEarningsLeaderboard({ timeframe: tf, guildId });
     const lines = entries.map(
       (entry) =>
         `**#${entry.rank} @${entry.username}** — **${entry.payoutSol.toFixed(4)} SOL** · ${entry.payoutCount} recorded payouts`,
@@ -1259,27 +1399,54 @@ export async function executeDiscordCommand(
         description:
           lines.length > 0
             ? lines.join("\n")
-            : "No recorded caller payouts for this timeframe.",
+            : "No recorded caller payouts for this group and timeframe.",
         color: 0xf59e0b,
         fields: [],
         footerText: "Totals are from simulated payout records; no SOL has been sent.",
         timestamp: new Date().toISOString(),
       },
-      data: { timeframe: tf, count: entries.length },
+      data: { timeframe: tf, guildId, count: entries.length },
     };
   }
 
   if (cmd === "profile" || cmd === "calls" || cmd === "hitrate") {
+    const guildId = resolveGroupId(ctx);
     const targetUsername =
       cmd === "hitrate" ? undefined : arg1?.replace(/^@/, "");
-    let caller;
+    let caller: GroupCaller | undefined;
     if (targetUsername) {
-      const rows = await db
+      const [identity] = await db
         .select()
         .from(callersTable)
         .where(eq(callersTable.username, targetUsername))
         .limit(1);
-      caller = rows[0];
+      if (identity) {
+        const [existingProfile] = await db
+          .select({ id: callerGroupProfilesTable.id })
+          .from(callerGroupProfilesTable)
+          .where(
+            and(
+              eq(callerGroupProfilesTable.callerId, identity.id),
+              eq(callerGroupProfilesTable.guildId, guildId),
+            ),
+          )
+          .limit(1);
+        const [existingCall] = existingProfile
+          ? [existingProfile]
+          : await db
+              .select({ id: callsTable.id })
+              .from(callsTable)
+              .where(
+                and(
+                  eq(callsTable.callerId, identity.id),
+                  eq(callsTable.guildId, guildId),
+                ),
+              )
+              .limit(1);
+        if (existingCall) {
+          caller = await getOrCreateCallerGroupProfile(identity, guildId);
+        }
+      }
     } else {
       caller = await getOrCreateCaller(ctx);
     }
@@ -1287,7 +1454,7 @@ export async function executeDiscordCommand(
     if (!caller) {
       return {
         command: cmd === "hitrate" ? "hitrate" : "profile",
-        content: `Caller @${targetUsername} not found.`,
+        content: `Caller @${targetUsername} not found in this group.`,
       };
     }
 
@@ -1735,7 +1902,7 @@ export async function startDiscordBotIfConfigured(): Promise<void> {
             displayName: message.author.displayName,
             avatarUrl: message.author.displayAvatarURL({ size: 64 }),
             channelId: message.channelId,
-            guildId: "default-guild",
+            guildId: `discord-dm:${message.author.id}`,
           });
           await message.reply({
             content: result.content ?? "Payout wallet updated.",
@@ -1758,7 +1925,7 @@ export async function startDiscordBotIfConfigured(): Promise<void> {
           displayName: message.author.displayName,
           avatarUrl: message.author.displayAvatarURL({ size: 64 }),
           channelId: message.channelId,
-          guildId: message.guildId ?? "default-guild",
+          guildId: message.guildId ?? `discord-dm:${message.author.id}`,
         });
         if (res.embed) {
           const embed = toDiscordJsEmbed(res.embed, res.imageAttachment);
@@ -1876,7 +2043,7 @@ async function handleSlashInteraction(
       displayName: interaction.user.displayName,
       avatarUrl: interaction.user.displayAvatarURL({ size: 64 }),
       channelId: interaction.channelId,
-      guildId: interaction.guildId ?? "default-guild",
+      guildId: interaction.guildId ?? `discord-dm:${interaction.user.id}`,
     });
 
     if (res.command === "pnl" && res.imageAttachment) {
@@ -2076,6 +2243,8 @@ async function handleScanButton(interaction: ButtonInteraction): Promise<void> {
           .from(callsTable)
           .where(eq(callsTable.messageId, interaction.message.id))
           .limit(1);
+      const refreshGuildId =
+        interaction.guildId ?? `discord-dm:${interaction.user.id}`;
       const result = await recordLiveScanAndCall({
         mint,
         ctx: {
@@ -2084,14 +2253,14 @@ async function handleScanButton(interaction: ButtonInteraction): Promise<void> {
           displayName: interaction.user.displayName,
           avatarUrl: interaction.user.displayAvatarURL({ size: 64 }),
           channelId: interaction.channelId,
-          guildId: interaction.guildId ?? "default-guild",
+          guildId: refreshGuildId,
         },
         logAsCall: false,
       });
         const embed = toDiscordJsEmbed(result.embed);
         await addThesesToEmbed(
           embed,
-          interaction.guildId ?? "default-guild",
+          refreshGuildId,
           result.scan.mint,
         );
       await interaction.message.edit({
@@ -2125,7 +2294,10 @@ async function openCallThesisModal(
       .where(
         and(
           eq(callsTable.id, callId),
-          eq(callsTable.guildId, interaction.guildId ?? "default-guild"),
+          eq(
+            callsTable.guildId,
+            interaction.guildId ?? `discord-dm:${interaction.user.id}`,
+          ),
         eq(callsTable.messageId, interaction.message.id),
         ),
       )

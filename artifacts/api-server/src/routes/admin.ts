@@ -1,14 +1,15 @@
 import { Router, type IRouter } from "express";
-import { and, desc, eq, gt, inArray, isNull, lt } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { db } from "@workspace/db";
 import {
   adminAuthChallengesTable,
   callsTable,
   callerPayoutsTable,
-  callersTable,
   certificationAuditLogTable,
   tokenScansTable,
+  vaultPositionsTable,
 } from "@workspace/db/schema";
+import { getGroupCallerByProfileId } from "../services/callerGroupService";
 import {
   ADMIN_CHALLENGE_TTL_MS,
   clearAdminSessionCookie,
@@ -200,10 +201,15 @@ router.post(
 router.get(
   "/admin/callers",
   requireAdminWallet,
-  async (_req, res): Promise<void> => {
+  async (req, res): Promise<void> => {
+    const guildId =
+      typeof req.query["guildId"] === "string" && req.query["guildId"].trim()
+        ? req.query["guildId"].trim()
+        : undefined;
     const entries = await getFullLeaderboard({
       timeframe: "all",
       sortBy: "hitRate",
+      guildId,
     });
     res.json({ entries });
   },
@@ -219,33 +225,56 @@ router.get(
       return;
     }
 
-    const [caller] = await db
-      .select()
-      .from(callersTable)
-      .where(eq(callersTable.id, id))
-      .limit(1);
+    const caller = await getGroupCallerByProfileId(id);
     if (!caller) {
       res.status(404).json({ error: "Caller not found" });
       return;
     }
 
-    const [calls, payouts, auditLog] = await Promise.all([
+    const effectivePayoutGuildId = sql<string | null>`coalesce(${callerPayoutsTable.guildId}, ${callsTable.guildId})`;
+    const scanGuildIdExpr = sql<string | null>`coalesce(${tokenScansTable.guildId}, ${tokenScansTable.rawSnapshot}->'_botContext'->>'guildId', ${tokenScansTable.rawSnapshot}->'_botAttribution'->>'guildId')`;
+
+    const [calls, payoutRows, auditLog] = await Promise.all([
       db
         .select()
         .from(callsTable)
-        .where(eq(callsTable.callerId, id))
+        .where(
+          and(
+            eq(callsTable.callerId, caller.callerId),
+            eq(callsTable.guildId, caller.guildId),
+          ),
+        )
         .orderBy(desc(callsTable.calledAt)),
       db
-        .select()
+        .select({ payout: callerPayoutsTable })
         .from(callerPayoutsTable)
-        .where(eq(callerPayoutsTable.callerId, id))
+        .leftJoin(
+          vaultPositionsTable,
+          eq(callerPayoutsTable.positionId, vaultPositionsTable.id),
+        )
+        .leftJoin(callsTable, eq(vaultPositionsTable.callId, callsTable.id))
+        .where(
+          and(
+            eq(callerPayoutsTable.callerId, caller.callerId),
+            sql`${effectivePayoutGuildId} = ${caller.guildId}`,
+          ),
+        )
         .orderBy(desc(callerPayoutsTable.createdAt)),
       db
         .select()
         .from(certificationAuditLogTable)
-        .where(eq(certificationAuditLogTable.callerId, id))
+        .where(
+          and(
+            eq(certificationAuditLogTable.callerId, caller.callerId),
+            or(
+              eq(certificationAuditLogTable.guildId, caller.guildId),
+              isNull(certificationAuditLogTable.guildId),
+            ),
+          ),
+        )
         .orderBy(desc(certificationAuditLogTable.createdAt)),
     ]);
+    const payouts = payoutRows.map((row) => row.payout);
 
     const mints = [...new Set(calls.map((call) => call.mint))];
     const scans = mints.length
@@ -273,7 +302,12 @@ router.get(
             scannedAt: tokenScansTable.scannedAt,
           })
           .from(tokenScansTable)
-          .where(inArray(tokenScansTable.mint, mints))
+          .where(
+            and(
+              inArray(tokenScansTable.mint, mints),
+              sql`${scanGuildIdExpr} = ${caller.guildId}`,
+            ),
+          )
           .orderBy(desc(tokenScansTable.scannedAt))
       : [];
 

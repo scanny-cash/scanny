@@ -17,7 +17,7 @@ A Solana memecoin Discord scanner bot and web terminal with caller hit-rate anal
 
 ## Where things live
 
-- `lib/db/src/schema/index.ts` — PostgreSQL tables (`callers`, `token_scans`, `calls`, `vaults`, `treasury_config`, `fee_splits`, `vault_positions`, `caller_payouts`, `certification_audit_log`)
+- `lib/db/src/schema/index.ts` — PostgreSQL tables (`callers`, `caller_group_profiles`, `token_scans`, `calls`, `call_theses`, `vaults`, `treasury_config`, `fee_splits`, `vault_positions`, `caller_payouts`, `certification_audit_log`) with group-scoped indexes (`guild_id`) isolating calls, scans, eligibility, payouts, and PnL attribution per server/group
 - `artifacts/api-server/src/services/solanaScanner.ts` — Live Solana scanner (DexScreener, RugCheck, Solana RPC, Solana Tracker) and Discord embed builder
 - `artifacts/api-server/src/services/certificationEngine.ts` — all-time 10-call / ≥60% net-positive hit-rate gate, leaderboards, and manual admin approval
 - `artifacts/api-server/src/services/monetizationCard.ts` and `certificationNotifications.ts` — monetization welcome card and private Discord/Telegram delivery after admin approval

@@ -483,7 +483,7 @@ function getTelegramCommandContext(
     username,
     displayName: displayName || username,
     channelId: `telegram:${chatId}`,
-    guildId: isGroup ? `telegram:${chatId}` : "telegram-private",
+    guildId: isGroup ? `telegram:${chatId}` : `telegram-private:${user?.id ?? chatId}`,
     ...(callerAvatarDataUri ? { callerAvatarDataUri } : {}),
   };
 }

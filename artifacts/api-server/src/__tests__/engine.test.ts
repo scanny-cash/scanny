@@ -3,14 +3,15 @@ import { resolve } from "node:path";
 import { describe, it, expect, vi } from "vitest";
 import { db } from "@workspace/db";
 import {
+  callerGroupProfilesTable,
   callersTable,
   callsTable,
   callThesesTable,
   tokenScansTable,
   type Call,
-  type Caller,
 } from "@workspace/db/schema";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
+import type { GroupCaller } from "../services/callerGroupService";
 import {
   canDismissScan,
   calculateCallPnl,
@@ -221,7 +222,16 @@ describe("M1: Caller Stats, Earners, and Private Payout Wallet Commands", () => 
         .select()
         .from(callersTable)
         .where(eq(callersTable.discordUserId, discordUserId));
-      expect(caller?.payoutWallet).toBe(wallet);
+      const [groupProfile] = await db
+        .select()
+        .from(callerGroupProfilesTable)
+        .where(
+          and(
+            eq(callerGroupProfilesTable.callerId, caller!.id),
+            eq(callerGroupProfilesTable.guildId, "wallet-test"),
+          ),
+        );
+      expect(groupProfile?.payoutWallet).toBe(wallet);
 
       const hitRate = await executeDiscordCommand("/hitrate", ctx);
       expect(hitRate.embed?.title).toContain("Hit Rate");
@@ -685,7 +695,7 @@ describe("Discord commands list", () => {
         discordUserId: viewerDiscordId,
         username: "pnl_viewer",
         displayName: "PnL Viewer",
-        guildId: `pnl-viewer-guild-${suffix}`,
+        guildId,
       });
 
       expect(sharedResult.data?.source).toBe("call");
@@ -714,6 +724,7 @@ describe("Discord commands list", () => {
         priceUsd: 0.009,
         marketCapUsd: 5_000,
         liquidityUsd: 2_000,
+        guildId,
         scannedByDiscordId: firstAutoCaDiscordId,
         channelId: "first-auto-ca-channel",
         scannedAt: new Date(Date.now() - 4 * 24 * 60 * 60 * 1000),
@@ -730,7 +741,7 @@ describe("Discord commands list", () => {
         discordUserId: viewerDiscordId,
         username: "pnl_viewer",
         displayName: "PnL Viewer",
-        guildId: `pnl-viewer-guild-${suffix}`,
+        guildId,
       });
       expect(autoCaResult.data?.source).toBe("scan");
       expect(autoCaResult.data?.firstCallerUsername).toBe(firstAutoCaUsername);
@@ -763,6 +774,196 @@ describe("Discord commands list", () => {
       await db
         .delete(callersTable)
         .where(eq(callersTable.discordUserId, firstCallerDiscordId));
+      await db
+        .delete(callersTable)
+        .where(eq(callersTable.discordUserId, viewerDiscordId));
+    }
+  });
+
+  it("isolates calls, entry prices, PnL attribution, wallets, and qualification per group", async () => {
+    const suffix = `${Date.now()}${Math.floor(Math.random() * 1000)}`
+      .replaceAll("0", "2")
+      .replaceAll("1", "3");
+    const mint = `${suffix}${"B".repeat(Math.max(1, 32 - suffix.length))}`.slice(0, 32);
+    const sharedUserDiscordId = `multi-group-user-${suffix}`;
+    const sharedUsername = `multi_user_${suffix}`;
+    const viewerDiscordId = `multi-group-viewer-${suffix}`;
+    const groupA = `group-a-${suffix}`;
+    const groupB = `group-b-${suffix}`;
+    const groupC = `group-c-${suffix}`;
+    const walletA = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
+
+    const makeLiveScan = (priceUsd: number, marketCapUsd: number): LiveTokenAnalytics => ({
+      mint,
+      symbol: "MULTI",
+      name: "Multi Group Token",
+      pairAddress: null,
+      dexId: "test",
+      priceUsd,
+      marketCapUsd,
+      fdvUsd: marketCapUsd,
+      liquidityUsd: 10_000,
+      volume5mUsd: 0,
+      volume1hUsd: 0,
+      volume6hUsd: 0,
+      volume24hUsd: 0,
+      priceChange5m: 0,
+      priceChange1h: 0,
+      priceChange6h: 0,
+      priceChange24h: 0,
+      buys5m: null,
+      sells5m: null,
+      buys24h: 0,
+      sells24h: 0,
+      top10HolderPct: null,
+      solanaTrackerMetrics: null,
+      analyticsWarning: null,
+      riskScore: null,
+      riskLevel: "low",
+      riskFlags: [],
+      mintAuthorityRevoked: null,
+      freezeAuthorityRevoked: null,
+      lpBurnedPct: null,
+      isPumpFun: false,
+      pairCreatedAt: null,
+      imageUrl: null,
+      links: {
+        dexscreener: "https://dexscreener.com/solana/multi",
+        birdeye: "https://birdeye.so",
+        solscan: "https://solscan.io",
+        rugcheck: "https://rugcheck.xyz",
+        pumpfun: "https://pump.fun",
+        photon: "https://photon-sol.tinyastro.io",
+      },
+      dataSources: ["test"],
+      fetchedAt: new Date().toISOString(),
+    });
+
+    const scanSpy = vi.spyOn(solanaScanner, "scanSolanaTokenLive");
+    const cardSpy = vi
+      .spyOn(pnlCard, "generatePnlCardImage")
+      .mockResolvedValue(Buffer.from("pnl-card-multi-group"));
+    vi.stubEnv("SOLANA_TRACKER_API_KEY", "");
+
+    try {
+      // User calls coin X at $10k MC in Group A
+      scanSpy.mockResolvedValueOnce(makeLiveScan(0.01, 10_000));
+      await executeDiscordCommand(`/call ${mint}`, {
+        discordUserId: sharedUserDiscordId,
+        username: sharedUsername,
+        displayName: "Multi User",
+        guildId: groupA,
+      });
+
+      // Same user calls coin X at $15k MC in Group B
+      scanSpy.mockResolvedValueOnce(makeLiveScan(0.015, 15_000));
+      await executeDiscordCommand(`/call ${mint}`, {
+        discordUserId: sharedUserDiscordId,
+        username: sharedUsername,
+        displayName: "Multi User",
+        guildId: groupB,
+      });
+
+      // Coin is now at $30k MC — check /pnl in Group A, Group B, and Group C
+      scanSpy.mockResolvedValueOnce(makeLiveScan(0.03, 30_000));
+      const pnlA = await executeDiscordCommand(`/pnl ${mint}`, {
+        discordUserId: viewerDiscordId,
+        username: "viewer_a",
+        displayName: "Viewer A",
+        guildId: groupA,
+      });
+      expect(pnlA.data?.source).toBe("call");
+      expect(pnlA.data?.entryMarketCapUsd).toBe(10_000);
+      expect(pnlA.data?.currentMultiplier).toBeCloseTo(3);
+      expect(pnlA.data?.firstCallerUsername).toBe(sharedUsername);
+
+      scanSpy.mockResolvedValueOnce(makeLiveScan(0.03, 30_000));
+      const pnlB = await executeDiscordCommand(`/pnl ${mint}`, {
+        discordUserId: viewerDiscordId,
+        username: "viewer_b",
+        displayName: "Viewer B",
+        guildId: groupB,
+      });
+      expect(pnlB.data?.source).toBe("call");
+      expect(pnlB.data?.entryMarketCapUsd).toBe(15_000);
+      expect(pnlB.data?.currentMultiplier).toBeCloseTo(2);
+      expect(pnlB.data?.firstCallerUsername).toBe(sharedUsername);
+
+      // Group C has no call or scan for this coin — must not leak from Group A or B
+      const pnlC = await executeDiscordCommand(`/pnl ${mint}`, {
+        discordUserId: viewerDiscordId,
+        username: "viewer_c",
+        displayName: "Viewer C",
+        guildId: groupC,
+      });
+      expect(pnlC.content).toContain("No scan or call is saved for that mint in this group");
+
+      // Setting payout wallet in Group A does not set it in Group B
+      await executeDiscordCommand(`/wallet ${walletA}`, {
+        discordUserId: sharedUserDiscordId,
+        username: sharedUsername,
+        displayName: "Multi User",
+        guildId: groupA,
+      });
+      const walletCheckB = await executeDiscordCommand("/wallet", {
+        discordUserId: sharedUserDiscordId,
+        username: sharedUsername,
+        displayName: "Multi User",
+        guildId: groupB,
+      });
+      expect(walletCheckB.content).toContain("No payout wallet is set");
+
+      // Add 9 more winning calls in Group A so user becomes eligible in Group A only
+      const [identity] = await db
+        .select()
+        .from(callersTable)
+        .where(eq(callersTable.discordUserId, sharedUserDiscordId));
+      await db.insert(callsTable).values(
+        Array.from({ length: 9 }, (_, i) => ({
+          callerId: identity!.id,
+          mint: `GroupACall${i}${suffix}${"C".repeat(20)}`.slice(0, 32),
+          symbol: `GA${i}`,
+          name: `Group A Coin ${i}`,
+          guildId: groupA,
+          channelId: "#alpha-calls",
+          entryPriceUsd: 0.01,
+          entryMarketCapUsd: 10_000,
+          currentPriceUsd: 0.02,
+          currentMarketCapUsd: 20_000,
+          athPriceUsd: 0.02,
+          athMarketCapUsd: 20_000,
+          currentMultiplier: 2,
+          athMultiplier: 2,
+          netReturnPct: 100,
+          isFirstCall: true,
+          triggeredVaultBuy: false,
+        })),
+      );
+
+      const hitRateA = await executeDiscordCommand("/hitrate", {
+        discordUserId: sharedUserDiscordId,
+        username: sharedUsername,
+        displayName: "Multi User",
+        guildId: groupA,
+      });
+      const hitRateB = await executeDiscordCommand("/hitrate", {
+        discordUserId: sharedUserDiscordId,
+        username: sharedUsername,
+        displayName: "Multi User",
+        guildId: groupB,
+      });
+      expect(hitRateA.embed?.description).toContain("ELIGIBLE");
+      expect(hitRateB.embed?.description).toContain("UNQUALIFIED");
+    } finally {
+      cardSpy.mockRestore();
+      scanSpy.mockRestore();
+      vi.unstubAllEnvs();
+      await db
+        .delete(tokenScansTable)
+        .where(eq(tokenScansTable.mint, mint));
+      await db
+        .delete(callersTable)
+        .where(eq(callersTable.discordUserId, sharedUserDiscordId));
       await db
         .delete(callersTable)
         .where(eq(callersTable.discordUserId, viewerDiscordId));
@@ -1104,8 +1305,13 @@ describe("M2: Caller Certification Gate & Leaderboards", () => {
   });
 
   it("ranks callers accurately on the leaderboard", () => {
-    const makeCaller = (id: number, username: string, status: string): Caller => ({
+    const makeCaller = (
+      id: number,
+      username: string,
+      status: string,
+    ): GroupCaller => ({
       id,
+      callerId: id,
       discordUserId: String(id),
       username,
       displayName: username,

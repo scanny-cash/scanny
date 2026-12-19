@@ -525,7 +525,9 @@ export default function AdminPanel() {
                         <span className="font-mono text-[10px] text-slate-500">#{entry.rank}</span>
                       </span>
                       <span className="mt-1 flex items-center justify-between gap-2">
-                        <span className="truncate text-[10px] text-slate-500">@{entry.caller.username}</span>
+                        <span className="truncate text-[10px] text-slate-500">
+                          @{entry.caller.username} · {short(entry.caller.guildId, 8)}
+                        </span>
                         <Status value={entry.caller.certificationStatus} />
                       </span>
                       <span className="mt-2 flex gap-3 font-mono text-[10px] text-slate-400">

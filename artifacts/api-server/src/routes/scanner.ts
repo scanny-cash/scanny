@@ -9,7 +9,8 @@ import {
   vaultPositionsTable,
   vaultsTable,
 } from "@workspace/db/schema";
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq, isNull, or, sql } from "drizzle-orm";
+import { getGroupCallerByProfileId } from "../services/callerGroupService";
 import {
   executeDiscordCommand,
   getDiscordBotStatus,
@@ -126,7 +127,13 @@ router.post("/scanner/scan", async (req, res, next) => {
       return;
     }
 
-    let ctx = {
+    let ctx: {
+      discordUserId: string;
+      username: string;
+      displayName: string;
+      channelId: string;
+      guildId?: string;
+    } = {
       discordUserId: "100100100100100101",
       username: "sol_sniper",
       displayName: "SolSniper",
@@ -134,17 +141,29 @@ router.post("/scanner/scan", async (req, res, next) => {
     };
 
     if (callerId) {
-      const [found] = await db
-        .select()
-        .from(callersTable)
-        .where(eq(callersTable.id, Number(callerId)));
-      if (found) {
+      const foundGroup = await getGroupCallerByProfileId(Number(callerId));
+      if (foundGroup) {
         ctx = {
-          discordUserId: found.discordUserId,
-          username: found.username,
-          displayName: found.displayName,
+          discordUserId: foundGroup.discordUserId,
+          username: foundGroup.username,
+          displayName: foundGroup.displayName,
           channelId: "#alpha-calls",
+          guildId: foundGroup.guildId,
         };
+      } else {
+        const [found] = await db
+          .select()
+          .from(callersTable)
+          .where(eq(callersTable.id, Number(callerId)));
+        if (found) {
+          ctx = {
+            discordUserId: found.discordUserId,
+            username: found.username,
+            displayName: found.displayName,
+            channelId: "#alpha-calls",
+            guildId: found.guildId,
+          };
+        }
       }
     }
 
@@ -172,7 +191,13 @@ router.post("/discord/simulate", async (req, res, next) => {
       return;
     }
 
-    let ctx = {
+    let ctx: {
+      discordUserId: string;
+      username: string;
+      displayName: string;
+      channelId: string;
+      guildId?: string;
+    } = {
       discordUserId: "100100100100100101",
       username: "sol_sniper",
       displayName: "SolSniper",
@@ -180,17 +205,29 @@ router.post("/discord/simulate", async (req, res, next) => {
     };
 
     if (callerId) {
-      const [found] = await db
-        .select()
-        .from(callersTable)
-        .where(eq(callersTable.id, Number(callerId)));
-      if (found) {
+      const foundGroup = await getGroupCallerByProfileId(Number(callerId));
+      if (foundGroup) {
         ctx = {
-          discordUserId: found.discordUserId,
-          username: found.username,
-          displayName: found.displayName,
+          discordUserId: foundGroup.discordUserId,
+          username: foundGroup.username,
+          displayName: foundGroup.displayName,
           channelId: "#alpha-calls",
+          guildId: foundGroup.guildId,
         };
+      } else {
+        const [found] = await db
+          .select()
+          .from(callersTable)
+          .where(eq(callersTable.id, Number(callerId)));
+        if (found) {
+          ctx = {
+            discordUserId: found.discordUserId,
+            username: found.username,
+            displayName: found.displayName,
+            channelId: "#alpha-calls",
+            guildId: found.guildId,
+          };
+        }
       }
     }
 
@@ -217,11 +254,16 @@ router.get("/callers/leaderboard", async (req, res, next) => {
         ? (req.query["sortBy"] as "aggregateReturn" | "avgAth" | "calls")
         : "hitRate";
     const certifiedOnly = req.query["certifiedOnly"] === "true";
+    const guildId =
+      typeof req.query["guildId"] === "string" && req.query["guildId"].trim()
+        ? req.query["guildId"].trim()
+        : undefined;
 
     const entries = await getFullLeaderboard({
       timeframe,
       sortBy,
       certifiedOnly,
+      guildId,
     });
     res.json({ timeframe, sortBy, entries });
   } catch (err) {
@@ -232,32 +274,54 @@ router.get("/callers/leaderboard", async (req, res, next) => {
 router.get("/callers/:id", requireAdminWallet, async (req, res, next) => {
   try {
     const id = Number(req.params["id"]);
-    const [caller] = await db
-      .select()
-      .from(callersTable)
-      .where(eq(callersTable.id, id));
+    const caller = await getGroupCallerByProfileId(id);
     if (!caller) {
       res.status(404).json({ error: "Caller not found" });
       return;
     }
 
-    const [calls, payouts, auditLog] = await Promise.all([
+    const effectivePayoutGuildId = sql<string | null>`coalesce(${callerPayoutsTable.guildId}, ${callsTable.guildId})`;
+    const [calls, payoutRows, auditLog] = await Promise.all([
       db
         .select()
         .from(callsTable)
-        .where(eq(callsTable.callerId, id))
+        .where(
+          and(
+            eq(callsTable.callerId, caller.callerId),
+            eq(callsTable.guildId, caller.guildId),
+          ),
+        )
         .orderBy(desc(callsTable.calledAt)),
       db
-        .select()
+        .select({ payout: callerPayoutsTable })
         .from(callerPayoutsTable)
-        .where(eq(callerPayoutsTable.callerId, id))
+        .leftJoin(
+          vaultPositionsTable,
+          eq(callerPayoutsTable.positionId, vaultPositionsTable.id),
+        )
+        .leftJoin(callsTable, eq(vaultPositionsTable.callId, callsTable.id))
+        .where(
+          and(
+            eq(callerPayoutsTable.callerId, caller.callerId),
+            sql`${effectivePayoutGuildId} = ${caller.guildId}`,
+          ),
+        )
         .orderBy(desc(callerPayoutsTable.createdAt)),
       db
         .select()
         .from(certificationAuditLogTable)
-        .where(eq(certificationAuditLogTable.callerId, id))
+        .where(
+          and(
+            eq(certificationAuditLogTable.callerId, caller.callerId),
+            or(
+              eq(certificationAuditLogTable.guildId, caller.guildId),
+              isNull(certificationAuditLogTable.guildId),
+            ),
+          ),
+        )
         .orderBy(desc(certificationAuditLogTable.createdAt)),
     ]);
+    const payouts = payoutRows.map((row) => row.payout);
 
     const evaluation = evaluateCallerCertification(calls);
     res.json({ caller, evaluation, calls, payouts, auditLog });

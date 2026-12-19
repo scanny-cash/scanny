@@ -286,7 +286,7 @@ export async function approveCallerCertification(
   actor: string,
   reason = "Passed automated certification gate and manual admin review",
 ): Promise<{
-  caller: Caller;
+  caller: GroupCaller;
   evaluation: CallerCertificationEvaluation;
   changed: boolean;
 }> {

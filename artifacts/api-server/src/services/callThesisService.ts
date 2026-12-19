@@ -71,6 +71,7 @@ export async function upsertCallThesis(input: {
     })
     .onConflictDoUpdate({
       target: [
+        callThesesTable.guildId,
         callThesesTable.parentMessageId,
         callThesesTable.submitterDiscordId,
       ],

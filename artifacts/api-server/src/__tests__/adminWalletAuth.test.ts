@@ -7,10 +7,12 @@ import type { Request, Response } from "express";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { db } from "@workspace/db";
 import {
+  callerGroupProfilesTable,
   callsTable,
   callersTable,
   certificationAuditLogTable,
 } from "@workspace/db/schema";
+import { getOrCreateCallerGroupProfile } from "../services/callerGroupService";
 import { eq, sql } from "drizzle-orm";
 import {
   createAdminChallenge,
@@ -169,6 +171,10 @@ describe("Solana admin wallet authentication", () => {
         certificationStatus: "unqualified",
       })
       .returning();
+    const testGroupProfile = await getOrCreateCallerGroupProfile(
+      testCaller!,
+      "default-guild",
+    );
     await db.insert(callsTable).values(
       Array.from({ length: 10 }, (_, index) => ({
         callerId: testCaller!.id,
@@ -293,7 +299,7 @@ describe("Solana admin wallet authentication", () => {
       expect(protectedDetail.status).toBe(200);
 
       const approvalResponse = await fetch(
-        `${baseUrl}/callers/${testCaller!.id}/certify`,
+        `${baseUrl}/callers/${testGroupProfile.id}/certify`,
         {
           method: "POST",
           headers: {
@@ -318,8 +324,8 @@ describe("Solana admin wallet authentication", () => {
       expect(approvalBody.notification.platform).toBe("unknown");
       const [persistedCaller] = await db
         .select()
-        .from(callersTable)
-        .where(eq(callersTable.id, testCaller!.id));
+        .from(callerGroupProfilesTable)
+        .where(eq(callerGroupProfilesTable.id, testGroupProfile.id));
       const [persistedAudit] = await db
         .select()
         .from(certificationAuditLogTable)
@@ -330,7 +336,7 @@ describe("Solana admin wallet authentication", () => {
       expect(persistedAudit?.reason).toBe("Approved in authenticated route test");
 
       const repeatedApprovalResponse = await fetch(
-        `${baseUrl}/callers/${testCaller!.id}/certify`,
+        `${baseUrl}/callers/${testGroupProfile.id}/certify`,
         {
           method: "POST",
           headers: {
@@ -387,6 +393,10 @@ describe("caller certification persistence", () => {
         certificationStatus: "unqualified",
       })
       .returning();
+    const groupProfile = await getOrCreateCallerGroupProfile(
+      caller!,
+      "default-guild",
+    );
 
     try {
       await db.insert(callsTable).values(
@@ -410,14 +420,14 @@ describe("caller certification persistence", () => {
       );
 
       const result = await approveCallerCertification(
-        caller!.id,
+        groupProfile.id,
         address,
         "Approved after manual review",
       );
       const [persisted] = await db
         .select()
-        .from(callersTable)
-        .where(eq(callersTable.id, caller!.id));
+        .from(callerGroupProfilesTable)
+        .where(eq(callerGroupProfilesTable.id, groupProfile.id));
       const [audit] = await db
         .select()
         .from(certificationAuditLogTable)

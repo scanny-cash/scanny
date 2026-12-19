@@ -1,7 +1,8 @@
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { db } from "@workspace/db";
-import { callsTable, type Call, type Caller } from "@workspace/db/schema";
+import { callsTable, type Call } from "@workspace/db/schema";
 import { logger } from "../lib/logger";
+import type { GroupCaller } from "./callerGroupService";
 import {
   sendDiscordMonetizationAnnouncement,
   sendDiscordMonetizationWelcome,
@@ -30,7 +31,7 @@ export function findCallerServerDestination(
         ? /^\d{17,22}$/.test(call.guildId) &&
           /^\d{17,22}$/.test(call.channelId)
         : call.guildId.startsWith("telegram:") &&
-          call.guildId !== "telegram-private" &&
+          !call.guildId.startsWith("telegram-private") &&
           /^telegram:-\d+$/.test(call.channelId),
     ) ?? null
   );
@@ -38,6 +39,7 @@ export function findCallerServerDestination(
 
 async function getCallerServerDestination(
   callerId: number,
+  guildId: string,
   platform: "discord" | "telegram",
 ): Promise<CallerServerDestination | null> {
   const calls = await db
@@ -46,7 +48,7 @@ async function getCallerServerDestination(
       channelId: callsTable.channelId,
     })
     .from(callsTable)
-    .where(eq(callsTable.callerId, callerId))
+    .where(and(eq(callsTable.callerId, callerId), eq(callsTable.guildId, guildId)))
     .orderBy(desc(callsTable.calledAt))
     .limit(100);
   return findCallerServerDestination(calls, platform);
@@ -69,7 +71,7 @@ function deliveryLabel(
 }
 
 export async function notifyCallerMonetized(
-  caller: Caller,
+  caller: GroupCaller,
 ): Promise<CertificationNotificationResult> {
   const isTelegram = caller.discordUserId.startsWith("telegram:");
   const platform = isTelegram
@@ -88,7 +90,11 @@ export async function notifyCallerMonetized(
 
   let serverDestination: CallerServerDestination | null = null;
   try {
-    serverDestination = await getCallerServerDestination(caller.id, platform);
+    serverDestination = await getCallerServerDestination(
+      caller.callerId,
+      caller.guildId,
+      platform,
+    );
   } catch {
     logger.warn(
       { callerId: caller.id, platform },
