@@ -29,7 +29,7 @@ import {
   upsertCallThesis,
 } from "../services/callThesisService";
 import {
-  buildPhanesRickEmbed,
+  buildScannerEmbed,
   extractSolanaAddresses,
   isValidSolanaAddress,
   scanSolanaTokenLive,
@@ -55,7 +55,7 @@ import {
 } from "../services/pnlCard";
 import { mergePreAndPostMigrationCandles } from "../services/marketChart";
 
-describe("M1: Live Solana Scanner & Phanes/Rick Discord Formatting", () => {
+describe("M1: Live Solana Scanner & Discord Formatting", () => {
   it("validates and extracts Solana base58 mint addresses from Discord chat messages", () => {
     const bonkMint = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
     expect(isValidSolanaAddress(bonkMint)).toBe(true);
@@ -67,7 +67,7 @@ describe("M1: Live Solana Scanner & Phanes/Rick Discord Formatting", () => {
     expect(extracted).toEqual([bonkMint]);
   });
 
-  it("resolves live Solana token analytics and builds a Phanes/Rick Discord embed", async () => {
+  it("resolves live Solana token analytics and builds a Discord embed", async () => {
     const bonkMint = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
     const scan = await scanSolanaTokenLive(bonkMint);
 
@@ -80,7 +80,7 @@ describe("M1: Live Solana Scanner & Phanes/Rick Discord Formatting", () => {
     expect(["low", "medium", "high", "critical"]).toContain(scan.riskLevel);
     expect(Array.isArray(scan.riskFlags)).toBe(true);
 
-    const embed = buildPhanesRickEmbed(scan, {
+    const embed = buildScannerEmbed(scan, {
       firstCallPerformance: {
         username: "laoyski",
         avatarUrl: "https://cdn.example.com/avatar.png",
@@ -104,7 +104,7 @@ describe("M1: Live Solana Scanner & Phanes/Rick Discord Formatting", () => {
     expect(embed.description).toContain("Chart:");
     expect(embed.description).toContain("More:");
 
-    const fixedFdvEmbed = buildPhanesRickEmbed(
+    const fixedFdvEmbed = buildScannerEmbed(
       { ...scan, fdvUsd: 5_000 },
       undefined,
       { fdvUsd: 4_500, scannedAt: new Date() },
@@ -113,7 +113,7 @@ describe("M1: Live Solana Scanner & Phanes/Rick Discord Formatting", () => {
       "💎 FDV: **$4.5K ➡️ $5.0K**",
     );
 
-    const enrichedEmbed = buildPhanesRickEmbed({
+    const enrichedEmbed = buildScannerEmbed({
       ...scan,
       isPumpFun: true,
       solanaTrackerMetrics: {

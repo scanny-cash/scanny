@@ -332,7 +332,7 @@ export default function App() {
                 Solana Memecoin Scanner & 3-Vault Terminal
               </h1>
               <p className="text-xs text-slate-400">
-                Phanes/Rick-Style Live Scanner • Certified Caller 25% Profit Share • Pump.fun Equal-Third Treasury
+                Live Scanner • Certified Caller 25% Profit Share • Pump.fun Equal-Third Treasury
               </p>
             </div>
           </div>
@@ -546,7 +546,7 @@ export default function App() {
                   Discord Slash Command Simulator
                 </h2>
                 <p className="mt-1 text-xs text-slate-400">
-                  Test Phanes/Rick commands or paste a raw CA just like in a Discord alpha channel.
+                  Test bot commands or paste a raw CA just like in a Discord alpha channel.
                 </p>
 
                 <div className="mt-3 flex flex-wrap gap-1.5">
@@ -615,7 +615,7 @@ export default function App() {
                     <DiscordEmbedCard embed={lastEmbed} />
                   ) : (
                     <div className="rounded-lg border border-dashed border-slate-700 p-8 text-center text-xs text-slate-400">
-                      Click <span className="text-emerald-400 font-semibold">Live Scan (/scan)</span> or any quick command on the left to inspect live Solana analytics and the Phanes/Rick Discord embed.
+                      Click <span className="text-emerald-400 font-semibold">Live Scan (/scan)</span> or any quick command on the left to inspect live Solana analytics and the Discord scan embed.
                     </div>
                   )}
                 </div>

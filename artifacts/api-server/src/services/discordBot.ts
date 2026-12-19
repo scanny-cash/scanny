@@ -28,14 +28,14 @@ import {
 } from "@workspace/db/schema";
 import { and, asc, desc, eq, gte, lte, sql } from "drizzle-orm";
 import {
-  buildPhanesRickEmbed,
+  buildScannerEmbed,
   extractSolanaAddresses,
   formatCompactUsd,
   formatPct,
   isValidSolanaAddress,
   scanSolanaTokenLive,
   type LiveTokenAnalytics,
-  type PhanesRickEmbedPayload,
+  type ScannerEmbedPayload,
 } from "./solanaScanner";
 import {
   getFullLeaderboard,
@@ -71,7 +71,7 @@ export interface BotCommandResult {
   command: string;
   content?: string;
   ephemeral?: boolean;
-  embed?: PhanesRickEmbedPayload;
+  embed?: ScannerEmbedPayload;
   scan?: LiveTokenAnalytics;
   imageAttachment?: { fileName: string; data: Buffer };
   data?: Record<string, unknown>;
@@ -483,7 +483,7 @@ export async function recordLiveScanAndCall(params: {
 
     return {
       scan,
-      embed: buildPhanesRickEmbed(scan, callContext, initialScan),
+      embed: buildScannerEmbed(scan, callContext, initialScan),
       call: null,
       vaultBuy: null,
     };
@@ -527,7 +527,7 @@ export async function recordLiveScanAndCall(params: {
     params.ctx,
   );
 
-  const embed = buildPhanesRickEmbed(scan, {
+  const embed = buildScannerEmbed(scan, {
     firstCallPerformance: firstCallPerformance ?? undefined,
     vaultBuyTriggered: vaultBuy.executed,
   }, initialScan);
@@ -544,7 +544,7 @@ export async function executeDiscordCommand(
   const rawCmd = (parts[0] ?? "").toLowerCase();
   const arg1 = parts[1];
 
-  // Auto-CA detection (just like Phanes & Rick when someone drops a Solana CA in chat)
+  // Auto-scan pasted Solana addresses in server channels.
   if (!rawCmd.startsWith("/") && !rawCmd.startsWith("!")) {
     const addresses = extractSolanaAddresses(trimmed);
     if (addresses.length > 0) {
@@ -1082,13 +1082,13 @@ export async function executeDiscordCommand(
       title: "Solana Memecoin Scanner & Vault Bot — Commands",
       url: "https://dexscreener.com/solana",
       description:
-        "Phanes & Rick-style live Solana scanning + Certified Caller 3-Vault Monetization (25% Realized Net Profit Share).",
+        "Live Solana scanning + caller monetization across three simulated vaults (25% realized net-profit share).",
       color: 0x06b6d4,
       fields: [
         {
           name: "Scanning (Live Solana Data)",
           value:
-            "`/scan <mint>` — Full Phanes/Rick scan\n`/x <mint>` — Quick token lookup\n`/holders <mint>` — Top 10 holders & RugCheck audit\n*Or paste any Solana CA directly in chat*",
+            "`/scan <mint>` — Full token scan\n`/x <mint>` — Quick token lookup\n`/holders <mint>` — Top 10 holders & RugCheck audit\n*Or paste any Solana CA directly in chat*",
           inline: false,
         },
         {
@@ -1116,7 +1116,7 @@ export async function executeDiscordCommand(
 }
 
 function toDiscordJsEmbed(
-  payload: PhanesRickEmbedPayload,
+  payload: ScannerEmbedPayload,
   imageAttachment?: BotCommandResult["imageAttachment"],
 ): EmbedBuilder {
   const builder = new EmbedBuilder()
@@ -1193,7 +1193,7 @@ function toDiscordActionRow(
 export const SLASH_COMMANDS = [
   new SlashCommandBuilder()
     .setName("scan")
-    .setDescription("Full Phanes/Rick-style live Solana token scan")
+    .setDescription("Full live Solana token scan")
     .addStringOption((opt) =>
       opt.setName("mint").setDescription("Solana token mint address").setRequired(true),
     ),

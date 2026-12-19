@@ -81,7 +81,7 @@ export interface DiscordEmbedField {
   inline?: boolean;
 }
 
-export interface PhanesRickEmbedPayload {
+export interface ScannerEmbedPayload {
   title: string;
   url: string;
   description: string;
@@ -707,7 +707,7 @@ export async function scanSolanaTokenLive(
   };
 }
 
-export function buildPhanesRickEmbed(
+export function buildScannerEmbed(
   scan: LiveTokenAnalytics,
   callContext?: {
     firstCallPerformance?: {
@@ -724,18 +724,18 @@ export function buildPhanesRickEmbed(
     fdvUsd: number | null;
     scannedAt: Date | string;
   },
-): PhanesRickEmbedPayload {
+): ScannerEmbedPayload {
   const currentFdv = scan.fdvUsd;
   const initialFdv = initialScan?.fdvUsd ?? null;
   const comparisonAge = initialScan
-    ? formatRickElapsed(Date.now() - new Date(initialScan.scannedAt).getTime())
+    ? formatElapsed(Date.now() - new Date(initialScan.scannedAt).getTime())
     : null;
   const fdvLine =
     initialFdv !== null &&
     initialFdv !== undefined &&
     comparisonAge !== null
-      ? `💎 FDV: **${formatRickUsd(initialFdv)} ➡️ ${formatRickUsd(currentFdv)}** [${comparisonAge}]`
-      : `💎 FDV: **${formatRickUsd(currentFdv)}**`;
+      ? `💎 FDV: **${formatScanUsd(initialFdv)} ➡️ ${formatScanUsd(currentFdv)}** [${comparisonAge}]`
+      : `💎 FDV: **${formatScanUsd(currentFdv)}**`;
 
   const analytics = scan.solanaTrackerMetrics;
   const pumpProgressLine =
@@ -766,7 +766,7 @@ export function buildPhanesRickEmbed(
   const averageHolderAgeWeeks = analytics?.averageTopHolderAgeWeeks ?? null;
   const holderAgeLine =
     holderCount !== null || averageHolderAgeWeeks !== null
-      ? `🤝 Total: **${holderCount !== null ? formatRickCount(holderCount) : "N/A"}**${averageHolderAgeWeeks !== null ? ` · avg **${Math.round(averageHolderAgeWeeks)}w** top-wallet age` : ""}`
+       ? `🤝 Total: **${holderCount !== null ? formatScanCount(holderCount) : "N/A"}**${averageHolderAgeWeeks !== null ? ` · avg **${Math.round(averageHolderAgeWeeks)}w** top-wallet age` : ""}`
       : null;
   const bundlers = analytics?.bundlers;
   const bundleLine =
@@ -774,12 +774,12 @@ export function buildPhanesRickEmbed(
     (bundlers.count !== null ||
       bundlers.percentage !== null ||
       bundlers.initialPercentage !== null)
-      ? `📦 Bundlers: ${bundlers.count ?? "N/A"} · ${bundlers.percentage !== null ? `**${formatRickMetricPct(bundlers.percentage)}%**` : "N/A"}${bundlers.initialPercentage !== null ? ` (initial **${formatRickMetricPct(bundlers.initialPercentage)}%**)` : ""}`
+      ? `📦 Bundlers: ${bundlers.count ?? "N/A"} · ${bundlers.percentage !== null ? `**${formatMetricPct(bundlers.percentage)}%**` : "N/A"}${bundlers.initialPercentage !== null ? ` (initial **${formatMetricPct(bundlers.initialPercentage)}%**)` : ""}`
       : null;
   const snipers = analytics?.snipers;
   const sniperLine =
     snipers && (snipers.count !== null || snipers.percentage !== null)
-      ? `🎯 Snipers: ${snipers.count ?? "N/A"} · ${snipers.percentage !== null ? `**${formatRickMetricPct(snipers.percentage)}%**` : "N/A"}`
+      ? `🎯 Snipers: ${snipers.count ?? "N/A"} · ${snipers.percentage !== null ? `**${formatMetricPct(snipers.percentage)}%**` : "N/A"}`
       : null;
   const freshWallets = analytics?.freshWallets;
   const freshLine =
@@ -787,24 +787,24 @@ export function buildPhanesRickEmbed(
     (freshWallets.count !== null ||
       freshWallets.percentage !== null ||
       freshWallets.initialPercentage !== null)
-      ? `🌱 Fresh: ${freshWallets.count ?? "N/A"} · ${freshWallets.percentage !== null ? `**${formatRickMetricPct(freshWallets.percentage)}%**` : "N/A"}${freshWallets.initialPercentage !== null ? ` · initial **${formatRickMetricPct(freshWallets.initialPercentage)}%**` : ""}`
+      ? `🌱 Fresh: ${freshWallets.count ?? "N/A"} · ${freshWallets.percentage !== null ? `**${formatMetricPct(freshWallets.percentage)}%**` : "N/A"}${freshWallets.initialPercentage !== null ? ` · initial **${formatMetricPct(freshWallets.initialPercentage)}%**` : ""}`
       : null;
   const insiders = analytics?.insiders;
   const insiderLine =
     insiders && (insiders.count !== null || insiders.percentage !== null)
-      ? `🧬 Insiders: ${insiders.count ?? "N/A"} · ${insiders.percentage !== null ? `**${formatRickMetricPct(insiders.percentage)}%**` : "N/A"}`
+      ? `🧬 Insiders: ${insiders.count ?? "N/A"} · ${insiders.percentage !== null ? `**${formatMetricPct(insiders.percentage)}%**` : "N/A"}`
       : null;
   const devLine =
     analytics?.devPercentage !== null &&
     analytics?.devPercentage !== undefined
-      ? `🧑‍💻 DEV: **${formatRickMetricPct(analytics.devPercentage)}%**`
+      ? `🧑‍💻 DEV: **${formatMetricPct(analytics.devPercentage)}%**`
       : null;
 
   const marketLines = [
     pumpProgressLine,
     fdvLine,
-    `📊 Vol: **${formatRickUsd(scan.volume24hUsd)}** · Age: **${formatAge(scan.pairCreatedAt)}**`,
-    `🚀 5M: **${formatRickUsd(scan.volume5mUsd)}** · **${formatPct(scan.priceChange5m)}**${scan.buys5m !== null && scan.sells5m !== null ? ` · **B ${scan.buys5m} / S ${scan.sells5m}**` : ""}`,
+    `📊 Vol: **${formatScanUsd(scan.volume24hUsd)}** · Age: **${formatAge(scan.pairCreatedAt)}**`,
+    `🚀 5M: **${formatScanUsd(scan.volume5mUsd)}** · **${formatPct(scan.priceChange5m)}**${scan.buys5m !== null && scan.sells5m !== null ? ` · **B ${scan.buys5m} / S ${scan.sells5m}**` : ""}`,
   ].filter((line): line is string => Boolean(line));
   const holderLines = [topHolderLine, holderAgeLine].filter(
     (line): line is string => Boolean(line),
@@ -818,7 +818,7 @@ export function buildPhanesRickEmbed(
   ].filter((line): line is string => Boolean(line));
   const firstCall = callContext?.firstCallPerformance;
   const callFooterText = firstCall
-    ? `🏆 @${firstCall.username} called at ${formatRickUsd(firstCall.entryMarketCapUsd)} · ${firstCall.callAge} · Current ${firstCall.currentMultiplier.toFixed(2)}x · Peak ${firstCall.peakMultiplier.toFixed(2)}x`
+    ? `🏆 @${firstCall.username} called at ${formatScanUsd(firstCall.entryMarketCapUsd)} · ${firstCall.callAge} · Current ${firstCall.currentMultiplier.toFixed(2)}x · Peak ${firstCall.peakMultiplier.toFixed(2)}x`
     : "";
   const vaultBuyLine = callContext?.vaultBuyTriggered
     ? "🟢 3-vault simulated buy triggered"
@@ -864,7 +864,7 @@ export function buildPhanesRickEmbed(
   };
 }
 
-function formatRickUsd(value: number | null | undefined): string {
+function formatScanUsd(value: number | null | undefined): string {
   if (value === null || value === undefined || !Number.isFinite(value)) {
     return "N/A";
   }
@@ -878,17 +878,17 @@ function formatRickUsd(value: number | null | undefined): string {
   return `${sign}$${abs.toExponential(2)}`;
 }
 
-function formatRickCount(value: number): string {
+function formatScanCount(value: number): string {
   return new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 }).format(value);
 }
 
-function formatRickMetricPct(value: number): string {
+function formatMetricPct(value: number): string {
   const abs = Math.abs(value);
   const decimals = abs >= 1 ? 1 : abs >= 0.1 ? 2 : 3;
   return String(Number(value.toFixed(decimals)));
 }
 
-function formatRickElapsed(durationMs: number): string {
+function formatElapsed(durationMs: number): string {
   const totalMinutes = Math.floor(Math.max(0, durationMs) / 60_000);
   if (totalMinutes < 1) return "<1m";
   if (totalMinutes < 60) return `${totalMinutes}m`;

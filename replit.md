@@ -1,6 +1,10 @@
 # Solana Memecoin Scanner & 3-Vault Terminal
 
-A Phanes- and Rick-style Solana memecoin Discord scanner bot and web terminal with caller hit-rate analytics, an all-time 10-call / 60% net-positive eligibility gate with manual admin review, monetization welcome cards and private payout-wallet instructions on approval, three simulated Solana trading vaults, a 25% realized net-profit caller payout ledger, and a single Pump.fun fee-collector equal-third splitter.
+A Solana memecoin Discord scanner bot and web terminal with caller hit-rate analytics, an all-time 10-call / 60% net-positive eligibility gate with manual admin review, monetization welcome cards and private payout-wallet instructions on approval, three simulated Solana trading vaults, a 25% realized net-profit caller payout ledger, and a single Pump.fun fee-collector equal-third splitter.
+
+## User-facing copy
+
+- Use Scanny as the sole product name across bot commands, embeds, dashboard copy, and documentation. Do not attribute the experience to other bots.
 
 ## Run & Operate
 
@@ -9,12 +13,12 @@ A Phanes- and Rick-style Solana memecoin Discord scanner bot and web terminal wi
 - `pnpm --filter @workspace/api-server exec vitest run` — Automated scanner, certification, fee-split, and payout accounting tests
 - `pnpm --filter @workspace/db run push-force` — Push Drizzle PostgreSQL schema
 - Required env: `DATABASE_URL` — PostgreSQL connection string; `SESSION_SECRET` — signs admin sessions (minimum 32 characters); `ADMIN_WALLET_ALLOWLIST` — comma-separated Solana public wallet addresses permitted to sign in
-- Optional env: `DISCORD_BOT_TOKEN` — Connects the bot to a live Discord server (without it, all Phanes/Rick commands run via the API and Dashboard Discord Simulator); `SOLANA_RPC_URL` — Custom Solana RPC endpoint (defaults to public mainnet-beta RPC); `SOLANA_TRACKER_API_KEY` — Adds holder-age, wallet-risk, and Pump.fun curve metrics to scan alerts (free tier: 2,500 requests/month, approximately 1,250 uncached full scans)
+- Optional env: `DISCORD_BOT_TOKEN` — Connects the bot to a live Discord server (without it, commands run via the API and Dashboard Discord Simulator); `SOLANA_RPC_URL` — Custom Solana RPC endpoint (defaults to public mainnet-beta RPC); `SOLANA_TRACKER_API_KEY` — Adds holder-age, wallet-risk, and Pump.fun curve metrics to scan alerts (free tier: 2,500 requests/month, approximately 1,250 uncached full scans)
 
 ## Where things live
 
 - `lib/db/src/schema/index.ts` — PostgreSQL tables (`callers`, `token_scans`, `calls`, `vaults`, `treasury_config`, `fee_splits`, `vault_positions`, `caller_payouts`, `certification_audit_log`)
-- `artifacts/api-server/src/services/solanaScanner.ts` — Live Solana scanner (DexScreener, RugCheck, Solana RPC, Solana Tracker) and Phanes/Rick embed builder
+- `artifacts/api-server/src/services/solanaScanner.ts` — Live Solana scanner (DexScreener, RugCheck, Solana RPC, Solana Tracker) and Discord embed builder
 - `artifacts/api-server/src/services/certificationEngine.ts` — all-time 10-call / ≥60% net-positive hit-rate gate, leaderboards, and manual admin approval
 - `artifacts/api-server/src/services/monetizationCard.ts` and `certificationNotifications.ts` — monetization welcome card and private Discord/Telegram delivery after admin approval
 - `artifacts/api-server/src/services/treasuryVaultEngine.ts` — Integer-lamport equal-third fee splitter, 3-vault simulated trading, and 25% realized net-profit caller payout ledger
