@@ -821,7 +821,7 @@ export function buildScannerEmbed(
     ? `🏆 @${firstCall.username} called at ${formatScanUsd(firstCall.entryMarketCapUsd)} · ${firstCall.callAge} · Current ${firstCall.currentMultiplier.toFixed(2)}x · Peak ${firstCall.peakMultiplier.toFixed(2)}x`
     : "";
   const vaultBuyLine = callContext?.vaultBuyTriggered
-    ? "🟢 3-vault simulated buy triggered"
+    ? "🟢 Single-vault simulated buy triggered"
     : null;
 
   const chartLinks = [

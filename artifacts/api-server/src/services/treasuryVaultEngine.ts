@@ -11,55 +11,36 @@ import {
   type VaultAllocationEntry,
   type VaultPosition,
 } from "@workspace/db/schema";
-import { and, count, eq, asc, desc, gte, sql, sum } from "drizzle-orm";
+import { and, count, eq, asc, desc, gte, inArray, sql, sum } from "drizzle-orm";
 import { getOrCreateCallerGroupProfile } from "./callerGroupService";
 
 export const LAMPORTS_PER_SOL = 1_000_000_000;
 export const DEFAULT_CALLER_PROFIT_SHARE_BPS = 2500; // 25.00%
 
-export interface EqualThirdSplitResult {
+export interface SingleVaultSplitResult {
   grossAmountLamports: number;
-  carryInRemainderLamports: number;
-  totalPoolLamports: number;
   perVaultLamports: number;
   totalDistributedLamports: number;
   carryOutRemainderLamports: number;
 }
 
 /**
- * Pure integer-lamport equal-third splitter across 3 vaults.
- * Conservation invariant:
- *   perVaultLamports * 3 + carryOutRemainderLamports === grossAmountLamports + carryInRemainderLamports
+ * A single vault receives every lamport; no split remainder is carried forward.
  */
-export function computeEqualThirdFeeSplit(
+export function computeSingleVaultFeeSplit(
   grossAmountLamports: number,
-  carryInRemainderLamports = 0,
-): EqualThirdSplitResult {
+): SingleVaultSplitResult {
   if (!Number.isInteger(grossAmountLamports) || grossAmountLamports <= 0) {
     throw new Error(
       "grossAmountLamports must be a positive integer in lamports",
     );
   }
-  if (
-    !Number.isInteger(carryInRemainderLamports) ||
-    carryInRemainderLamports < 0 ||
-    carryInRemainderLamports > 2
-  ) {
-    throw new Error("carryInRemainderLamports must be an integer in [0, 2]");
-  }
-
-  const totalPoolLamports = grossAmountLamports + carryInRemainderLamports;
-  const perVaultLamports = Math.floor(totalPoolLamports / 3);
-  const totalDistributedLamports = perVaultLamports * 3;
-  const carryOutRemainderLamports = totalPoolLamports - totalDistributedLamports;
 
   return {
     grossAmountLamports,
-    carryInRemainderLamports,
-    totalPoolLamports,
-    perVaultLamports,
-    totalDistributedLamports,
-    carryOutRemainderLamports,
+    perVaultLamports: grossAmountLamports,
+    totalDistributedLamports: grossAmountLamports,
+    carryOutRemainderLamports: 0,
   };
 }
 
@@ -304,45 +285,102 @@ export async function getOrCreateTreasuryConfig() {
   return created!;
 }
 
-export async function ensureThreeVaults() {
-  const existing = await db
-    .select()
-    .from(vaultsTable)
-    .orderBy(asc(vaultsTable.id));
-  if (existing.length === 3) return existing;
+export async function ensureSingleVault() {
+  return db.transaction(async (tx) => {
+    let existing = await tx
+      .select()
+      .from(vaultsTable)
+      .orderBy(asc(vaultsTable.id));
 
-  const defaults = [
-    {
-      slug: "vault-1",
-      name: "Vault Alpha",
-      walletAddress: "Vau1tA1phaSo1anaMemecoinTreasury111111111111",
-      strategy: "Momentum Entry (5% per certified call)",
-      allocationPerTradeBps: 500,
-    },
-    {
-      slug: "vault-2",
-      name: "Vault Beta",
-      walletAddress: "Vau1tBetaSo1anaMemecoinTreasury2222222222222",
-      strategy: "Scaled Swing (5% per certified call)",
-      allocationPerTradeBps: 500,
-    },
-    {
-      slug: "vault-3",
-      name: "Vault Gamma",
-      walletAddress: "Vau1tGammaSo1anaMemecoinTreasury333333333333",
-      strategy: "High-Conviction Core (5% per certified call)",
-      allocationPerTradeBps: 500,
-    },
-  ];
+    if (existing.length === 0) {
+      await tx
+        .insert(vaultsTable)
+        .values({
+          slug: "vault-1",
+          name: "Solana Vault",
+          walletAddress: "Vau1tA1phaSo1anaMemecoinTreasury111111111111",
+          strategy: "Unified Solana vault (5% per certified call)",
+          allocationPerTradeBps: 500,
+          isActive: true,
+        })
+        .onConflictDoNothing({ target: vaultsTable.slug });
+      existing = await tx
+        .select()
+        .from(vaultsTable)
+        .orderBy(asc(vaultsTable.id));
+    }
 
-  for (const def of defaults) {
-    await db
-      .insert(vaultsTable)
-      .values(def)
-      .onConflictDoNothing({ target: vaultsTable.slug });
-  }
+    const primary =
+      existing.find((vault) => vault.slug === "vault-1") ??
+      existing.find((vault) => vault.isActive) ??
+      existing[0];
+    if (!primary) throw new Error("Could not create the Solana vault");
 
-  return db.select().from(vaultsTable).orderBy(asc(vaultsTable.id));
+    const totals = existing.reduce(
+      (sum, vault) => ({
+        balanceLamports: sum.balanceLamports + vault.balanceLamports,
+        allocatedLamports: sum.allocatedLamports + vault.allocatedLamports,
+        totalDepositedLamports:
+          sum.totalDepositedLamports + vault.totalDepositedLamports,
+        realizedPnlLamports:
+          sum.realizedPnlLamports + vault.realizedPnlLamports,
+        totalCallerPayoutsLamports:
+          sum.totalCallerPayoutsLamports + vault.totalCallerPayoutsLamports,
+      }),
+      {
+        balanceLamports: 0,
+        allocatedLamports: 0,
+        totalDepositedLamports: 0,
+        realizedPnlLamports: 0,
+        totalCallerPayoutsLamports: 0,
+      },
+    );
+
+    await tx
+      .update(vaultsTable)
+      .set({
+        name: "Solana Vault",
+        strategy: "Unified Solana vault (5% per certified call)",
+        isActive: true,
+        ...totals,
+      })
+      .where(eq(vaultsTable.id, primary.id));
+
+    await tx
+      .update(vaultPositionsTable)
+      .set({ vaultId: primary.id })
+      .where(sql`${vaultPositionsTable.vaultId} <> ${primary.id}`);
+    await tx
+      .update(callerPayoutsTable)
+      .set({ vaultId: primary.id })
+      .where(sql`${callerPayoutsTable.vaultId} <> ${primary.id}`);
+
+    const archivedIds = existing
+      .filter((vault) => vault.id !== primary.id)
+      .map((vault) => vault.id);
+    if (archivedIds.length > 0) {
+      await tx
+        .update(vaultsTable)
+        .set({
+          isActive: false,
+          balanceLamports: 0,
+          allocatedLamports: 0,
+          totalDepositedLamports: 0,
+          realizedPnlLamports: 0,
+          totalCallerPayoutsLamports: 0,
+        })
+        .where(inArray(vaultsTable.id, archivedIds));
+    }
+
+    await tx
+      .update(treasuryConfigTable)
+      .set({ undistributedRemainderLamports: 0, updatedAt: new Date() });
+
+    return tx
+      .select()
+      .from(vaultsTable)
+      .where(eq(vaultsTable.id, primary.id));
+  });
 }
 
 export async function recordFeeSplit(params: {
@@ -352,9 +390,9 @@ export async function recordFeeSplit(params: {
   sourceTxSignature?: string;
 }) {
   const config = await getOrCreateTreasuryConfig();
-  const vaults = await ensureThreeVaults();
-  if (vaults.length !== 3) {
-    throw new Error(`Expected 3 vaults, found ${vaults.length}`);
+  const vaults = await ensureSingleVault();
+  if (vaults.length !== 1) {
+    throw new Error(`Expected one active vault, found ${vaults.length}`);
   }
 
   const grossAmountLamports =
@@ -362,10 +400,7 @@ export async function recordFeeSplit(params: {
       ? params.amountLamports
       : Math.round((params.amountSol ?? 0) * LAMPORTS_PER_SOL);
 
-  const split = computeEqualThirdFeeSplit(
-    grossAmountLamports,
-    config.undistributedRemainderLamports,
-  );
+  const split = computeSingleVaultFeeSplit(grossAmountLamports);
 
   const allocations: VaultAllocationEntry[] = vaults.map((v) => ({
     vaultId: v.id,
@@ -400,7 +435,7 @@ export async function recordFeeSplit(params: {
       sourceLabel: params.sourceLabel,
       sourceTxSignature: params.sourceTxSignature ?? null,
       grossAmountLamports: split.grossAmountLamports,
-      carryInRemainderLamports: split.carryInRemainderLamports,
+      carryInRemainderLamports: 0,
       perVaultLamports: split.perVaultLamports,
       carryOutRemainderLamports: split.carryOutRemainderLamports,
       vaultAllocations: allocations,
@@ -437,7 +472,7 @@ export async function executeVaultBuysForCertifiedCall(callId: number): Promise<
   }
 
   const config = await getOrCreateTreasuryConfig();
-  const vaults = await ensureThreeVaults();
+  const vaults = await ensureSingleVault();
   const createdPositions: VaultPosition[] = [];
 
   for (const vault of vaults) {
@@ -617,12 +652,12 @@ export async function ensureSeededTreasuryAndDemoData(): Promise<void> {
   if (seededPromise) return seededPromise;
   seededPromise = (async () => {
     await getOrCreateTreasuryConfig();
-    await ensureThreeVaults();
+    await ensureSingleVault();
 
     const existingCallers = await db.select().from(callersTable).limit(1);
     if (existingCallers.length > 0) return;
 
-    // Seed initial Pump.fun creator fee splits into the 3 vaults
+    // Seed initial Pump.fun creator fees into the single vault.
     await recordFeeSplit({
       sourceLabel: "Pump.fun Creator Fee Batch #1 (Simulated)",
       amountSol: 45,
@@ -821,7 +856,7 @@ export async function ensureSeededTreasuryAndDemoData(): Promise<void> {
       metricsSnapshot: { totalCallsCount: 34, hitRatePct: 73.53 },
     });
 
-    // Execute simulated 3-vault buys on 2 certified calls: close one at profit (generates 25% caller payout!), keep one open
+    // Execute single-vault buys on 2 certified calls: close one at profit and keep one open.
     if (insertedSniperCalls[1]) {
       const buy1 = await executeVaultBuysForCertifiedCall(insertedSniperCalls[1].id);
       for (const pos of buy1.positions) {
@@ -837,8 +872,8 @@ export async function ensureSeededTreasuryAndDemoData(): Promise<void> {
 }
 
 export async function getTreasuryOverview() {
+  const vaults = await ensureSingleVault();
   const config = await getOrCreateTreasuryConfig();
-  const vaults = await ensureThreeVaults();
   const splits = await db
     .select()
     .from(feeSplitsTable)

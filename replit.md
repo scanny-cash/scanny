@@ -1,6 +1,6 @@
-# Solana Memecoin Scanner & 3-Vault Terminal
+# Solana Memecoin Scanner & Vault Terminal
 
-A Solana memecoin Discord scanner bot and web terminal with caller hit-rate analytics, an all-time 10-call / 60% net-positive eligibility gate with manual admin review, monetization welcome cards and private payout-wallet instructions on approval, three simulated Solana trading vaults, a 25% realized net-profit caller payout ledger, and a single Pump.fun fee-collector equal-third splitter.
+A Solana memecoin Discord scanner bot and web terminal with caller hit-rate analytics, an all-time 10-call / 60% net-positive eligibility gate with manual admin review, monetization welcome cards and private payout-wallet instructions on approval, one simulated Solana trading vault, a 25% realized net-profit caller payout ledger, and a single Pump.fun fee-collector allocation.
 
 ## User-facing copy
 
@@ -21,7 +21,7 @@ A Solana memecoin Discord scanner bot and web terminal with caller hit-rate anal
 - `artifacts/api-server/src/services/solanaScanner.ts` — Live Solana scanner (DexScreener, RugCheck, Solana RPC, Solana Tracker) and Discord embed builder
 - `artifacts/api-server/src/services/certificationEngine.ts` — all-time 10-call / ≥60% net-positive hit-rate gate, leaderboards, and manual admin approval
 - `artifacts/api-server/src/services/monetizationCard.ts` and `certificationNotifications.ts` — monetization welcome card and private Discord/Telegram delivery after admin approval
-- `artifacts/api-server/src/services/treasuryVaultEngine.ts` — Integer-lamport equal-third fee splitter, 3-vault simulated trading, and 25% realized net-profit caller payout ledger
+- `artifacts/api-server/src/services/treasuryVaultEngine.ts` — Integer-lamport single-vault fee allocation, simulated trading, and 25% realized net-profit caller payout ledger
 - `artifacts/api-server/src/services/discordBot.ts` — `discord.js` bot (`/scan`, `/x`, `/holders`, `/call`, `/pnl`, `/hitrate`, `/lb`, `/earners`, `/profile`, `/wallet`, `/vaults`, `/treasury`, `/help`, `/commands`, plus auto-CA detection and private payout-wallet replies); scans can be dismissed by their author for 15 seconds, removing that scan-history entry; mint-specific PnL uses the first available caller, auto-CA, or scan attribution
 - `artifacts/api-server/src/routes/admin.ts` — one-time Solana sign-in challenges, private caller review data, payouts, scan snapshots, and certification history
 - `artifacts/api-server/src/services/adminWalletAuth.ts` — allowlisted wallet verification, origin checks, and HttpOnly admin sessions

@@ -1000,7 +1000,7 @@ export async function executeDiscordCommand(
     if (!arg1 || !isValidSolanaAddress(arg1)) {
       return {
         command: "call",
-        content: "Usage: `/call <solana_mint_address>` — logs your call and triggers 3-vault simulated buys if certified.",
+        content: "Usage: `/call <solana_mint_address>` — logs your call and triggers a single-vault simulated buy if certified.",
       };
     }
     const result = await recordLiveScanAndCall({
@@ -1375,7 +1375,7 @@ export async function executeDiscordCommand(
             inline: false,
           },
         ],
-        footerText: "Certified callers earn 25% of realized net profit from 3 Solana vaults",
+        footerText: "Certified callers earn 25% of realized net profit from the Solana vault",
         timestamp: new Date().toISOString(),
       },
       data: { timeframe: tf, guildId, count: entries.length },
@@ -1508,10 +1508,10 @@ export async function executeDiscordCommand(
       embed: {
         title:
           cmd === "treasury"
-            ? "Pump.fun Fee Collector & Equal-Third Splitter"
-            : "Three Solana Trading Vaults (Simulation)",
+            ? "Pump.fun Fee Collector & Single-Vault Allocation"
+            : "Single Solana Trading Vault (Simulation)",
         url: "https://solscan.io",
-        description: `Fee Collector: \`${overview.config.feeCollectorWallet}\`\nSplit Rule: **Equal Thirds (33.33% each)** • Caller Share: **${overview.config.callerProfitShareBps / 100}% of Realized Net Profit**`,
+        description: `Fee Collector: \`${overview.config.feeCollectorWallet}\`\nFee Rule: **100% allocated to one vault** • Caller Share: **${overview.config.callerProfitShareBps / 100}% of Realized Net Profit**`,
         color: 0x8b5cf6,
         fields: overview.vaults.map((v) => ({
           name: `${v.name} (${v.slug})`,
@@ -1536,7 +1536,7 @@ export async function executeDiscordCommand(
       title: "Solana Memecoin Scanner & Vault Bot — Commands",
       url: "https://dexscreener.com/solana",
       description:
-        "Live Solana scanning + caller monetization across three simulated vaults (25% realized net-profit share).",
+        "Live Solana scanning + caller monetization through one simulated vault (25% realized net-profit share).",
       color: 0x06b6d4,
       fields: [
         {
@@ -1548,13 +1548,13 @@ export async function executeDiscordCommand(
         {
           name: "Caller Analytics, PnL & Certification",
           value:
-            "`/call <mint>` — Log a call (triggers 3-vault buy if certified)\n📝 Add thesis on a call — Submit or update your coin thesis\n`/pnl [mint]` — Live coin PnL; mint lookups use the first caller's entry and attribution\n`/hitrate` — Check your 30-day hit rate\n`/lb [7d|30d|all]` — Top callers by hit rate and return\n`/earners [7d|30d|all]` — Top recorded caller payouts\n`/profile [user]` — Check certification gate progress\n`/wallet [address]` — Privately set or check your payout wallet\n`/theses [mint]` — Admin-only thesis review",
+            "`/call <mint>` — Log a call (triggers a single-vault buy if certified)\n📝 Add thesis on a call — Submit or update your coin thesis\n`/pnl [mint]` — Live coin PnL; mint lookups use the first caller's entry and attribution\n`/hitrate` — Check your 30-day hit rate\n`/lb [7d|30d|all]` — Top callers by hit rate and return\n`/earners [7d|30d|all]` — Top recorded caller payouts\n`/profile [user]` — Check certification gate progress\n`/wallet [address]` — Privately set or check your payout wallet\n`/theses [mint]` — Admin-only thesis review",
           inline: false,
         },
         {
-          name: "3-Vault Treasury",
+          name: "Single-Vault Treasury",
           value:
-            "`/vaults` — Live balances, PnL, and 25% caller payouts\n`/treasury` — Pump.fun fee-collector equal-third split status",
+            "`/vaults` — Live balance, PnL, and 25% caller payouts\n`/treasury` — Pump.fun fee-collector allocation status",
           inline: false,
         },
         {
@@ -1673,7 +1673,7 @@ export const SLASH_COMMANDS = [
     ),
   new SlashCommandBuilder()
     .setName("call")
-    .setDescription("Log a memecoin call (triggers 3-vault simulated buy if certified)")
+    .setDescription("Log a memecoin call (triggers a single-vault simulated buy if certified)")
     .addStringOption((opt) =>
       opt.setName("mint").setDescription("Solana token mint address").setRequired(true),
     ),
@@ -1729,10 +1729,10 @@ export const SLASH_COMMANDS = [
     ),
   new SlashCommandBuilder()
     .setName("vaults")
-    .setDescription("View the 3 Solana vaults, PnL, and 25% caller payouts"),
+    .setDescription("View the Solana vault, PnL, and 25% caller payouts"),
   new SlashCommandBuilder()
     .setName("treasury")
-    .setDescription("View Pump.fun fee-collector wallet and equal-third splits"),
+    .setDescription("View Pump.fun fee-collector wallet and single-vault allocation"),
   new SlashCommandBuilder()
     .setName("theses")
     .setDescription("Admin: review submitted coin theses")

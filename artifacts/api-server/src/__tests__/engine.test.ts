@@ -45,7 +45,7 @@ import {
   evaluateCallerCertification,
 } from "../services/certificationEngine";
 import {
-  computeEqualThirdFeeSplit,
+  computeSingleVaultFeeSplit,
   computeSimulatedCloseAndPayout,
   computeSimulatedEntry,
   rankCallerEarnings,
@@ -1372,38 +1372,17 @@ describe("M2: Caller Certification Gate & Leaderboards", () => {
   });
 });
 
-describe("M3: Equal-Third Fee Splitter & 25% Realized Net-Profit Payout Accounting", () => {
-  it("splits incoming Pump.fun creator fees into exact equal thirds with lamport remainder conservation", () => {
-    // Divisible case: 30 SOL -> 10 SOL each, 0 remainder
-    const exact = computeEqualThirdFeeSplit(30 * LAMPORTS_PER_SOL, 0);
-    expect(exact.perVaultLamports).toBe(10 * LAMPORTS_PER_SOL);
-    expect(exact.carryOutRemainderLamports).toBe(0);
-    expect(exact.perVaultLamports * 3 + exact.carryOutRemainderLamports).toBe(
-      30 * LAMPORTS_PER_SOL,
+describe("M3: Single-Vault Fee Allocation & 25% Realized Net-Profit Payout Accounting", () => {
+  it("allocates every incoming lamport to the one vault without a remainder", () => {
+    const split = computeSingleVaultFeeSplit(1_000_000_001);
+    expect(split.perVaultLamports).toBe(1_000_000_001);
+    expect(split.totalDistributedLamports).toBe(1_000_000_001);
+    expect(split.carryOutRemainderLamports).toBe(0);
+    expect(split.perVaultLamports + split.carryOutRemainderLamports).toBe(
+      split.grossAmountLamports,
     );
-
-    // Non-divisible sequence: 3 consecutive 1 SOL splits (1_000_000_000 lamports each)
-    const s1 = computeEqualThirdFeeSplit(1 * LAMPORTS_PER_SOL, 0);
-    expect(s1.perVaultLamports).toBe(333_333_333);
-    expect(s1.carryOutRemainderLamports).toBe(1);
-
-    const s2 = computeEqualThirdFeeSplit(
-      1 * LAMPORTS_PER_SOL,
-      s1.carryOutRemainderLamports,
-    );
-    expect(s2.perVaultLamports).toBe(333_333_333);
-    expect(s2.carryOutRemainderLamports).toBe(2);
-
-    const s3 = computeEqualThirdFeeSplit(
-      1 * LAMPORTS_PER_SOL,
-      s2.carryOutRemainderLamports,
-    );
-    expect(s3.perVaultLamports).toBe(333_333_334);
-    expect(s3.carryOutRemainderLamports).toBe(0);
-
-    // Across all 3 splits, each vault got exact 1_000_000_000 lamports (1 SOL), 0 lamports lost!
-    expect(s1.perVaultLamports + s2.perVaultLamports + s3.perVaultLamports).toBe(
-      1 * LAMPORTS_PER_SOL,
+    expect(() => computeSingleVaultFeeSplit(0)).toThrow(
+      "grossAmountLamports must be a positive integer in lamports",
     );
   });
 

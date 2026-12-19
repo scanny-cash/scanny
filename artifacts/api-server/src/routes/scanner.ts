@@ -39,7 +39,7 @@ import {
 
 const router: IRouter = Router();
 
-// Ensure demo data & 3 vaults exist on first request
+// Ensure demo data & the single Solana vault exist on first request
 router.use(async (_req, _res, next) => {
   try {
     await ensureSeededTreasuryAndDemoData();

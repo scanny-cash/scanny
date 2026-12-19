@@ -240,7 +240,7 @@ export default function App() {
         const bought = json.vaultBuy?.executed;
         setActionMsg(
           bought
-            ? `Call logged for $${json.scan.symbol} — 3-Vault simulated buy executed (${json.vaultBuy.positions.length} vaults).`
+            ? `Call logged for $${json.scan.symbol} — single-vault simulated buy executed.`
             : `Call logged for $${json.scan.symbol} (analytics-only — caller not certified yet).`,
         );
         await loadAll();
@@ -313,7 +313,7 @@ export default function App() {
       return;
     }
     setActionMsg(
-      `Split ${feeAmountSol} SOL into equal thirds (${lamportsToSolStr(json.split.perVaultLamports)} per vault, ${json.split.carryOutRemainderLamports} lamports carry-out).`,
+      `Added ${lamportsToSolStr(json.split.perVaultLamports)} SOL to the single Solana vault.`,
     );
     await loadAll();
   }
@@ -329,10 +329,10 @@ export default function App() {
             </div>
             <div>
               <h1 className="text-base font-bold tracking-tight text-white sm:text-lg">
-                Solana Memecoin Scanner & 3-Vault Terminal
+                Solana Memecoin Scanner & Vault Terminal
               </h1>
               <p className="text-xs text-slate-400">
-                Live Scanner • Certified Caller 25% Profit Share • Pump.fun Equal-Third Treasury
+                Live Scanner • Certified Caller 25% Profit Share • Single-Vault Treasury
               </p>
             </div>
           </div>
@@ -340,7 +340,7 @@ export default function App() {
           <div className="flex items-center gap-2.5">
             <span className="inline-flex items-center gap-1.5 rounded-full border border-cyan-500/30 bg-cyan-500/10 px-3 py-1 text-xs font-medium text-cyan-300">
               <Activity className="h-3.5 w-3.5" />
-              Live Scans / Simulated Vaults
+              Live Scans / Single Solana Vault
             </span>
             <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-700 bg-slate-800/70 px-3 py-1 text-xs font-medium text-slate-300">
               <Terminal className="h-3.5 w-3.5 text-emerald-400" />
@@ -366,7 +366,7 @@ export default function App() {
         <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4">
             <div className="flex items-center justify-between text-xs text-slate-400">
-              <span>3-Vault Available SOL</span>
+              <span>Vault Available SOL</span>
               <Vault className="h-4 w-4 text-emerald-400" />
             </div>
             <div className="mt-2 font-mono text-xl font-bold text-white">
@@ -379,14 +379,14 @@ export default function App() {
 
           <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4">
             <div className="flex items-center justify-between text-xs text-slate-400">
-              <span>Pump.fun Fees Split</span>
+              <span>Pump.fun Fees Allocated</span>
               <Split className="h-4 w-4 text-violet-400" />
             </div>
             <div className="mt-2 font-mono text-xl font-bold text-white">
               {fmtSol(overview?.treasury.totals.totalDepositedSol)}
             </div>
             <div className="mt-1 text-xs text-slate-400">
-              Equal thirds • {overview?.treasury.totals.undistributedRemainderLamports ?? 0} lamports carry
+              Single vault • {overview?.treasury.totals.undistributedRemainderLamports ?? 0} lamports carry
             </div>
           </div>
 
@@ -437,8 +437,8 @@ export default function App() {
           {[
             { id: "scanner", label: "Live Scanner & Discord Bot", icon: Search },
             { id: "leaderboard", label: "Leaderboards & Certification", icon: Users },
-            { id: "vaults", label: "3 Solana Vaults & Positions", icon: Vault },
-            { id: "treasury", label: "Pump.fun Fee Splitter & Payouts", icon: Split },
+            { id: "vaults", label: "Solana Vault & Positions", icon: Vault },
+            { id: "treasury", label: "Pump.fun Fees & Payouts", icon: Split },
             { id: "admin", label: "Caller Admin", icon: ShieldCheck },
           ].map((tab) => {
             const Icon = tab.icon;
@@ -785,10 +785,10 @@ export default function App() {
           </div>
         )}
 
-        {/* TAB 3: THREE SOLANA VAULTS & POSITIONS */}
+        {/* TAB 3: SINGLE SOLANA VAULT & POSITIONS */}
         {activeTab === "vaults" && (
           <div className="mt-6 space-y-6">
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+            <div className="grid grid-cols-1 gap-4">
               {vaults.map((v) => (
                 <div
                   key={v.id}
@@ -797,7 +797,7 @@ export default function App() {
                   <div className="flex items-center justify-between">
                     <h3 className="text-base font-bold text-white">{v.name}</h3>
                     <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-mono text-emerald-300">
-                      1/3 Share
+                      Single SOL Vault
                     </span>
                   </div>
                   <p className="mt-1 font-mono text-[11px] text-slate-400 truncate">
@@ -935,7 +935,7 @@ export default function App() {
           </div>
         )}
 
-        {/* TAB 4: PUMP.FUN TREASURY & FEE SPLITTER */}
+        {/* TAB 4: PUMP.FUN TREASURY & FEE ALLOCATION */}
         {activeTab === "treasury" && (
           <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-12">
             <div className="space-y-4 lg:col-span-5">
@@ -944,7 +944,7 @@ export default function App() {
                   Pump.fun Fee Collector Wallet
                 </h2>
                 <p className="mt-1 text-xs text-slate-400">
-                  All creator fees from the upcoming Pump.fun token route into this single collector wallet and split in exact integer-lamport equal thirds across Vault Alpha, Vault Beta, and Vault Gamma.
+                  All creator fees from the Pump.fun collector are allocated to this single Solana vault in exact integer lamports.
                 </p>
                 <div className="mt-3 rounded-lg border border-slate-700 bg-slate-950 p-3 font-mono text-xs text-emerald-300 break-all">
                   {overview?.treasury.config.feeCollectorWallet}
@@ -978,7 +978,7 @@ export default function App() {
                     type="submit"
                     className="w-full rounded-lg bg-violet-500 px-4 py-2 text-xs font-semibold text-white hover:bg-violet-400 transition"
                   >
-                    Simulate Equal-Third Split Across 3 Vaults
+                    Allocate Fees to One Vault
                   </button>
                 </form>
               </div>
@@ -988,7 +988,7 @@ export default function App() {
               <div className="rounded-xl border border-slate-800 bg-slate-900/60 overflow-x-auto">
                 <div className="border-b border-slate-800 px-5 py-3">
                   <h3 className="text-sm font-semibold text-white">
-                    Equal-Third Fee Split Ledger
+                    Single-Vault Fee Allocation Ledger
                   </h3>
                 </div>
                 <table className="w-full text-left text-xs">
@@ -996,7 +996,7 @@ export default function App() {
                     <tr>
                       <th className="px-4 py-2.5">Batch</th>
                       <th className="px-4 py-2.5">Gross In</th>
-                      <th className="px-4 py-2.5">Per Vault (1/3)</th>
+                      <th className="px-4 py-2.5">Per Vault</th>
                       <th className="px-4 py-2.5">Carry Rem.</th>
                     </tr>
                   </thead>
