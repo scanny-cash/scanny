@@ -26,17 +26,29 @@ export interface PnlCardData {
   chartEndTimeSec?: number;
 }
 
+export interface EarningsCardData {
+  amountUsd: number;
+  paidAt?: Date | string;
+  isTotal?: boolean;
+  payoutCount?: number;
+}
+
 const CARD_WIDTH = 1200;
 const CARD_HEIGHT = 675;
 const pnlBackgroundPath = resolve(
   process.cwd(),
   "assets/pnl-card-background.jpg",
 );
+const earningsBackgroundPath = resolve(
+  process.cwd(),
+  "assets/earnings-card-background.jpg",
+);
 const pnlFontPath = resolve(
   process.cwd(),
   "assets/fonts/DynaPuff-variable.ttf",
 );
 let pnlBackgroundPromise: Promise<string> | undefined;
+let earningsBackgroundPromise: Promise<string> | undefined;
 const MAX_CALLER_AVATAR_BYTES = 1_000_000;
 const MAX_TOKEN_IMAGE_BYTES = 2_000_000;
 const MAX_TOKEN_IMAGE_REDIRECTS = 3;
@@ -332,13 +344,22 @@ export function buildPnlCandlestickChartMarkup(
 }
 
 async function getPnlBackgroundDataUri(): Promise<string> {
-  pnlBackgroundPromise ??= readFile(pnlBackgroundPath).then((image) => {
+  pnlBackgroundPromise ??= readBackgroundDataUri(pnlBackgroundPath);
+  return pnlBackgroundPromise;
+}
+
+async function getEarningsBackgroundDataUri(): Promise<string> {
+  earningsBackgroundPromise ??= readBackgroundDataUri(earningsBackgroundPath);
+  return earningsBackgroundPromise;
+}
+
+async function readBackgroundDataUri(path: string): Promise<string> {
+  return readFile(path).then((image) => {
     if (image.length === 0) {
-      throw new Error(`PnL card background is empty: ${pnlBackgroundPath}`);
+      throw new Error(`Card background is empty: ${path}`);
     }
     return `data:image/jpeg;base64,${image.toString("base64")}`;
   });
-  return pnlBackgroundPromise;
 }
 
 async function getTokenAvatarDataUri(data: PnlCardData): Promise<string | null> {
@@ -597,6 +618,79 @@ export async function generatePnlCardImage(data: PnlCardData): Promise<Buffer> {
     callerAvatarDataUri,
     tokenAvatarDataUri,
   );
+  return new Resvg(svg, {
+    fitTo: { mode: "width", value: CARD_WIDTH },
+    font: {
+      loadSystemFonts: true,
+      fontFiles: [pnlFontPath],
+      defaultFontFamily: "DynaPuff",
+    },
+  }).render().asPng();
+}
+
+function buildEarningsCardSvg(
+  data: EarningsCardData,
+  backgroundDataUri: string,
+): string {
+  if (!Number.isFinite(data.amountUsd) || data.amountUsd < 0) {
+    throw new Error("Earnings card amount must be a finite, non-negative USD value.");
+  }
+  const amount = `$${data.amountUsd.toLocaleString("en-US", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
+  const amountFontSize = Math.min(
+    142,
+    Math.max(76, Math.floor(700 / Math.max(4, amount.length * 0.62))),
+  );
+  const headline = data.isTotal
+    ? "TOTAL EARNED"
+    : `ON ${formatEarningsDate(data.paidAt)}, YOU EARNED`;
+  const payoutCount =
+    data.isTotal && Number.isFinite(data.payoutCount) && (data.payoutCount ?? 0) > 0
+      ? `${data.payoutCount} MANUAL PAYOUT${data.payoutCount === 1 ? "" : "S"}`
+      : "";
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${CARD_WIDTH}" height="${CARD_HEIGHT}" viewBox="0 0 ${CARD_WIDTH} ${CARD_HEIGHT}">
+  <defs>
+    <linearGradient id="earningsRightShade" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#0b0d10" stop-opacity="0" />
+      <stop offset=".34" stop-color="#111318" stop-opacity=".36" />
+      <stop offset="1" stop-color="#111318" stop-opacity=".78" />
+    </linearGradient>
+    <style>
+      text { font-family: "DynaPuff", "DejaVu Sans", Arial, sans-serif; font-weight: 700; }
+      .outlined { paint-order: stroke; stroke: #14161a; stroke-width: 3px; stroke-linejoin: round; }
+      .earnedAmount { paint-order: stroke fill; stroke: #14351f; stroke-width: 5px; stroke-linejoin: round; }
+    </style>
+  </defs>
+  <image href="${backgroundDataUri}" x="0" y="0" width="${CARD_WIDTH}" height="${CARD_HEIGHT}" preserveAspectRatio="xMidYMid slice" />
+  <rect width="${CARD_WIDTH}" height="${CARD_HEIGHT}" fill="#0c0e12" opacity=".10" />
+  <rect x="330" y="0" width="870" height="${CARD_HEIGHT}" fill="url(#earningsRightShade)" />
+  <text x="1140" y="217" text-anchor="end" fill="#f2f4f7" font-size="34" letter-spacing="1" class="outlined">${escapeXml(headline)}</text>
+  <text x="1140" y="390" text-anchor="end" fill="#57f08a" font-size="${amountFontSize}" letter-spacing="-2" class="earnedAmount">${escapeXml(amount)}</text>
+  ${payoutCount ? `<text x="1140" y="450" text-anchor="end" fill="#f2f4f7" font-size="25" letter-spacing="1" class="outlined">${escapeXml(payoutCount)}</text>` : ""}
+  <text x="1140" y="621" text-anchor="end" fill="#f2f4f7" font-size="20" class="outlined">SCANNY CALLER REWARDS</text>
+  </svg>`;
+}
+
+function formatEarningsDate(value: Date | string | undefined): string {
+  if (!value) return "DATE UNAVAILABLE";
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return "DATE UNAVAILABLE";
+  return new Intl.DateTimeFormat("en-US", {
+    month: "2-digit",
+    day: "2-digit",
+    year: "2-digit",
+    timeZone: "UTC",
+  }).format(date);
+}
+
+export async function generateEarningsCardImage(
+  data: EarningsCardData,
+): Promise<Buffer> {
+  const backgroundDataUri = await getEarningsBackgroundDataUri();
+  const svg = buildEarningsCardSvg(data, backgroundDataUri);
   return new Resvg(svg, {
     fitTo: { mode: "width", value: CARD_WIDTH },
     font: {

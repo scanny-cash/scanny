@@ -1,1 +1,2 @@
 - [Resvg WebP rendering limitation](resvg-webp-limitation.md) — `@resvg/resvg-js` silently skips `data:image/webp` in SVG `<image>` tags; always request and accept only PNG/JPEG.
+- [Manual payout announcements](manual-payout-announcements.md) — Announce caller earnings only after an admin confirms the manual transfer, in the payout's originating bot chat.
