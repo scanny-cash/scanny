@@ -351,14 +351,6 @@ function buildPnlCardSvg(
       <stop offset=".34" stop-color="#111318" stop-opacity=".36" />
       <stop offset="1" stop-color="#111318" stop-opacity=".78" />
     </linearGradient>
-    <linearGradient id="metallicHero" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#ffffff" />
-      <stop offset=".22" stop-color="#dfe4ea" />
-      <stop offset=".44" stop-color="#8d96a0" />
-      <stop offset=".54" stop-color="#f7f9fb" />
-      <stop offset=".78" stop-color="#bfc7d0" />
-      <stop offset="1" stop-color="#767f8a" />
-    </linearGradient>
     <linearGradient id="metallicInline" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#ffffff" />
       <stop offset=".35" stop-color="#cfd6de" />
@@ -386,7 +378,7 @@ function buildPnlCardSvg(
     : `<text x="600" y="54" text-anchor="middle" fill="#ffffff" font-size="24" class="outlined">${safeTokenInitials}</text>`}
   <text x="1116" y="132" text-anchor="end" fill="#ffffff" font-size="${titleSize}" class="outlined">${tokenName}</text>
   <text x="1114" y="178" text-anchor="end" fill="#ffffff" font-size="25" letter-spacing="3" class="outlined">$${tokenSymbol}</text>
-  <text x="1114" y="344" text-anchor="end" fill="url(#metallicHero)" font-size="${heroSize}" letter-spacing="-3" class="heroMultiplier">${safeHeroMultiplier}</text>
+  <text x="1114" y="344" text-anchor="end" fill="#ffffff" font-size="${heroSize}" letter-spacing="-3" class="heroMultiplier">${safeHeroMultiplier}</text>
   <text x="1110" y="411" text-anchor="end" fill="#f2f4f7" font-size="${callLineSize}" class="outlined">${callLineMarkup}</text>
   <text x="1110" y="458" text-anchor="end" fill="#ffffff" font-size="${currentAndPeakSize}" class="outlined">${escapeXml(currentAndPeak)}</text>
   <line x1="680" y1="482" x2="1110" y2="482" stroke="url(#metallicInline)" stroke-opacity=".68" stroke-width="2" />
