@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { Resvg } from "@resvg/resvg-js";
+import { logger } from "../lib/logger";
 import { PNL_CANDLE_COUNT, type PnlChartCandle } from "./marketChart";
 
 export interface PnlCardData {
@@ -36,6 +37,132 @@ const pnlFontPath = resolve(
 let pnlBackgroundPromise: Promise<string> | undefined;
 const MAX_CALLER_AVATAR_BYTES = 1_000_000;
 const MAX_TOKEN_IMAGE_BYTES = 2_000_000;
+const MAX_TOKEN_IMAGE_REDIRECTS = 3;
+const TOKEN_IMAGE_HOSTS = new Set([
+  "arweave.net",
+  "cf-ipfs.com",
+  "dweb.link",
+  "gateway.pinata.cloud",
+  "ipfs.io",
+  "nftstorage.link",
+  "pump.fun",
+  "pump.mypinata.cloud",
+  "shdw-drive.genesysgo.net",
+]);
+
+function isAllowedTokenImageHost(hostname: string): boolean {
+  return (
+    hostname === "dexscreener.com" ||
+    hostname.endsWith(".dexscreener.com") ||
+    hostname.endsWith(".pump.fun") ||
+    hostname.endsWith(".ipfs.dweb.link") ||
+    hostname.endsWith(".ipfs.nftstorage.link") ||
+    TOKEN_IMAGE_HOSTS.has(hostname)
+  );
+}
+
+export function normalizeTokenImageUrl(value: string): URL | null {
+  const trimmed = value.trim();
+  let candidate = trimmed;
+
+  if (/^ipfs:\/\//i.test(trimmed)) {
+    const ipfsPath = trimmed.slice("ipfs://".length).replace(/^ipfs\//i, "");
+    if (!ipfsPath) return null;
+    candidate = `https://ipfs.io/ipfs/${ipfsPath}`;
+  } else if (/^ar:\/\//i.test(trimmed)) {
+    const arweavePath = trimmed.slice("ar://".length);
+    if (!arweavePath) return null;
+    candidate = `https://arweave.net/${arweavePath}`;
+  }
+
+  try {
+    const url = new URL(candidate);
+    if (
+      url.protocol !== "https:" ||
+      url.username ||
+      url.password ||
+      !isAllowedTokenImageHost(url.hostname)
+    ) {
+      return null;
+    }
+    return url;
+  } catch {
+    return null;
+  }
+}
+
+async function fetchTokenImage(url: URL): Promise<Response> {
+  const signal = AbortSignal.timeout(2500);
+  const redirectStatuses = new Set([301, 302, 303, 307, 308]);
+
+  for (let redirects = 0; redirects <= MAX_TOKEN_IMAGE_REDIRECTS; redirects += 1) {
+    const response = await fetch(url, {
+      signal,
+      redirect: "manual",
+      headers: { Accept: "image/png,image/jpeg,image/webp" },
+    });
+    if (!redirectStatuses.has(response.status)) return response;
+
+    const location = response.headers.get("location");
+    await response.body?.cancel();
+    if (!location || redirects === MAX_TOKEN_IMAGE_REDIRECTS) {
+      throw new Error("Token image exceeded the redirect limit.");
+    }
+
+    const redirectedUrl = normalizeTokenImageUrl(new URL(location, url).href);
+    if (!redirectedUrl) {
+      throw new Error("Token image redirected to an unsupported host.");
+    }
+    url = redirectedUrl;
+  }
+
+  throw new Error("Token image exceeded the redirect limit.");
+}
+
+async function readTokenImageWithinLimit(
+  response: Response,
+): Promise<Buffer | null> {
+  if (!response.body) return null;
+
+  const reader = response.body.getReader();
+  const chunks: Buffer[] = [];
+  let totalBytes = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      totalBytes += value.byteLength;
+      if (totalBytes > MAX_TOKEN_IMAGE_BYTES) {
+        await reader.cancel();
+        return null;
+      }
+      chunks.push(Buffer.from(value));
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  return totalBytes > 0 ? Buffer.concat(chunks, totalBytes) : null;
+}
+
+function imageMatchesContentType(image: Buffer, contentType: string): boolean {
+  if (contentType === "image/png") {
+    return image.subarray(0, 8).equals(
+      Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    );
+  }
+  if (contentType === "image/jpeg") {
+    return image.length >= 3 && image[0] === 0xff && image[1] === 0xd8 && image[2] === 0xff;
+  }
+  if (contentType === "image/webp") {
+    return (
+      image.length >= 12 &&
+      image.toString("ascii", 0, 4) === "RIFF" &&
+      image.toString("ascii", 8, 12) === "WEBP"
+    );
+  }
+  return false;
+}
 
 function escapeXml(value: string): string {
   return value
@@ -215,38 +342,75 @@ async function getTokenAvatarDataUri(data: PnlCardData): Promise<string | null> 
 
   if (!data.tokenImageUrl) return null;
 
+  const url = normalizeTokenImageUrl(data.tokenImageUrl);
+  if (!url) {
+    let imageHost = "invalid";
+    try {
+      imageHost = new URL(data.tokenImageUrl).hostname || imageHost;
+    } catch {
+      // Keep the invalid marker for malformed URLs.
+    }
+    logger.warn(
+      { tokenSymbol: data.tokenSymbol, imageHost },
+      "Skipped unsupported PnL token image URL",
+    );
+    return null;
+  }
+
   try {
-    const url = new URL(data.tokenImageUrl);
-    if (
-      url.protocol !== "https:" ||
-      url.username ||
-      url.password ||
-      (url.hostname !== "dexscreener.com" &&
-        !url.hostname.endsWith(".dexscreener.com"))
-    ) {
+    const response = await fetchTokenImage(url);
+    if (!response.ok) {
+      logger.warn(
+        { tokenSymbol: data.tokenSymbol, imageHost: url.hostname, status: response.status },
+        "PnL token image request failed",
+      );
       return null;
     }
-
-    const response = await fetch(url, {
-      signal: AbortSignal.timeout(2500),
-      redirect: "error",
-      headers: { Accept: "image/png,image/jpeg,image/webp" },
-    });
-    if (!response.ok) return null;
-    const contentType = response.headers.get("content-type")?.split(";")[0]?.trim();
+    const contentType = response.headers
+      .get("content-type")
+      ?.split(";")[0]
+      ?.trim()
+      .toLowerCase();
     if (
       !contentType ||
       !["image/png", "image/jpeg", "image/webp"].includes(contentType)
     ) {
+      logger.warn(
+        { tokenSymbol: data.tokenSymbol, imageHost: url.hostname, contentType },
+        "PnL token image returned an unsupported content type",
+      );
       return null;
     }
     const declaredLength = Number(response.headers.get("content-length") ?? 0);
-    if (declaredLength > MAX_TOKEN_IMAGE_BYTES) return null;
+    if (declaredLength > MAX_TOKEN_IMAGE_BYTES) {
+      logger.warn(
+        { tokenSymbol: data.tokenSymbol, imageHost: url.hostname, declaredLength },
+        "PnL token image exceeded the size limit",
+      );
+      return null;
+    }
 
-    const image = new Uint8Array(await response.arrayBuffer());
-    if (image.length === 0 || image.length > MAX_TOKEN_IMAGE_BYTES) return null;
-    return `data:${contentType};base64,${Buffer.from(image).toString("base64")}`;
-  } catch {
+    const image = await readTokenImageWithinLimit(response);
+    if (!image) {
+      logger.warn(
+        { tokenSymbol: data.tokenSymbol, imageHost: url.hostname },
+        "PnL token image was empty or exceeded the size limit",
+      );
+      return null;
+    }
+    if (!imageMatchesContentType(image, contentType)) {
+      logger.warn(
+        { tokenSymbol: data.tokenSymbol, imageHost: url.hostname, contentType },
+        "PnL token image data did not match its content type",
+      );
+      return null;
+    }
+    return `data:${contentType};base64,${image.toString("base64")}`;
+  } catch (err) {
+    logger.warn(
+      { err, tokenSymbol: data.tokenSymbol, imageHost: url.hostname },
+      "PnL token image could not be loaded",
+    );
     return null;
   }
 }

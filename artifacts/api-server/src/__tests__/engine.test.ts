@@ -1,3 +1,5 @@
+import { readFile } from "node:fs/promises";
+import { resolve } from "node:path";
 import { describe, it, expect, vi } from "vitest";
 import { db } from "@workspace/db";
 import {
@@ -47,6 +49,7 @@ import {
 import {
   buildPnlCandlestickChartMarkup,
   generatePnlCardImage,
+  normalizeTokenImageUrl,
   normalizePnlCandles,
 } from "../services/pnlCard";
 import { mergePreAndPostMigrationCandles } from "../services/marketChart";
@@ -553,6 +556,65 @@ describe("Discord commands list", () => {
 });
 
 describe("shareable PnL cards", () => {
+  it("normalizes common token image URLs and rejects unsafe hosts", () => {
+    expect(normalizeTokenImageUrl("ipfs://QmTokenImage/logo.png")?.href).toBe(
+      "https://ipfs.io/ipfs/QmTokenImage/logo.png",
+    );
+    expect(normalizeTokenImageUrl("ar://TokenImageId/logo.png")?.href).toBe(
+      "https://arweave.net/TokenImageId/logo.png",
+    );
+    expect(
+      normalizeTokenImageUrl("https://cdn.dexscreener.com/token/logo.png")?.href,
+    ).toBe("https://cdn.dexscreener.com/token/logo.png");
+    expect(normalizeTokenImageUrl("http://ipfs.io/ipfs/QmTokenImage")).toBeNull();
+    expect(normalizeTokenImageUrl("https://127.0.0.1/private.png")).toBeNull();
+    expect(normalizeTokenImageUrl("https://images.example.com/logo.png")).toBeNull();
+  });
+
+  it("loads token images from IPFS through an allowed HTTPS redirect", async () => {
+    const imageFixture = await readFile(
+      resolve(process.cwd(), "assets/pnl-card-background.jpg"),
+    );
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(null, {
+          status: 302,
+          headers: {
+            location: "https://gateway.pinata.cloud/ipfs/token/logo.jpg",
+          },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(imageFixture, {
+          status: 200,
+          headers: { "content-type": "image/jpeg" },
+        }),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    try {
+      const image = await generatePnlCardImage({
+        tokenName: "Token",
+        tokenSymbol: "TKN",
+        tokenImageUrl: "ipfs://QmTokenImage/logo.jpg",
+        peakMultiplier: "2.00",
+        entryMarketCap: "$10K",
+        currentMarketCap: "$20K",
+        peakMarketCap: "$25K",
+        trackingLabel: "Called",
+        callAge: "1h",
+        caller: "Caller (@caller)",
+        referralCode: "caller",
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(image.readUInt32BE(16)).toBe(1200);
+      expect(image.readUInt32BE(20)).toBe(675);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("builds a rounded 45-candle market-cap chart with wicks", () => {
     const chartStartTimeSec = 1_998_000;
     const chartEndTimeSec = chartStartTimeSec + 45 * 60;
