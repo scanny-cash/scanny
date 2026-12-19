@@ -554,7 +554,7 @@ function buildPnlCardSvg(
       <circle cx="${callerAvatarCenterX}" cy="536" r="22" />
     </clipPath>
     <clipPath id="tokenAvatarClip">
-      <circle cx="600" cy="46" r="34" />
+      <rect x="565" y="11" width="70" height="70" rx="5" />
     </clipPath>
     <style>
       text { font-family: "DynaPuff", "DejaVu Sans", Arial, sans-serif; font-weight: 700; }
@@ -565,9 +565,9 @@ function buildPnlCardSvg(
   <image href="${backgroundDataUri}" x="0" y="0" width="${CARD_WIDTH}" height="${CARD_HEIGHT}" preserveAspectRatio="xMidYMid slice" />
   <rect width="${CARD_WIDTH}" height="${CARD_HEIGHT}" fill="#0c0e12" opacity=".12" />
   <rect x="330" y="0" width="870" height="${CARD_HEIGHT}" fill="url(#rightShade)" />
-  <circle cx="600" cy="46" r="39" fill="#16181d" stroke="url(#metallicInline)" stroke-width="3" />
+  <rect x="562" y="8" width="76" height="76" rx="8" fill="#16181d" stroke="url(#metallicInline)" stroke-width="3" />
   ${tokenAvatarDataUri
-    ? `<image href="${tokenAvatarDataUri}" x="566" y="12" width="68" height="68" preserveAspectRatio="xMidYMid slice" clip-path="url(#tokenAvatarClip)" />`
+    ? `<image href="${tokenAvatarDataUri}" x="565" y="11" width="70" height="70" preserveAspectRatio="xMidYMid meet" clip-path="url(#tokenAvatarClip)" />`
     : `<text x="600" y="54" text-anchor="middle" fill="#ffffff" font-size="24" class="outlined">${safeTokenInitials}</text>`}
   <text x="1116" y="132" text-anchor="end" fill="#ffffff" font-size="${titleSize}" class="outlined">${tokenName}</text>
   <text x="1114" y="178" text-anchor="end" fill="#ffffff" font-size="25" letter-spacing="3" class="outlined">$${tokenSymbol}</text>
@@ -581,7 +581,7 @@ function buildPnlCardSvg(
     : `<text x="${callerAvatarCenterX}" y="544" text-anchor="middle" fill="#ffffff" font-size="22" class="outlined">${escapeXml(caller.slice(1, 2).toUpperCase() || "?")}</text>`}
   <text x="${callerTextX}" y="548" fill="#ffffff" font-size="${callerFontSize}" class="outlined">${caller}</text>
   <text x="60" y="621" text-anchor="start" fill="#ffffff" font-size="20" class="outlined">Get paid to call coins on solana for FREE!</text>
-  <text x="1140" y="621" text-anchor="end" fill="#f2f4f7" font-size="18" class="outlined">25% earnings bonus with <tspan fill="url(#metallicInline)" style="fill:url(#metallicInline)">Usescan.bot/${referralCode}</tspan></text>
+  <text x="1140" y="621" text-anchor="end" fill="#f2f4f7" font-size="18" class="outlined">25% earnings bonus with <tspan fill="url(#metallicInline)" style="fill:url(#metallicInline)">Scanny.bot/${referralCode}</tspan></text>
   </svg>`;
 }
 
