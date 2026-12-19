@@ -254,8 +254,9 @@ describe("private Discord wallet replies", () => {
 });
 
 describe("scan dismissal", () => {
-  it("allows dismissal through 30 seconds, but not after", () => {
+  it("allows dismissal through 15 seconds, but not after", () => {
     const createdAt = 1_000_000;
+    expect(SCAN_DISMISS_WINDOW_MS).toBe(15_000);
     expect(canDismissScan(createdAt, createdAt + SCAN_DISMISS_WINDOW_MS)).toBe(
       true,
     );

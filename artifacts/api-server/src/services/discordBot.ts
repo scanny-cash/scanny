@@ -78,7 +78,7 @@ export interface BotCommandResult {
 }
 
 let activeDiscordClient: Client | null = null;
-export const SCAN_DISMISS_WINDOW_MS = 30_000;
+export const SCAN_DISMISS_WINDOW_MS = 15_000;
 
 export function canDismissScan(
   messageCreatedAt: number,
@@ -1244,7 +1244,6 @@ function toDiscordActionRow(
         .setCustomId(
           `scan:dismiss:${scan.mint}:${scanHistoryId ?? ""}`,
         )
-        .setLabel("Dismiss (30s)")
         .setEmoji("❌")
         .setStyle(ButtonStyle.Danger),
     );
@@ -1754,7 +1753,7 @@ async function handleScanButton(interaction: ButtonInteraction): Promise<void> {
   if (action === "dismiss") {
     if (!canDismissScan(interaction.message.createdTimestamp)) {
       await interaction.reply({
-        content: "Scans can only be dismissed within 30 seconds of being sent.",
+        content: "Scans can only be dismissed within 15 seconds of being sent.",
         flags: MessageFlags.Ephemeral,
       });
       return;
