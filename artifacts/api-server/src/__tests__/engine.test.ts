@@ -12,7 +12,9 @@ import {
 } from "@workspace/db/schema";
 import { eq } from "drizzle-orm";
 import {
+  canDismissScan,
   calculateCallPnl,
+  deleteDismissedScanHistoryEntry,
   executeDiscordCommand,
   formatCallAge,
   formatCopyCaReply,
@@ -20,6 +22,7 @@ import {
   isPrivateSlashCommand,
   maskPayoutWalletAddress,
   parsePrivateWalletReply,
+  SCAN_DISMISS_WINDOW_MS,
   SLASH_COMMANDS,
 } from "../services/discordBot";
 import {
@@ -53,6 +56,7 @@ import {
   normalizeTokenImageUrl,
   normalizePnlCandles,
 } from "../services/pnlCard";
+import * as pnlCard from "../services/pnlCard";
 import { mergePreAndPostMigrationCandles } from "../services/marketChart";
 
 describe("M1: Live Solana Scanner & Discord Formatting", () => {
@@ -249,6 +253,67 @@ describe("private Discord wallet replies", () => {
   });
 });
 
+describe("scan dismissal", () => {
+  it("allows dismissal through 30 seconds, but not after", () => {
+    const createdAt = 1_000_000;
+    expect(canDismissScan(createdAt, createdAt + SCAN_DISMISS_WINDOW_MS)).toBe(
+      true,
+    );
+    expect(
+      canDismissScan(createdAt, createdAt + SCAN_DISMISS_WINDOW_MS + 1),
+    ).toBe(false);
+    expect(canDismissScan(createdAt, createdAt - 1)).toBe(false);
+  });
+
+  it("removes only the matching user's scan history entry", async () => {
+    const suffix = Date.now().toString().replaceAll("0", "2").replaceAll("1", "3");
+    const mint = `${suffix}${"A".repeat(32 - suffix.length)}`;
+    const discordUserId = `scan-dismiss-${suffix}`;
+    const channelId = `scan-dismiss-channel-${suffix}`;
+    const [scan] = await db
+      .insert(tokenScansTable)
+      .values({
+        mint,
+        symbol: "TEST",
+        name: "Dismiss Test",
+        priceUsd: 0.01,
+        marketCapUsd: 10_000,
+        liquidityUsd: 2_000,
+        scannedByDiscordId: discordUserId,
+        channelId,
+      })
+      .returning({ id: tokenScansTable.id });
+
+    try {
+      expect(
+        await deleteDismissedScanHistoryEntry({
+          scanId: scan!.id,
+          mint,
+          discordUserId: "someone-else",
+          channelId,
+        }),
+      ).toBe(false);
+      expect(
+        await deleteDismissedScanHistoryEntry({
+          scanId: scan!.id,
+          mint,
+          discordUserId,
+          channelId,
+        }),
+      ).toBe(true);
+      const [remainingScan] = await db
+        .select()
+        .from(tokenScansTable)
+        .where(eq(tokenScansTable.id, scan!.id));
+      expect(remainingScan).toBeUndefined();
+    } finally {
+      await db
+        .delete(tokenScansTable)
+        .where(eq(tokenScansTable.id, scan!.id));
+    }
+  });
+});
+
 describe("Discord commands list", () => {
   it("shows the complete command list from /commands and registers the slash command", async () => {
     const ctx = {
@@ -438,7 +503,8 @@ describe("Discord commands list", () => {
 
   it("shows scan-only coins in /pnl without adding a certification call", async () => {
     const discordUserId = `scan-only-pnl-test-${Date.now()}`;
-    const mint = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
+    const suffix = Date.now().toString().replaceAll("0", "2").replaceAll("1", "3");
+    const mint = `${suffix}${"A".repeat(32 - suffix.length)}`;
     const liveScan: LiveTokenAnalytics = {
       mint,
       symbol: "TEST",
@@ -487,6 +553,12 @@ describe("Discord commands list", () => {
     const scanSpy = vi
       .spyOn(solanaScanner, "scanSolanaTokenLive")
       .mockResolvedValue(liveScan);
+    const firstCallerDiscordId = `first-pnl-caller-${suffix}`;
+    const viewerDiscordId = `pnl-viewer-${suffix}`;
+    const guildId = `pnl-first-caller-guild-${suffix}`;
+    const avatarUrl = `https://cdn.discordapp.com/avatars/${firstCallerDiscordId}/avatar.png`;
+    const firstCallerUsername = `first_pnl_${suffix}`;
+    let restoreCardSpy: (() => void) | null = null;
     vi.stubEnv("SOLANA_TRACKER_API_KEY", "");
 
     try {
@@ -538,15 +610,100 @@ describe("Discord commands list", () => {
         .from(callsTable)
         .where(eq(callsTable.callerId, caller!.id));
       expect(calls).toHaveLength(0);
+
+      const firstCallerAt = new Date(Date.now() - 1_000);
+      const calledAt = new Date();
+      const [firstCaller] = await db
+        .insert(callersTable)
+        .values({
+          discordUserId: firstCallerDiscordId,
+          username: firstCallerUsername,
+          displayName: "First PnL Caller",
+          guildId,
+        })
+        .returning();
+      await db.insert(tokenScansTable).values({
+        mint,
+        symbol: "TEST",
+        name: "Test Token",
+        priceUsd: 0.01,
+        marketCapUsd: 10_000,
+        liquidityUsd: 2_000,
+        scannedByDiscordId: firstCallerDiscordId,
+        channelId: "first-call-channel",
+        scannedAt: firstCallerAt,
+        rawSnapshot: {
+          _botContext: {
+            guildId,
+            discordUserId: firstCallerDiscordId,
+            avatarUrl,
+          },
+        },
+      });
+      await db.insert(callsTable).values({
+        callerId: firstCaller!.id,
+        mint,
+        symbol: "TEST",
+        name: "Test Token",
+        guildId,
+        channelId: "first-call-channel",
+        entryPriceUsd: 0.01,
+        entryMarketCapUsd: 10_000,
+        currentPriceUsd: 0.01,
+        currentMarketCapUsd: 10_000,
+        athPriceUsd: 0.01,
+        athMarketCapUsd: 10_000,
+        calledAt,
+      });
+      const cardSpy = vi
+        .spyOn(pnlCard, "generatePnlCardImage")
+        .mockResolvedValue(Buffer.from("pnl-card-test"));
+      restoreCardSpy = () => cardSpy.mockRestore();
+
+      const sharedResult = await executeDiscordCommand(`/pnl ${mint}`, {
+        discordUserId: viewerDiscordId,
+        username: "pnl_viewer",
+        displayName: "PnL Viewer",
+        guildId: `pnl-viewer-guild-${suffix}`,
+      });
+
+      expect(sharedResult.data?.source).toBe("call");
+      expect(sharedResult.data?.firstCallerUsername).toBe(firstCallerUsername);
+      expect(sharedResult.embed?.description).toContain(
+        `by @${firstCallerUsername}`,
+      );
+      expect(sharedResult.embed?.description).not.toContain("@pnl_viewer");
+      expect(cardSpy).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          caller: `First PnL Caller (@${firstCallerUsername})`,
+          referralCode: firstCallerUsername,
+          callerAvatarUrl: avatarUrl,
+        }),
+      );
+      const [viewerCaller] = await db
+        .select()
+        .from(callersTable)
+        .where(eq(callersTable.discordUserId, viewerDiscordId));
+      expect(viewerCaller).toBeUndefined();
     } finally {
+      restoreCardSpy?.();
       scanSpy.mockRestore();
       vi.unstubAllEnvs();
       await db
         .delete(tokenScansTable)
         .where(eq(tokenScansTable.scannedByDiscordId, discordUserId));
       await db
+        .delete(tokenScansTable)
+        .where(eq(tokenScansTable.scannedByDiscordId, firstCallerDiscordId));
+      await db
         .delete(callersTable)
         .where(eq(callersTable.discordUserId, discordUserId));
+      await db
+        .delete(callersTable)
+        .where(eq(callersTable.discordUserId, firstCallerDiscordId));
+      await db
+        .delete(callersTable)
+        .where(eq(callersTable.discordUserId, viewerDiscordId));
     }
   });
 

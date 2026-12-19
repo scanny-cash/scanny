@@ -78,6 +78,15 @@ export interface BotCommandResult {
 }
 
 let activeDiscordClient: Client | null = null;
+export const SCAN_DISMISS_WINDOW_MS = 30_000;
+
+export function canDismissScan(
+  messageCreatedAt: number,
+  now = Date.now(),
+): boolean {
+  const ageMs = now - messageCreatedAt;
+  return ageMs >= 0 && ageMs <= SCAN_DISMISS_WINDOW_MS;
+}
 
 async function fetchDiscordAvatarUrl(
   discordUserId: string,
@@ -178,7 +187,7 @@ async function saveTokenScanSnapshot(
   scan: LiveTokenAnalytics,
   ctx: BotCommandContext,
   options?: { chatCaAttribution?: boolean },
-): Promise<void> {
+): Promise<number> {
   const botContext = {
     guildId: ctx.guildId ?? "default-guild",
     discordUserId: ctx.discordUserId,
@@ -192,7 +201,7 @@ async function saveTokenScanSnapshot(
         avatarUrl: ctx.avatarUrl ?? null,
       }
     : undefined;
-  await db.insert(tokenScansTable).values({
+  const [savedScan] = await db.insert(tokenScansTable).values({
     mint: scan.mint,
     symbol: scan.symbol,
     name: scan.name,
@@ -228,7 +237,28 @@ async function saveTokenScanSnapshot(
     },
     scannedByDiscordId: ctx.discordUserId,
     channelId: ctx.channelId ?? "#scanner",
-  });
+  }).returning({ id: tokenScansTable.id });
+  return savedScan!.id;
+}
+
+export async function deleteDismissedScanHistoryEntry(input: {
+  scanId: number;
+  mint: string;
+  discordUserId: string;
+  channelId: string;
+}): Promise<boolean> {
+  const [deletedScan] = await db
+    .delete(tokenScansTable)
+    .where(
+      and(
+        eq(tokenScansTable.id, input.scanId),
+        eq(tokenScansTable.mint, input.mint),
+        eq(tokenScansTable.scannedByDiscordId, input.discordUserId),
+        eq(tokenScansTable.channelId, input.channelId),
+      ),
+    )
+    .returning({ id: tokenScansTable.id });
+  return Boolean(deletedScan);
 }
 
 export async function getPersonalScanTracking(
@@ -271,6 +301,54 @@ export async function getPersonalScanTracking(
     peakScan,
     peakMarketCapScan,
     bestMultiplier: Math.max(1, peakScan.priceUsd / entryScan.priceUsd),
+  };
+}
+
+async function getFirstPnlCallForMint(mint: string) {
+  const [firstCall] = await db
+    .select({
+      id: callsTable.id,
+      callerId: callsTable.callerId,
+      mint: callsTable.mint,
+      entryPriceUsd: callsTable.entryPriceUsd,
+      entryMarketCapUsd: callsTable.entryMarketCapUsd,
+      athPriceUsd: callsTable.athPriceUsd,
+      athMultiplier: callsTable.athMultiplier,
+      athMarketCapUsd: callsTable.athMarketCapUsd,
+      calledAt: callsTable.calledAt,
+      guildId: callsTable.guildId,
+      username: callersTable.username,
+      displayName: callersTable.displayName,
+      discordUserId: callersTable.discordUserId,
+    })
+    .from(callsTable)
+    .innerJoin(callersTable, eq(callsTable.callerId, callersTable.id))
+    .where(eq(callsTable.mint, mint))
+    .orderBy(asc(callsTable.calledAt), asc(callsTable.id))
+    .limit(1);
+  if (!firstCall) return null;
+
+  const [callerScan] = await db
+    .select({
+      avatarUrl: sql<string | null>`${tokenScansTable.rawSnapshot}->'_botContext'->>'avatarUrl'`,
+    })
+    .from(tokenScansTable)
+    .where(
+      and(
+        eq(tokenScansTable.mint, mint),
+        eq(tokenScansTable.scannedByDiscordId, firstCall.discordUserId),
+        lte(tokenScansTable.scannedAt, firstCall.calledAt),
+        sql`${tokenScansTable.rawSnapshot}->'_botContext'->>'guildId' = ${firstCall.guildId}`,
+      ),
+    )
+    .orderBy(desc(tokenScansTable.scannedAt), desc(tokenScansTable.id))
+    .limit(1);
+
+  return {
+    ...firstCall,
+    avatarUrl:
+      callerScan?.avatarUrl ??
+      (await fetchDiscordAvatarUrl(firstCall.discordUserId)),
   };
 }
 
@@ -465,7 +543,7 @@ export async function recordLiveScanAndCall(params: {
     .orderBy(asc(tokenScansTable.scannedAt), asc(tokenScansTable.id))
     .limit(1);
 
-  await saveTokenScanSnapshot(scan, params.ctx, {
+  const scanHistoryId = await saveTokenScanSnapshot(scan, params.ctx, {
     chatCaAttribution: params.chatCaAttribution,
   });
 
@@ -486,6 +564,7 @@ export async function recordLiveScanAndCall(params: {
       embed: buildScannerEmbed(scan, callContext, initialScan),
       call: null,
       vaultBuy: null,
+      scanHistoryId,
     };
   }
 
@@ -532,7 +611,7 @@ export async function recordLiveScanAndCall(params: {
     vaultBuyTriggered: vaultBuy.executed,
   }, initialScan);
 
-  return { scan, embed, call: call!, vaultBuy };
+  return { scan, embed, call: call!, vaultBuy, scanHistoryId };
 }
 
 export async function executeDiscordCommand(
@@ -559,6 +638,7 @@ export async function executeDiscordCommand(
         content: buildDiscordScanHeading(result.scan),
         scan: result.scan,
         embed: result.embed,
+        data: { scanId: result.scanHistoryId },
       };
     }
   }
@@ -582,6 +662,7 @@ export async function executeDiscordCommand(
         command: "holders",
         content: buildDiscordScanHeading(result.scan),
         scan: result.scan,
+        data: { scanId: result.scanHistoryId },
         embed: {
           title: `Holder & Security Audit — ${result.scan.name} ($${result.scan.symbol})`,
           url: result.scan.links.rugcheck,
@@ -617,6 +698,7 @@ export async function executeDiscordCommand(
       content: buildDiscordScanHeading(result.scan),
       scan: result.scan,
       embed: result.embed,
+      data: { scanId: result.scanHistoryId },
     };
   }
 
@@ -639,6 +721,7 @@ export async function executeDiscordCommand(
       embed: result.embed,
       data: {
         callId: result.call?.id,
+        scanId: result.scanHistoryId,
         vaultBuyExecuted: result.vaultBuy?.executed ?? false,
         positionsOpened: result.vaultBuy?.positions.length ?? 0,
       },
@@ -653,9 +736,9 @@ export async function executeDiscordCommand(
       };
     }
 
-    const caller = await getOrCreateCaller(ctx);
     let selectedMint = arg1;
     if (!selectedMint) {
+      const caller = await getOrCreateCaller(ctx);
       const [[latestCall], [latestScan]] = await Promise.all([
         db
           .select({ mint: callsTable.mint, calledAt: callsTable.calledAt })
@@ -684,18 +767,7 @@ export async function executeDiscordCommand(
           : latestCall!.mint;
     }
 
-    const matchingCalls = await db
-      .select()
-      .from(callsTable)
-      .where(
-        and(
-          eq(callsTable.callerId, caller.id),
-          eq(callsTable.mint, selectedMint),
-        ),
-      )
-      .orderBy(desc(callsTable.calledAt))
-      .limit(1);
-    const call = matchingCalls[0];
+    const call = await getFirstPnlCallForMint(selectedMint);
     const scanTracking = call
       ? null
       : await getPersonalScanTracking(ctx.discordUserId, selectedMint);
@@ -783,7 +855,7 @@ export async function executeDiscordCommand(
           lastUpdatedAt: new Date(),
         })
         .where(eq(callsTable.id, call.id));
-      await syncCallerEligibility(caller.id);
+      await syncCallerEligibility(call.callerId);
     }
     await saveTokenScanSnapshot(scan, ctx);
 
@@ -792,10 +864,17 @@ export async function executeDiscordCommand(
     const returnColor =
       currentMarketCapMultiplier >= 1 ? 0x22c55e : 0xef4444;
     const callerAvatarUrl =
-      ctx.avatarUrl ??
-      (ctx.discordUserId.startsWith("telegram:")
-        ? null
-        : await fetchDiscordAvatarUrl(ctx.discordUserId));
+      call?.avatarUrl ??
+      (call?.discordUserId === ctx.discordUserId
+        ? ctx.avatarUrl
+        : undefined);
+    const callerAvatarDataUri =
+      call?.discordUserId === ctx.discordUserId
+        ? ctx.callerAvatarDataUri
+        : undefined;
+    const cardCaller = call
+      ? `${call.displayName || call.username} (@${call.username})`
+      : "Community";
     let imageAttachment: BotCommandResult["imageAttachment"];
     try {
       imageAttachment = {
@@ -812,10 +891,10 @@ export async function executeDiscordCommand(
           peakMarketCap: formatCompactUsd(peakMarketCapUsd),
           trackingLabel,
           callAge: trackedAge,
-          caller: `${caller.displayName || caller.username} (@${caller.username})`,
-          referralCode: caller.username,
+          caller: cardCaller,
+          referralCode: call?.username ?? "scanny",
           callerAvatarUrl,
-          callerAvatarDataUri: ctx.callerAvatarDataUri,
+          callerAvatarDataUri,
         }),
       };
     } catch (err) {
@@ -831,7 +910,7 @@ export async function executeDiscordCommand(
       embed: {
         title: `${scan.symbol} — ${peakMarketCapMultiplier.toFixed(2)}x peak`,
         url: scan.links.dexscreener,
-        description: `${trackingLabel} at **${formatCompactUsd(entryMarketCapUsd)} MC** · **${trackedAge} ago** by @${caller.username}`,
+        description: `${trackingLabel} at **${formatCompactUsd(entryMarketCapUsd)} MC** · **${trackedAge} ago** ${call ? `by @${call.username}` : "from community tracking"}`,
         color: returnColor,
         thumbnailUrl: scan.imageUrl ?? undefined,
         fields: [
@@ -867,6 +946,7 @@ export async function executeDiscordCommand(
       data: {
         ...(call ? { callId: call.id } : {}),
         source: call ? "call" : "scan",
+        firstCallerUsername: call?.username ?? null,
         mint: selectedMint,
         currentMultiplier: currentMarketCapMultiplier,
         athMultiplier: peakMarketCapMultiplier,
@@ -1094,7 +1174,7 @@ export async function executeDiscordCommand(
         {
           name: "Caller Analytics, PnL & Certification",
           value:
-            "`/call <mint>` — Log a call (triggers 3-vault buy if certified)\n📝 Add thesis on a call — Submit or update your coin thesis\n`/pnl [mint]` — Live multiplier and return for your latest scanned coin or call\n`/hitrate` — Check your 30-day hit rate\n`/lb [7d|30d|all]` — Top callers by hit rate and return\n`/earners [7d|30d|all]` — Top recorded caller payouts\n`/profile [user]` — Check certification gate progress\n`/wallet [address]` — Privately set or check your payout wallet\n`/theses [mint]` — Admin-only thesis review",
+            "`/call <mint>` — Log a call (triggers 3-vault buy if certified)\n📝 Add thesis on a call — Submit or update your coin thesis\n`/pnl [mint]` — Live coin PnL; mint lookups use the first caller's entry and attribution\n`/hitrate` — Check your 30-day hit rate\n`/lb [7d|30d|all]` — Top callers by hit rate and return\n`/earners [7d|30d|all]` — Top recorded caller payouts\n`/profile [user]` — Check certification gate progress\n`/wallet [address]` — Privately set or check your payout wallet\n`/theses [mint]` — Admin-only thesis review",
           inline: false,
         },
         {
@@ -1155,12 +1235,21 @@ function toDiscordJsEmbed(
 function toDiscordActionRow(
   scan: LiveTokenAnalytics,
   callId?: number,
+  scanHistoryId?: number,
 ): ActionRowBuilder<ButtonBuilder> {
-  const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
-    new ButtonBuilder()
-      .setCustomId(`scan:dismiss:${scan.mint}`)
-      .setEmoji("❌")
-      .setStyle(ButtonStyle.Danger),
+  const row = new ActionRowBuilder<ButtonBuilder>();
+  if (callId === undefined) {
+    row.addComponents(
+      new ButtonBuilder()
+        .setCustomId(
+          `scan:dismiss:${scan.mint}:${scanHistoryId ?? ""}`,
+        )
+        .setLabel("Dismiss (30s)")
+        .setEmoji("❌")
+        .setStyle(ButtonStyle.Danger),
+    );
+  }
+  row.addComponents(
     new ButtonBuilder()
       .setCustomId(`scan:copy:${scan.mint}`)
       .setLabel("Copy CA")
@@ -1217,9 +1306,12 @@ export const SLASH_COMMANDS = [
     ),
   new SlashCommandBuilder()
     .setName("pnl")
-    .setDescription("Show the live PnL of your latest or selected tracked coin")
+    .setDescription("Show live coin PnL attributed to the first caller")
     .addStringOption((opt) =>
-      opt.setName("mint").setDescription("Solana mint from your calls"),
+      opt
+        .setName("mint")
+        .setDescription("Solana mint address (optional)")
+        .setRequired(false),
     ),
   new SlashCommandBuilder()
     .setName("lb")
@@ -1467,6 +1559,8 @@ export async function startDiscordBotIfConfigured(): Promise<void> {
           if (res.scan && message.guildId) {
             await addThesesToEmbed(embed, message.guildId, res.scan.mint);
           }
+          const scanHistoryId =
+            typeof res.data?.scanId === "number" ? res.data.scanId : undefined;
           await message.reply({
             content: res.content,
             embeds: [embed],
@@ -1479,7 +1573,13 @@ export async function startDiscordBotIfConfigured(): Promise<void> {
                   ],
                 }
               : {}),
-            ...(res.scan ? { components: [toDiscordActionRow(res.scan)] } : {}),
+            ...(res.scan
+              ? {
+                  components: [
+                    toDiscordActionRow(res.scan, undefined, scanHistoryId),
+                  ],
+                }
+              : {}),
           });
         }
       } catch (err) {
@@ -1584,6 +1684,8 @@ async function handleSlashInteraction(
     } else if (res.embed) {
       const callId =
         typeof res.data?.callId === "number" ? res.data.callId : undefined;
+      const scanHistoryId =
+        typeof res.data?.scanId === "number" ? res.data.scanId : undefined;
       const embed = toDiscordJsEmbed(res.embed, res.imageAttachment);
       if (res.scan && interaction.guildId) {
         await addThesesToEmbed(embed, interaction.guildId, res.scan.mint);
@@ -1601,7 +1703,11 @@ async function handleSlashInteraction(
             }
           : {}),
         ...(res.scan
-          ? { components: [toDiscordActionRow(res.scan, callId)] }
+          ? {
+              components: [
+                toDiscordActionRow(res.scan, callId, scanHistoryId),
+              ],
+            }
           : {}),
       });
       if (callId !== undefined && interaction.guildId) {
@@ -1628,7 +1734,8 @@ async function handleSlashInteraction(
 }
 
 async function handleScanButton(interaction: ButtonInteraction): Promise<void> {
-  const [namespace, action, resourceId] = interaction.customId.split(":");
+  const [namespace, action, resourceId, scanHistoryIdText] =
+    interaction.customId.split(":");
   if (namespace === "call" && action === "thesis") {
     const callId = Number(resourceId);
     if (Number.isInteger(callId) && callId > 0) {
@@ -1645,8 +1752,102 @@ async function handleScanButton(interaction: ButtonInteraction): Promise<void> {
   }
 
   if (action === "dismiss") {
+    if (!canDismissScan(interaction.message.createdTimestamp)) {
+      await interaction.reply({
+        content: "Scans can only be dismissed within 30 seconds of being sent.",
+        flags: MessageFlags.Ephemeral,
+      });
+      return;
+    }
+
+    const [callRecord] = await db
+      .select({ id: callsTable.id })
+      .from(callsTable)
+      .where(eq(callsTable.messageId, interaction.message.id))
+      .limit(1);
+    if (callRecord) {
+      await interaction.reply({
+        content: "Logged calls remain in caller history and cannot be dismissed.",
+        flags: MessageFlags.Ephemeral,
+      });
+      return;
+    }
+
+    const historyId = Number(scanHistoryIdText);
+    let scanRecord:
+      | {
+          id: number;
+          mint: string;
+          scannedByDiscordId: string | null;
+          channelId: string | null;
+        }
+      | undefined;
+    if (Number.isInteger(historyId) && historyId > 0) {
+      [scanRecord] = await db
+        .select({
+          id: tokenScansTable.id,
+          mint: tokenScansTable.mint,
+          scannedByDiscordId: tokenScansTable.scannedByDiscordId,
+          channelId: tokenScansTable.channelId,
+        })
+        .from(tokenScansTable)
+        .where(eq(tokenScansTable.id, historyId))
+        .limit(1);
+    } else {
+      const messageCreatedAt = new Date(interaction.message.createdTimestamp);
+      [scanRecord] = await db
+        .select({
+          id: tokenScansTable.id,
+          mint: tokenScansTable.mint,
+          scannedByDiscordId: tokenScansTable.scannedByDiscordId,
+          channelId: tokenScansTable.channelId,
+        })
+        .from(tokenScansTable)
+        .where(
+          and(
+            eq(tokenScansTable.mint, mint),
+            eq(tokenScansTable.scannedByDiscordId, interaction.user.id),
+            eq(tokenScansTable.channelId, interaction.channelId),
+            gte(
+              tokenScansTable.scannedAt,
+              new Date(messageCreatedAt.getTime() - SCAN_DISMISS_WINDOW_MS),
+            ),
+            lte(tokenScansTable.scannedAt, messageCreatedAt),
+          ),
+        )
+        .orderBy(desc(tokenScansTable.scannedAt), desc(tokenScansTable.id))
+        .limit(1);
+    }
+
+    if (
+      !scanRecord ||
+      scanRecord.mint !== mint ||
+      scanRecord.scannedByDiscordId !== interaction.user.id ||
+      scanRecord.channelId !== interaction.channelId
+    ) {
+      await interaction.reply({
+        content: "Only the person who triggered this scan can dismiss it.",
+        flags: MessageFlags.Ephemeral,
+      });
+      return;
+    }
+
+    const historyRemoved = await deleteDismissedScanHistoryEntry({
+      scanId: scanRecord.id,
+      mint,
+      discordUserId: interaction.user.id,
+      channelId: interaction.channelId,
+    });
+    if (!historyRemoved) {
+      await interaction.reply({
+        content: "This scan is no longer in your scan history.",
+        flags: MessageFlags.Ephemeral,
+      });
+      return;
+    }
+
     await interaction.reply({
-      content: "Scan alert dismissed.",
+      content: "Scan dismissed and removed from your scan history.",
       flags: MessageFlags.Ephemeral,
     });
     await interaction.message.delete();
@@ -1689,7 +1890,13 @@ async function handleScanButton(interaction: ButtonInteraction): Promise<void> {
         );
       await interaction.message.edit({
           embeds: [embed],
-          components: [toDiscordActionRow(result.scan, callRecord?.id)],
+          components: [
+            toDiscordActionRow(
+              result.scan,
+              callRecord?.id,
+              result.scanHistoryId,
+            ),
+          ],
       });
     } catch (err) {
       logger.warn({ err, mint }, "Discord scan refresh failed");
