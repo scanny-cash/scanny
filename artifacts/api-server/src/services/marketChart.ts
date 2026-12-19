@@ -23,6 +23,7 @@ interface SolanaTrackerChartResponse {
 }
 
 export const PNL_CANDLE_COUNT = 45;
+const MAX_PEAK_HISTORY_CANDLES = 500;
 const CHART_CACHE_TTL_MS = 60_000;
 const CHART_CACHE_MAX_ENTRIES = 200;
 const CHART_INTERVALS = [
@@ -125,6 +126,26 @@ export function mergePreAndPostMigrationCandles(
   );
 }
 
+export function getPeakMarketCapWithinInterval(
+  candles: PnlChartCandle[],
+  startTimeSec: number,
+  endTimeSec: number,
+): number | null {
+  let peak: number | null = null;
+  for (const candle of candles) {
+    if (
+      candle.timeSec < startTimeSec ||
+      candle.timeSec > endTimeSec ||
+      !Number.isFinite(candle.high) ||
+      candle.high <= 0
+    ) {
+      continue;
+    }
+    peak = peak === null ? candle.high : Math.max(peak, candle.high);
+  }
+  return peak;
+}
+
 const chartCache = new Map<
   string,
   { expiresAt: number; request: Promise<PnlMarketCapChart | null> }
@@ -132,37 +153,45 @@ const chartCache = new Map<
 
 export function getPnlMarketCapCandles(
   mint: string,
-  coinStartAt: string | null,
+  trackingStartAt: string | null,
   bondingCurvePool?: BondingCurvePoolInfo | null,
 ): Promise<PnlMarketCapChart | null> {
   if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(mint)) {
     return Promise.resolve(null);
   }
   const apiKey = process.env["SOLANA_TRACKER_API_KEY"]?.trim();
-  const coinStartAtMs = coinStartAt ? Date.parse(coinStartAt) : Number.NaN;
-  if (!apiKey || !Number.isFinite(coinStartAtMs)) {
+  const trackingStartAtMs = trackingStartAt
+    ? Date.parse(trackingStartAt)
+    : Number.NaN;
+  if (!apiKey || !Number.isFinite(trackingStartAtMs)) {
     return Promise.resolve(null);
   }
 
-  const cached = chartCache.get(mint);
+  const timeTo = Math.floor(Date.now() / 1000);
+  const timeFrom = Math.floor(trackingStartAtMs / 1000);
+  if (timeFrom >= timeTo) return Promise.resolve(null);
+  const cacheKey = [
+    mint,
+    timeFrom,
+    bondingCurvePool?.poolId ?? "",
+    bondingCurvePool?.migratedAt ?? "",
+  ].join(":");
+  const cached = chartCache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) return cached.request;
 
-  const timeTo = Math.floor(Date.now() / 1000);
-  const timeFrom = Math.floor(coinStartAtMs / 1000);
-  if (timeFrom >= timeTo) return Promise.resolve(null);
-  const targetIntervalSeconds = (timeTo - timeFrom) / PNL_CANDLE_COUNT;
+  const targetIntervalSeconds =
+    (timeTo - timeFrom) / MAX_PEAK_HISTORY_CANDLES;
   const interval =
-    [...CHART_INTERVALS]
-      .reverse()
-      .find((candidate) => candidate.seconds <= targetIntervalSeconds) ??
-    CHART_INTERVALS[0];
+    CHART_INTERVALS.find(
+      (candidate) => candidate.seconds >= targetIntervalSeconds,
+    ) ?? CHART_INTERVALS[CHART_INTERVALS.length - 1]!;
   const mainQuery = new URLSearchParams({
     type: interval.type,
-    time_from: String(Math.max(0, timeFrom - interval.seconds)),
+    time_from: String(Math.max(0, timeFrom)),
     time_to: String(timeTo),
     marketCap: "true",
     currency: "usd",
-    removeOutliers: "true",
+    removeOutliers: "false",
     dynamicPools: "true",
     timezone: "UTC",
   });
@@ -176,35 +205,41 @@ export function getPnlMarketCapCandles(
     bondingCurvePool.migratedAt
   ) {
     const migratedMs = Date.parse(bondingCurvePool.migratedAt);
-    const curveStartMs = bondingCurvePool.createdAt
+    const parsedPoolCreatedAtMs = bondingCurvePool.createdAt
       ? Date.parse(bondingCurvePool.createdAt)
-      : coinStartAtMs;
+      : Number.NaN;
+    const poolCreatedAtMs = Number.isFinite(parsedPoolCreatedAtMs)
+      ? parsedPoolCreatedAtMs
+      : trackingStartAtMs;
+    const curveStartMs = Math.max(poolCreatedAtMs, trackingStartAtMs);
     if (Number.isFinite(migratedMs)) {
       migratedAtSec = Math.floor(migratedMs / 1000);
-      const curveStartSec = Number.isFinite(curveStartMs)
-        ? Math.floor(curveStartMs / 1000)
-        : timeFrom;
-      const curveDuration = Math.max(1, migratedAtSec - curveStartSec);
-      const curveTargetSeconds = Math.max(
-        1,
-        Math.min(interval.seconds, curveDuration / 4),
-      );
-      const curveInterval =
-        [...CHART_INTERVALS]
-          .reverse()
-          .find((candidate) => candidate.seconds <= curveTargetSeconds) ??
-        CHART_INTERVALS[0];
-      const curveQuery = new URLSearchParams({
-        type: curveInterval.type,
-        time_from: String(Math.max(0, curveStartSec - curveInterval.seconds)),
-        time_to: String(migratedAtSec + curveInterval.seconds),
-        marketCap: "true",
-        currency: "usd",
-        removeOutliers: "false",
-        timezone: "UTC",
-      });
-      const curveUrl = `https://data.solanatracker.io/chart/${encodeURIComponent(mint)}/${encodeURIComponent(bondingCurvePool.poolId)}?${curveQuery}`;
-      curveRequest = fetchSolanaTrackerChartCandles(curveUrl, apiKey);
+      if (Number.isFinite(curveStartMs)) {
+        const curveStartSec = Math.floor(curveStartMs / 1000);
+        const curveDuration = migratedAtSec - curveStartSec;
+        if (curveDuration > 0) {
+          const curveTargetSeconds = Math.max(
+            1,
+            Math.min(interval.seconds, curveDuration / 4),
+          );
+          const curveInterval =
+            [...CHART_INTERVALS]
+              .reverse()
+              .find((candidate) => candidate.seconds <= curveTargetSeconds) ??
+            CHART_INTERVALS[0];
+          const curveQuery = new URLSearchParams({
+            type: curveInterval.type,
+            time_from: String(Math.max(0, curveStartSec)),
+            time_to: String(migratedAtSec + curveInterval.seconds),
+            marketCap: "true",
+            currency: "usd",
+            removeOutliers: "false",
+            timezone: "UTC",
+          });
+          const curveUrl = `https://data.solanatracker.io/chart/${encodeURIComponent(mint)}/${encodeURIComponent(bondingCurvePool.poolId)}?${curveQuery}`;
+          curveRequest = fetchSolanaTrackerChartCandles(curveUrl, apiKey);
+        }
+      }
     }
   }
 
@@ -230,19 +265,19 @@ export function getPnlMarketCapCandles(
     return { candles, startTimeSec, endTimeSec: timeTo };
   });
 
-  chartCache.set(mint, {
+  chartCache.set(cacheKey, {
     expiresAt: Date.now() + CHART_CACHE_TTL_MS,
     request,
   });
   if (chartCache.size > CHART_CACHE_MAX_ENTRIES) {
     const now = Date.now();
-    for (const [cachedMint, entry] of chartCache) {
-      if (entry.expiresAt <= now) chartCache.delete(cachedMint);
+    for (const [cachedKey, entry] of chartCache) {
+      if (entry.expiresAt <= now) chartCache.delete(cachedKey);
     }
     while (chartCache.size > CHART_CACHE_MAX_ENTRIES) {
-      const oldestMint = chartCache.keys().next().value;
-      if (oldestMint === undefined) break;
-      chartCache.delete(oldestMint);
+      const oldestKey = chartCache.keys().next().value;
+      if (oldestKey === undefined) break;
+      chartCache.delete(oldestKey);
     }
   }
   return request;

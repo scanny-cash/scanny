@@ -55,6 +55,10 @@ import {
 import { logger } from "../lib/logger";
 import { generatePnlCardImage } from "./pnlCard";
 import {
+  getPeakMarketCapWithinInterval,
+  getPnlMarketCapCandles,
+} from "./marketChart";
+import {
   getCallThesisForUser,
   listCallThesesForGuild,
   listLatestCallThesesForCoin,
@@ -1128,6 +1132,21 @@ export async function executeDiscordCommand(
       };
     }
 
+    const marketCapHistory = await getPnlMarketCapCandles(
+      selectedMint,
+      trackedAt.toISOString(),
+      scan.bondingCurvePool,
+    );
+    const historicalPeakMarketCapUsd = marketCapHistory
+      ? getPeakMarketCapWithinInterval(
+          marketCapHistory.candles,
+          Math.floor(trackedAt.getTime() / 1000),
+          marketCapHistory.endTimeSec,
+        )
+      : null;
+    const peakLabel =
+      historicalPeakMarketCapUsd === null ? "Tracked peak" : "Peak";
+
     const reachedNewPeak = pnl.currentMultiplier > previousBestMultiplier;
     let observedPeakMarketCapUsd = 0;
     if (call) {
@@ -1149,6 +1168,7 @@ export async function executeDiscordCommand(
     const peakMarketCapUsd = Math.max(
       previousPeakMarketCapUsd,
       observedPeakMarketCapUsd,
+      historicalPeakMarketCapUsd ?? 0,
       scan.marketCapUsd,
     );
     const currentMarketCapMultiplier =
@@ -1169,7 +1189,12 @@ export async function executeDiscordCommand(
           currentMultiplier: pnl.currentMultiplier,
           athMultiplier: pnl.athMultiplier,
           athPriceUsd: reachedNewPeak ? scan.priceUsd : call.athPriceUsd,
-          athMarketCapUsd: Math.max(call.athMarketCapUsd, scan.marketCapUsd),
+          athMarketCapUsd: Math.max(
+            call.athMarketCapUsd,
+            observedPeakMarketCapUsd,
+            historicalPeakMarketCapUsd ?? 0,
+            scan.marketCapUsd,
+          ),
           netReturnPct: pnl.netReturnPct,
           lastUpdatedAt: new Date(),
         })
@@ -1219,6 +1244,7 @@ export async function executeDiscordCommand(
           entryMarketCap: formatCompactUsd(entryMarketCapUsd),
           currentMarketCap: formatCompactUsd(scan.marketCapUsd),
           peakMarketCap: formatCompactUsd(peakMarketCapUsd),
+          peakLabel,
           trackingLabel,
           callAge: trackedAge,
           caller: cardCaller,
@@ -1233,12 +1259,14 @@ export async function executeDiscordCommand(
     return {
       command: "pnl",
       content: imageAttachment
-        ? undefined
-        : `📈 **${scan.symbol} PnL** — ${peakMarketCapMultiplier.toFixed(2)}x peak`,
+        ? historicalPeakMarketCapUsd === null
+          ? "Historical market-cap data was unavailable; this card shows the bot-tracked peak."
+          : undefined
+        : `📈 **${scan.symbol} PnL** — ${peakMarketCapMultiplier.toFixed(2)}x ${peakLabel.toLowerCase()}`,
       scan,
       ...(imageAttachment ? { imageAttachment } : {}),
       embed: {
-        title: `${scan.symbol} — ${peakMarketCapMultiplier.toFixed(2)}x peak`,
+        title: `${scan.symbol} — ${peakMarketCapMultiplier.toFixed(2)}x ${peakLabel.toLowerCase()}`,
         url: scan.links.dexscreener,
         description: `${trackingLabel} at **${formatCompactUsd(entryMarketCapUsd)} MC** · **${trackedAge} ago** ${firstCaller ? `by @${firstCaller.username}` : "caller details unavailable"}`,
         color: returnColor,
@@ -1255,12 +1283,12 @@ export async function executeDiscordCommand(
             inline: true,
           },
           {
-            name: "Peak multiple",
+            name: `${peakLabel} multiple`,
             value: `**${peakMarketCapMultiplier.toFixed(2)}x**`,
             inline: true,
           },
           {
-            name: "Peak market cap",
+            name: `${peakLabel} market cap`,
             value: formatCompactUsd(peakMarketCapUsd),
             inline: true,
           },
@@ -1283,6 +1311,10 @@ export async function executeDiscordCommand(
         entryMarketCapUsd,
         currentMarketCapUsd: scan.marketCapUsd,
         peakMarketCapUsd,
+        peakSource:
+          historicalPeakMarketCapUsd === null
+            ? "bot-tracked"
+            : "historical-market-cap-chart",
         netReturnPct: marketCapReturnPct,
         priceCurrentMultiplier: pnl.currentMultiplier,
         priceReturnPct: pnl.netReturnPct,

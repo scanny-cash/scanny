@@ -15,6 +15,7 @@ export interface PnlCardData {
   entryMarketCap: string;
   currentMarketCap: string;
   peakMarketCap: string;
+  peakLabel?: string;
   trackingLabel: string;
   callAge: string;
   caller: string;
@@ -553,7 +554,8 @@ function buildPnlCardSvg(
     30,
     Math.max(19, Math.floor(700 / Math.max(24, callLine.length * 0.62))),
   );
-  const currentAndPeak = `Current ${data.currentMarketCap} | Peak ${data.peakMarketCap}`;
+  const peakLabel = data.peakLabel ?? "Peak";
+  const currentAndPeak = `Current ${data.currentMarketCap} | ${peakLabel} ${data.peakMarketCap}`;
   const currentAndPeakSize = Math.min(
     23,
     Math.max(15, Math.floor(700 / Math.max(30, currentAndPeak.length * 0.64))),

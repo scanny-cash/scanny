@@ -58,7 +58,11 @@ import {
   normalizePnlCandles,
 } from "../services/pnlCard";
 import * as pnlCard from "../services/pnlCard";
-import { mergePreAndPostMigrationCandles } from "../services/marketChart";
+import {
+  getPeakMarketCapWithinInterval,
+  getPnlMarketCapCandles,
+  mergePreAndPostMigrationCandles,
+} from "../services/marketChart";
 
 describe("M1: Live Solana Scanner & Discord Formatting", () => {
   it("validates and extracts Solana base58 mint addresses from Discord chat messages", () => {
@@ -987,6 +991,79 @@ describe("Discord commands list", () => {
 });
 
 describe("shareable PnL cards", () => {
+  it("uses the highest chart candle across the full scan-to-card interval", () => {
+    const peak = getPeakMarketCapWithinInterval(
+      [
+        { timeSec: 99, open: 1, high: 900_000, low: 1, close: 1 },
+        { timeSec: 100, open: 1, high: 689_000, low: 1, close: 1 },
+        { timeSec: 150, open: 1, high: 507_000, low: 1, close: 1 },
+        { timeSec: 200, open: 1, high: 450_000, low: 1, close: 1 },
+        { timeSec: 201, open: 1, high: 999_000, low: 1, close: 1 },
+      ],
+      100,
+      200,
+    );
+
+    expect(peak).toBe(689_000);
+  });
+
+  it("requests historical market-cap candles starting at the tracked scan time", async () => {
+    const originalApiKey = process.env["SOLANA_TRACKER_API_KEY"];
+    const fetchMock = vi.fn(async () =>
+      new Response(
+        JSON.stringify({
+          oclhv: [
+            {
+              time: Math.floor(Date.now() / 1000),
+              open: 400_000,
+              high: 689_000,
+              low: 390_000,
+              close: 500_000,
+            },
+          ],
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      ),
+    );
+    const mint = "9pxxZhzPLxn8ANm5oYd5zeMMBnW6K6uLWqHTTwGCpump";
+    const firstTrackingStart = new Date(Date.now() - 60 * 60 * 1000);
+    const secondTrackingStart = new Date(Date.now() - 30 * 60 * 1000);
+
+    process.env["SOLANA_TRACKER_API_KEY"] = "test-api-key";
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const firstChart = await getPnlMarketCapCandles(
+        mint,
+        firstTrackingStart.toISOString(),
+      );
+      const secondChart = await getPnlMarketCapCandles(
+        mint,
+        secondTrackingStart.toISOString(),
+      );
+
+      expect(firstChart?.candles[0]?.high).toBe(689_000);
+      expect(secondChart?.candles[0]?.high).toBe(689_000);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      const firstUrl = new URL(String(fetchMock.mock.calls[0]?.[0]));
+      const secondUrl = new URL(String(fetchMock.mock.calls[1]?.[0]));
+      expect(firstUrl.searchParams.get("time_from")).toBe(
+        String(Math.floor(firstTrackingStart.getTime() / 1000)),
+      );
+      expect(secondUrl.searchParams.get("time_from")).toBe(
+        String(Math.floor(secondTrackingStart.getTime() / 1000)),
+      );
+      expect(firstUrl.searchParams.get("marketCap")).toBe("true");
+      expect(firstUrl.searchParams.get("removeOutliers")).toBe("false");
+    } finally {
+      vi.unstubAllGlobals();
+      if (originalApiKey === undefined) {
+        delete process.env["SOLANA_TRACKER_API_KEY"];
+      } else {
+        process.env["SOLANA_TRACKER_API_KEY"] = originalApiKey;
+      }
+    }
+  });
+
   it("normalizes common token image URLs and rejects unsafe hosts", () => {
     expect(normalizeTokenImageUrl("ipfs://QmTokenImage/logo.png")?.href).toBe(
       "https://ipfs.io/ipfs/QmTokenImage/logo.png",
