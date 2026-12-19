@@ -17,6 +17,11 @@ import {
 } from "../services/discordBot";
 import { getTelegramBotStatus } from "../services/telegramBot";
 import {
+  getAdminWalletFromLocals,
+  requireAdminWallet,
+  requireSameOrigin,
+} from "../services/adminWalletAuth";
+import {
   approveCallerCertification,
   evaluateCallerCertification,
   getFullLeaderboard,
@@ -223,7 +228,7 @@ router.get("/callers/leaderboard", async (req, res, next) => {
   }
 });
 
-router.get("/callers/:id", async (req, res, next) => {
+router.get("/callers/:id", requireAdminWallet, async (req, res, next) => {
   try {
     const id = Number(req.params["id"]);
     const [caller] = await db
@@ -260,32 +265,54 @@ router.get("/callers/:id", async (req, res, next) => {
   }
 });
 
-router.post("/callers/:id/certify", async (req, res) => {
-  try {
-    const id = Number(req.params["id"]);
-    const { action, actor = "admin", reason } = req.body as {
-      action?: "approve" | "revoke";
-      actor?: string;
-      reason?: string;
-    };
+router.post(
+  "/callers/:id/certify",
+  requireSameOrigin,
+  requireAdminWallet,
+  async (req, res) => {
+    try {
+      const id = Number(req.params["id"]);
+      if (!Number.isSafeInteger(id) || id <= 0) {
+        res.status(400).json({ error: "Caller ID must be a positive integer" });
+        return;
+      }
 
-    if (action !== "approve" && action !== "revoke") {
-      res.status(400).json({ error: "action must be 'approve' or 'revoke'" });
-      return;
+      const { action, reason } = req.body as {
+        action?: "approve" | "revoke";
+        reason?: string | null;
+      };
+      if (action !== "approve" && action !== "revoke") {
+        res.status(400).json({ error: "action must be 'approve' or 'revoke'" });
+        return;
+      }
+      if (reason !== undefined && reason !== null && typeof reason !== "string") {
+        res.status(400).json({ error: "reason must be a string" });
+        return;
+      }
+      if (typeof reason === "string" && reason.length > 500) {
+        res.status(400).json({ error: "reason must be 500 characters or fewer" });
+        return;
+      }
+
+      const actor = getAdminWalletFromLocals(res);
+      if (!actor) {
+        res.status(401).json({ error: "Admin wallet authentication required" });
+        return;
+      }
+
+      const result =
+        action === "approve"
+          ? await approveCallerCertification(id, actor, reason ?? undefined)
+          : await revokeCallerCertification(id, actor, reason ?? undefined);
+
+      res.json(result);
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : "Certification update failed";
+      res.status(400).json({ error: message });
     }
-
-    const result =
-      action === "approve"
-        ? await approveCallerCertification(id, actor, reason)
-        : await revokeCallerCertification(id, actor, reason);
-
-    res.json(result);
-  } catch (err) {
-    const message =
-      err instanceof Error ? err.message : "Certification update failed";
-    res.status(400).json({ error: message });
-  }
-});
+  },
+);
 
 router.get("/calls", async (_req, res, next) => {
   try {

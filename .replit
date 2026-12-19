@@ -18,3 +18,8 @@ expertMode = true
 [postMerge]
 path = "scripts/post-merge.sh"
 timeoutMs = 20000
+
+[userenv]
+
+[userenv.shared]
+ADMIN_WALLET_ALLOWLIST = "J4M4qoNc6DdacdWfjoYqJSBznJTr38S1QD6Kd55XNtDF"

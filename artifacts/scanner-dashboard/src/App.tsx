@@ -1,9 +1,9 @@
 import { useEffect, useState, useCallback } from "react";
+import AdminPanel from "./AdminPanel";
 import {
   Activity,
   Award,
   Bot,
-  CheckCircle2,
   Coins,
   ExternalLink,
   RefreshCw,
@@ -15,7 +15,6 @@ import {
   TrendingUp,
   Users,
   Vault,
-  XCircle,
 } from "lucide-react";
 import type {
   CallerPayoutItem,
@@ -36,7 +35,7 @@ const QUICK_MINTS = [
   { symbol: "MEW", mint: "MEW1gQWJ3nEXg2qgERiKu7FAFj79PHvQVREQUzScPP5" },
 ];
 
-type TabId = "scanner" | "leaderboard" | "vaults" | "treasury";
+type TabId = "scanner" | "leaderboard" | "vaults" | "treasury" | "admin";
 
 function fmtUsd(n: number | null | undefined): string {
   if (n === null || n === undefined || Number.isNaN(n)) return "N/A";
@@ -277,26 +276,6 @@ export default function App() {
     }
   }
 
-  async function handleCertify(callerId: number, action: "approve" | "revoke") {
-    setActionMsg(null);
-    const res = await fetch(`/api/callers/${callerId}/certify`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action, actor: "admin" }),
-    });
-    const json = await res.json();
-    if (!res.ok) {
-      setActionMsg(`Error: ${json.error}`);
-      return;
-    }
-    setActionMsg(
-      action === "approve"
-        ? `Approved @${json.caller.username} as a certified monetized caller (25% realized profit share enabled).`
-        : `Revoked certification for @${json.caller.username}.`,
-    );
-    await loadAll();
-  }
-
   async function handleClosePosition(positionId: number, exitMultiplier: number) {
     setActionMsg(null);
     const res = await fetch(`/api/vaults/positions/${positionId}/close`, {
@@ -460,12 +439,14 @@ export default function App() {
             { id: "leaderboard", label: "Leaderboards & Certification", icon: Users },
             { id: "vaults", label: "3 Solana Vaults & Positions", icon: Vault },
             { id: "treasury", label: "Pump.fun Fee Splitter & Payouts", icon: Split },
+            { id: "admin", label: "Caller Admin", icon: ShieldCheck },
           ].map((tab) => {
             const Icon = tab.icon;
             const active = activeTab === tab.id;
             return (
               <button
                 key={tab.id}
+                data-testid={`tab-${tab.id}`}
                 onClick={() => setActiveTab(tab.id as TabId)}
                 className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition ${
                   active
@@ -731,7 +712,7 @@ export default function App() {
                     <th className="px-4 py-3">All-Time Hit Rate</th>
                     <th className="px-4 py-3">Aggregate Return</th>
                     <th className="px-4 py-3">Best ATH</th>
-                    <th className="px-4 py-3">Admin Action</th>
+                    <th className="px-4 py-3">Manual Review</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-800/70">
@@ -787,31 +768,13 @@ export default function App() {
                           {entry.bestAthMultiplier.toFixed(2)}x
                         </td>
                         <td className="px-4 py-3">
-                          {entry.caller.certificationStatus === "certified" ? (
-                            <button
-                              onClick={() =>
-                                void handleCertify(entry.caller.id, "revoke")
-                              }
-                              className="inline-flex items-center gap-1 rounded-md border border-rose-500/40 bg-rose-500/10 px-2.5 py-1 text-xs font-medium text-rose-300 hover:bg-rose-500/20"
-                            >
-                              <XCircle className="h-3.5 w-3.5" />
-                              Revoke
-                            </button>
-                          ) : c.meetsAllAutomatedCriteria ? (
-                            <button
-                              onClick={() =>
-                                void handleCertify(entry.caller.id, "approve")
-                              }
-                              className="inline-flex items-center gap-1 rounded-md bg-emerald-500 px-2.5 py-1 text-xs font-semibold text-slate-950 hover:bg-emerald-400"
-                            >
-                              <CheckCircle2 className="h-3.5 w-3.5" />
-                              Approve Caller
-                            </button>
-                          ) : (
-                            <span className="text-[11px] text-slate-500">
-                              {c.failureReasons[0] ?? "Not eligible"}
-                            </span>
-                          )}
+                          <button
+                            data-testid={`button-open-caller-admin-${entry.caller.id}`}
+                            onClick={() => setActiveTab("admin")}
+                            className="rounded-md border border-cyan-500/25 px-2.5 py-1 text-xs font-medium text-cyan-200 hover:bg-cyan-500/10"
+                          >
+                            Open Caller Admin
+                          </button>
                         </td>
                       </tr>
                     );
@@ -1102,6 +1065,7 @@ export default function App() {
             </div>
           </div>
         )}
+        {activeTab === "admin" && <AdminPanel />}
       </main>
     </div>
   );

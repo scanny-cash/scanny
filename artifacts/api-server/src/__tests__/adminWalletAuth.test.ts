@@ -1,0 +1,414 @@
+import {
+  generateKeyPairSync,
+  sign as signEd25519,
+} from "node:crypto";
+import type { AddressInfo } from "node:net";
+import type { Request, Response } from "express";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { db } from "@workspace/db";
+import {
+  callsTable,
+  callersTable,
+  certificationAuditLogTable,
+} from "@workspace/db/schema";
+import { eq } from "drizzle-orm";
+import {
+  createAdminChallenge,
+  createAdminSessionToken,
+  getAdminWalletFromToken,
+  isAdminWalletAllowed,
+  requireAdminWallet,
+  verifyAdminWalletSignature,
+} from "../services/adminWalletAuth";
+import { approveCallerCertification } from "../services/certificationEngine";
+import app from "../app";
+
+const previousSecret = process.env["SESSION_SECRET"];
+const previousAllowlist = process.env["ADMIN_WALLET_ALLOWLIST"];
+const SESSION_SECRET = "admin-wallet-auth-test-secret-which-is-long-enough";
+
+afterEach(() => {
+  if (previousSecret === undefined) delete process.env["SESSION_SECRET"];
+  else process.env["SESSION_SECRET"] = previousSecret;
+  if (previousAllowlist === undefined) delete process.env["ADMIN_WALLET_ALLOWLIST"];
+  else process.env["ADMIN_WALLET_ALLOWLIST"] = previousAllowlist;
+});
+
+function encodeBase58(bytes: Buffer): string {
+  const alphabet =
+    "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+  let integer = BigInt(`0x${bytes.toString("hex") || "0"}`);
+  let encoded = "";
+  while (integer > 0n) {
+    const remainder = Number(integer % 58n);
+    encoded = `${alphabet[remainder]}${encoded}`;
+    integer /= 58n;
+  }
+  const leadingZeroes = bytes.toString("hex").match(/^(00)+/)?.[0].length;
+  const leadingOnes = leadingZeroes ? leadingZeroes / 2 : 0;
+  return `${"1".repeat(leadingOnes)}${encoded}`;
+}
+
+function makeWallet() {
+  const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+  const spki = publicKey.export({ format: "der", type: "spki" });
+  const address = encodeBase58(Buffer.from(spki).subarray(-32));
+  return { address, privateKey };
+}
+
+function mockRequest(cookie?: string): Request {
+  return {
+    headers: {
+      ...(cookie ? { cookie: `scanny_admin_session=${cookie}` } : {}),
+    },
+  } as Request;
+}
+
+function mockResponse() {
+  const response = {
+    locals: {} as Record<string, unknown>,
+    setHeader: vi.fn(function setHeader() {
+      return response;
+    }),
+    status: vi.fn(function status() {
+      return response;
+    }),
+    json: vi.fn(),
+  };
+  return response as unknown as Response & typeof response;
+}
+
+describe("Solana admin wallet authentication", () => {
+  it("accepts an allowlisted wallet signature and rejects altered messages", () => {
+    const { address, privateKey } = makeWallet();
+    process.env["ADMIN_WALLET_ALLOWLIST"] = address;
+    const challenge = createAdminChallenge(
+      address,
+      "https://scanner.example",
+      1_800_000_000_000,
+    );
+    const signature = signEd25519(
+      null,
+      Buffer.from(challenge.message, "utf8"),
+      privateKey,
+    );
+
+    expect(isAdminWalletAllowed(address)).toBe(true);
+    expect(
+      verifyAdminWalletSignature(
+        address,
+        challenge.message,
+        Array.from(signature),
+      ),
+    ).toBe(true);
+    expect(
+      verifyAdminWalletSignature(
+        address,
+        `${challenge.message}\nchanged`,
+        Array.from(signature),
+      ),
+    ).toBe(false);
+    expect(challenge.message).toContain("Domain: scanner.example");
+    expect(challenge.expiresAt.getTime()).toBe(1_800_000_300_000);
+  });
+
+  it("rejects unallowlisted wallets and invalid or tampered sessions", () => {
+    const { address } = makeWallet();
+    const otherWallet = makeWallet().address;
+    process.env["SESSION_SECRET"] = SESSION_SECRET;
+    process.env["ADMIN_WALLET_ALLOWLIST"] = address;
+
+    const token = createAdminSessionToken(address, 1_800_000_000_000);
+    expect(token).toBeTruthy();
+    if (!token) throw new Error("Expected a session token");
+    expect(getAdminWalletFromToken(token, 1_800_000_001_000)).toBe(address);
+    expect(getAdminWalletFromToken(`${token}x`, 1_800_000_001_000)).toBeNull();
+    expect(getAdminWalletFromToken(token, 1_800_000_000_000 + 8 * 60 * 60 * 1000)).toBeNull();
+    expect(isAdminWalletAllowed(otherWallet)).toBe(false);
+  });
+
+  it("rejects requests without a session and accepts a valid signed session", () => {
+    const { address } = makeWallet();
+    process.env["SESSION_SECRET"] = SESSION_SECRET;
+    process.env["ADMIN_WALLET_ALLOWLIST"] = address;
+    const token = createAdminSessionToken(address);
+    expect(token).toBeTruthy();
+
+    const unauthorizedResponse = mockResponse();
+    const unauthorizedNext = vi.fn();
+    requireAdminWallet(
+      mockRequest() as never,
+      unauthorizedResponse,
+      unauthorizedNext,
+    );
+    expect(unauthorizedResponse.status).toHaveBeenCalledWith(401);
+    expect(unauthorizedNext).not.toHaveBeenCalled();
+
+    const authorizedResponse = mockResponse();
+    const authorizedNext = vi.fn();
+    requireAdminWallet(
+      mockRequest(token ?? undefined) as never,
+      authorizedResponse,
+      authorizedNext,
+    );
+    expect(authorizedNext).toHaveBeenCalledOnce();
+    expect(authorizedResponse.locals.adminWalletAddress).toBe(address);
+  });
+
+  it("authenticates a wallet, protects routes, and persists certification actions", async () => {
+    const { address, privateKey } = makeWallet();
+    process.env["SESSION_SECRET"] = SESSION_SECRET;
+    process.env["ADMIN_WALLET_ALLOWLIST"] = address;
+    const unique = `admin_route_${Date.now()}_${Math.floor(Math.random() * 100000)}`;
+    const [testCaller] = await db
+      .insert(callersTable)
+      .values({
+        discordUserId: unique,
+        username: unique,
+        displayName: "Admin Route Test",
+        certificationStatus: "unqualified",
+      })
+      .returning();
+    await db.insert(callsTable).values(
+      Array.from({ length: 10 }, (_, index) => ({
+        callerId: testCaller!.id,
+        mint: `AdminRouteMint${index}11111111111111111111111111`,
+        symbol: `ROUTE${index}`,
+        name: `Route Test Coin ${index}`,
+        entryPriceUsd: 1,
+        entryMarketCapUsd: 10_000,
+        currentPriceUsd: index < 6 ? 1.2 : 0.8,
+        currentMarketCapUsd: index < 6 ? 12_000 : 8_000,
+        athPriceUsd: 1.5,
+        athMarketCapUsd: 15_000,
+        currentMultiplier: index < 6 ? 1.2 : 0.8,
+        athMultiplier: 1.5,
+        netReturnPct: index < 6 ? 20 : -20,
+        isFirstCall: true,
+        triggeredVaultBuy: false,
+      })),
+    );
+    const server = app.listen(0, "127.0.0.1");
+    await new Promise<void>((resolve) => server.once("listening", resolve));
+    const port = (server.address() as AddressInfo).port;
+    const origin = `http://127.0.0.1:${port}`;
+    const baseUrl = `${origin}/api`;
+
+    try {
+      const unauthorized = await fetch(`${baseUrl}/admin/callers`);
+      expect(unauthorized.status).toBe(401);
+      const unauthorizedDetails = await fetch(`${baseUrl}/callers/1`);
+      expect(unauthorizedDetails.status).toBe(401);
+      const unauthorizedCertification = await fetch(
+        `${baseUrl}/callers/1/certify`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json", origin },
+          body: JSON.stringify({ action: "approve" }),
+        },
+      );
+      expect(unauthorizedCertification.status).toBe(401);
+
+      const rejectedOrigin = await fetch(
+        `${baseUrl}/admin/auth/challenge`,
+        {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            origin: "http://127.0.0.1:1",
+          },
+          body: JSON.stringify({ walletAddress: address }),
+        },
+      );
+      expect(rejectedOrigin.status).toBe(403);
+      const unallowlistedWallet = makeWallet().address;
+      const rejectedWallet = await fetch(
+        `${baseUrl}/admin/auth/challenge`,
+        {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            origin,
+          },
+          body: JSON.stringify({ walletAddress: unallowlistedWallet }),
+        },
+      );
+      expect(rejectedWallet.status).toBe(403);
+
+      const challengeResponse = await fetch(
+        `${baseUrl}/admin/auth/challenge`,
+        {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            origin,
+          },
+          body: JSON.stringify({ walletAddress: address }),
+        },
+      );
+      expect(challengeResponse.status).toBe(200);
+      const challenge = (await challengeResponse.json()) as {
+        nonce: string;
+        message: string;
+      };
+      const signature = signEd25519(
+        null,
+        Buffer.from(challenge.message, "utf8"),
+        privateKey,
+      );
+      const verificationBody = {
+        walletAddress: address,
+        nonce: challenge.nonce,
+        signature: Array.from(signature),
+      };
+      const verificationResponse = await fetch(
+        `${baseUrl}/admin/auth/verify`,
+        {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            origin,
+          },
+          body: JSON.stringify(verificationBody),
+        },
+      );
+      expect(verificationResponse.status).toBe(200);
+      const cookie = verificationResponse.headers
+        .get("set-cookie")
+        ?.split(";")[0];
+      expect(cookie).toContain("scanny_admin_session=");
+
+      const callerListResponse = await fetch(`${baseUrl}/admin/callers`, {
+        headers: { cookie: cookie! },
+      });
+      expect(callerListResponse.status).toBe(200);
+      const callerList = (await callerListResponse.json()) as {
+        entries: unknown[];
+      };
+      expect(callerList.entries).toBeInstanceOf(Array);
+
+      const protectedDetail = await fetch(`${baseUrl}/callers/1`, {
+        headers: { cookie: cookie! },
+      });
+      expect(protectedDetail.status).toBe(200);
+
+      const approvalResponse = await fetch(
+        `${baseUrl}/callers/${testCaller!.id}/certify`,
+        {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            origin,
+            cookie: cookie!,
+          },
+          body: JSON.stringify({
+            action: "approve",
+            reason: "Approved in authenticated route test",
+            actor: "untrusted-client-actor",
+          }),
+        },
+      );
+      expect(approvalResponse.status).toBe(200);
+      const [persistedCaller] = await db
+        .select()
+        .from(callersTable)
+        .where(eq(callersTable.id, testCaller!.id));
+      const [persistedAudit] = await db
+        .select()
+        .from(certificationAuditLogTable)
+        .where(eq(certificationAuditLogTable.callerId, testCaller!.id));
+      expect(persistedCaller?.certificationStatus).toBe("certified");
+      expect(persistedCaller?.certifiedBy).toBe(address);
+      expect(persistedAudit?.actor).toBe(address);
+      expect(persistedAudit?.reason).toBe("Approved in authenticated route test");
+
+      const replayResponse = await fetch(`${baseUrl}/admin/auth/verify`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin,
+        },
+        body: JSON.stringify(verificationBody),
+      });
+      expect(replayResponse.status).toBe(401);
+    } finally {
+      await new Promise<void>((resolve, reject) =>
+        server.close((error) => (error ? reject(error) : resolve())),
+      );
+      await db
+        .delete(certificationAuditLogTable)
+        .where(eq(certificationAuditLogTable.callerId, testCaller!.id));
+      await db.delete(callsTable).where(eq(callsTable.callerId, testCaller!.id));
+      await db.delete(callersTable).where(eq(callersTable.id, testCaller!.id));
+    }
+  });
+});
+
+describe("caller certification persistence", () => {
+  it("persists manual approval and records the wallet in audit history", async () => {
+    const { address } = makeWallet();
+    const unique = `admin_approval_${Date.now()}_${Math.floor(Math.random() * 100000)}`;
+    const [caller] = await db
+      .insert(callersTable)
+      .values({
+        discordUserId: unique,
+        username: unique,
+        displayName: "Admin Approval Test",
+        certificationStatus: "unqualified",
+      })
+      .returning();
+
+    try {
+      await db.insert(callsTable).values(
+        Array.from({ length: 10 }, (_, index) => ({
+          callerId: caller!.id,
+          mint: `AdminApprovalMint${index}1111111111111111111111111`,
+          symbol: `TEST${index}`,
+          name: `Test Coin ${index}`,
+          entryPriceUsd: 1,
+          entryMarketCapUsd: 10_000,
+          currentPriceUsd: index < 6 ? 1.2 : 0.8,
+          currentMarketCapUsd: index < 6 ? 12_000 : 8_000,
+          athPriceUsd: 1.5,
+          athMarketCapUsd: 15_000,
+          currentMultiplier: index < 6 ? 1.2 : 0.8,
+          athMultiplier: 1.5,
+          netReturnPct: index < 6 ? 20 : -20,
+          isFirstCall: true,
+          triggeredVaultBuy: false,
+        })),
+      );
+
+      const result = await approveCallerCertification(
+        caller!.id,
+        address,
+        "Approved after manual review",
+      );
+      const [persisted] = await db
+        .select()
+        .from(callersTable)
+        .where(eq(callersTable.id, caller!.id));
+      const [audit] = await db
+        .select()
+        .from(certificationAuditLogTable)
+        .where(eq(certificationAuditLogTable.callerId, caller!.id));
+
+      expect(result.caller.certificationStatus).toBe("certified");
+      expect(persisted?.certificationStatus).toBe("certified");
+      expect(persisted?.certifiedBy).toBe(address);
+      expect(audit?.newStatus).toBe("certified");
+      expect(audit?.actor).toBe(address);
+      expect(audit?.reason).toBe("Approved after manual review");
+      expect(audit?.metricsSnapshot).toMatchObject({
+        totalCallsCount: 10,
+        hitRatePct: 60,
+      });
+    } finally {
+      await db
+        .delete(certificationAuditLogTable)
+        .where(eq(certificationAuditLogTable.callerId, caller!.id));
+      await db.delete(callsTable).where(eq(callsTable.callerId, caller!.id));
+      await db.delete(callersTable).where(eq(callersTable.id, caller!.id));
+    }
+  });
+});

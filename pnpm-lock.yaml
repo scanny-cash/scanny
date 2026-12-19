@@ -420,6 +420,12 @@ importers:
 
   artifacts/scanner-dashboard:
     dependencies:
+      '@tanstack/react-query':
+        specifier: 'catalog:'
+        version: 5.108.5(@types/react@19.3.3)(react@19.1.0)
+      '@workspace/api-client-react':
+        specifier: workspace:*
+        version: link:../../lib/api-client-react
       clsx:
         specifier: 'catalog:'
         version: 2.1.1

@@ -1,0 +1,720 @@
+import { useEffect, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import {
+  getGetAdminCallerDetailsQueryKey,
+  getGetAdminCallersQueryKey,
+  getGetAdminWalletSessionQueryKey,
+  useCertifyCaller,
+  useCreateAdminWalletChallenge,
+  useGetAdminCallerDetails,
+  useGetAdminCallers,
+  useGetAdminWalletSession,
+  useLogoutAdminWalletSession,
+  useVerifyAdminWalletSignature,
+} from "@workspace/api-client-react";
+import {
+  AlertTriangle,
+  ArrowDownRight,
+  Check,
+  CheckCircle2,
+  Clipboard,
+  Clock3,
+  Coins,
+  ExternalLink,
+  Fingerprint,
+  KeyRound,
+  LoaderCircle,
+  LogOut,
+  RefreshCw,
+  Shield,
+  ShieldCheck,
+  UserRound,
+  Wallet,
+  X,
+} from "lucide-react";
+
+type SolanaProvider = {
+  isPhantom?: boolean;
+  publicKey?: { toString(): string } | null;
+  connect: () => Promise<{ publicKey?: { toString(): string } }>;
+  signMessage: (
+    message: Uint8Array,
+    display?: "utf8",
+  ) => Promise<{ signature: Uint8Array }>;
+};
+
+declare global {
+  interface Window {
+    solana?: SolanaProvider;
+    phantom?: { solana?: SolanaProvider };
+  }
+}
+
+const panel = "rounded-xl border border-slate-800 bg-slate-900/60";
+const formatDate = (value: string | null | undefined) =>
+  value
+    ? new Date(value).toLocaleString(undefined, {
+        dateStyle: "medium",
+        timeStyle: "short",
+      })
+    : "—";
+const usd = (value: number | null | undefined) =>
+  value == null || Number.isNaN(value)
+    ? "—"
+    : `$${value < 0 ? "-" : ""}${Math.abs(value).toLocaleString(undefined, {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 6,
+      })}`;
+const pct = (value: number | null | undefined) =>
+  value == null || Number.isNaN(value) ? "—" : `${value.toFixed(1)}%`;
+const sol = (lamports: number | null | undefined) =>
+  lamports == null ? "—" : `${(lamports / 1_000_000_000).toFixed(5)} SOL`;
+const short = (value: string | null | undefined, length = 9) =>
+  value ? `${value.slice(0, length)}…${value.slice(-5)}` : "Not configured";
+const isUnauthorized = (error: unknown) =>
+  typeof error === "object" &&
+  error !== null &&
+  "status" in error &&
+  (error as { status?: number }).status === 401;
+
+function Status({ value }: { value: string }) {
+  const tone: Record<string, string> = {
+    certified: "border-emerald-500/30 bg-emerald-500/10 text-emerald-300",
+    eligible: "border-amber-500/30 bg-amber-500/10 text-amber-300",
+    revoked: "border-rose-500/30 bg-rose-500/10 text-rose-300",
+    unqualified: "border-slate-700 bg-slate-800/80 text-slate-300",
+  };
+  return (
+    <span
+      data-testid={`status-certification-${value}`}
+      className={`inline-flex items-center rounded-full border px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.14em] ${tone[value] ?? tone.unqualified}`}
+    >
+      {value}
+    </span>
+  );
+}
+
+function Metric({
+  label,
+  value,
+  detail,
+  accent = "text-slate-100",
+}: {
+  label: string;
+  value: string;
+  detail?: string;
+  accent?: string;
+}) {
+  return (
+    <div className="border-l border-slate-800 pl-3 first:border-0 first:pl-0">
+      <p className="text-[10px] uppercase tracking-[0.16em] text-slate-500">
+        {label}
+      </p>
+      <p className={`mt-1 font-mono text-lg font-semibold ${accent}`}>{value}</p>
+      {detail && <p className="mt-0.5 text-[10px] text-slate-500">{detail}</p>}
+    </div>
+  );
+}
+
+function SectionHeading({
+  eyebrow,
+  title,
+  count,
+}: {
+  eyebrow: string;
+  title: string;
+  count?: number;
+}) {
+  return (
+    <div className="mb-3 flex items-end justify-between gap-3">
+      <div>
+        <p className="text-[9px] font-semibold uppercase tracking-[0.2em] text-cyan-500/80">
+          {eyebrow}
+        </p>
+        <h3 className="mt-1 text-sm font-semibold text-slate-200">{title}</h3>
+      </div>
+      {count !== undefined && (
+        <span className="font-mono text-[11px] text-slate-500">{count} records</span>
+      )}
+    </div>
+  );
+}
+
+export default function AdminPanel() {
+  const queryClient = useQueryClient();
+  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [reason, setReason] = useState("");
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [signingIn, setSigningIn] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  const session = useGetAdminWalletSession({
+    query: { queryKey: getGetAdminWalletSessionQueryKey(), retry: false },
+  });
+  const isAuthenticated = session.data?.authenticated === true;
+  const callers = useGetAdminCallers({
+    query: {
+      enabled: isAuthenticated,
+      queryKey: getGetAdminCallersQueryKey(),
+      retry: false,
+    },
+  });
+  const activeId = selectedId ?? callers.data?.entries[0]?.caller.id ?? 0;
+  const details = useGetAdminCallerDetails(activeId, {
+    query: {
+      enabled: isAuthenticated && activeId > 0,
+      queryKey: getGetAdminCallerDetailsQueryKey(activeId),
+      retry: false,
+    },
+  });
+  const challenge = useCreateAdminWalletChallenge();
+  const verify = useVerifyAdminWalletSignature();
+  const logout = useLogoutAdminWalletSession();
+  const certify = useCertifyCaller();
+  const accessExpired = isUnauthorized(callers.error) || isUnauthorized(details.error);
+
+  useEffect(() => {
+    if (!accessExpired) return;
+    queryClient.setQueryData(getGetAdminWalletSessionQueryKey(), {
+      authenticated: false,
+      walletAddress: null,
+    });
+    queryClient.removeQueries({
+      predicate: (query) =>
+        String(query.queryKey[0]).startsWith("/api/admin/callers"),
+    });
+  }, [accessExpired, queryClient]);
+
+  async function signIn() {
+    setAuthError(null);
+    const provider = window.phantom?.solana ?? window.solana;
+    if (!provider) {
+      setAuthError("No injected Solana wallet found. Install or unlock a wallet extension, then retry.");
+      return;
+    }
+    setSigningIn(true);
+    try {
+      const connected = await provider.connect();
+      const walletAddress = connected.publicKey?.toString() ?? provider.publicKey?.toString();
+      if (!walletAddress) throw new Error("Wallet connection returned no public key.");
+      const challengeData = await challenge.mutateAsync({ data: { walletAddress } });
+      const signed = await provider.signMessage(
+        new TextEncoder().encode(challengeData.message),
+        "utf8",
+      );
+      await verify.mutateAsync({
+        data: {
+          walletAddress,
+          nonce: challengeData.nonce,
+          signature: Array.from(signed.signature),
+        },
+      });
+      await queryClient.invalidateQueries({
+        queryKey: getGetAdminWalletSessionQueryKey(),
+      });
+      const confirmed = await session.refetch();
+      if (!confirmed.data?.authenticated) {
+        throw new Error("The server did not confirm an authenticated admin session.");
+      }
+      setAuthError(null);
+    } catch (error) {
+      setAuthError(
+        error instanceof Error ? error.message : "Wallet sign-in could not be completed.",
+      );
+    } finally {
+      setSigningIn(false);
+    }
+  }
+
+  async function signOut() {
+    setAuthError(null);
+    try {
+      const ended = await logout.mutateAsync();
+      setSelectedId(null);
+      queryClient.setQueryData(getGetAdminWalletSessionQueryKey(), ended);
+      queryClient.removeQueries({
+        predicate: (query) =>
+          String(query.queryKey[0]).startsWith("/api/admin/callers"),
+      });
+    } catch (error) {
+      setAuthError(error instanceof Error ? error.message : "Logout failed.");
+    }
+  }
+
+  async function updateCertification(action: "approve" | "revoke") {
+    if (!details.data) return;
+    try {
+      await certify.mutateAsync({
+        id: details.data.caller.id,
+        data: { action, reason: reason.trim() || undefined },
+      });
+      setReason("");
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: getGetAdminCallersQueryKey() }),
+        queryClient.invalidateQueries({
+          queryKey: getGetAdminCallerDetailsQueryKey(details.data.caller.id),
+        }),
+      ]);
+    } catch (error) {
+      setAuthError(error instanceof Error ? error.message : "Certification update failed.");
+    }
+  }
+
+  async function copyWallet(value: string) {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1400);
+    } catch {
+      setCopied(false);
+    }
+  }
+
+  if (session.isLoading) {
+    return (
+      <div className={`${panel} mt-6 p-6`} data-testid="admin-session-loading">
+        <div className="h-4 w-32 animate-pulse rounded bg-slate-800" />
+        <div className="mt-4 h-20 animate-pulse rounded-lg bg-slate-800/70" />
+        <div className="mt-3 h-10 w-48 animate-pulse rounded-lg bg-slate-800/70" />
+      </div>
+    );
+  }
+
+  if (session.isError) {
+    return (
+      <section className={`${panel} mt-6 max-w-2xl p-6`} data-testid="admin-session-error">
+        <div className="flex gap-3">
+          <AlertTriangle className="mt-0.5 h-5 w-5 text-amber-400" />
+          <div>
+            <h2 className="font-semibold text-slate-100">Session check unavailable</h2>
+            <p className="mt-1 text-sm text-slate-400">
+              Caller data stays concealed until the server confirms an allowlisted session.
+            </p>
+            <button
+              data-testid="button-retry-session"
+              onClick={() => void session.refetch()}
+              className="mt-4 inline-flex items-center gap-2 rounded-lg border border-slate-700 px-3 py-2 text-xs text-slate-200 hover:bg-slate-800"
+            >
+              <RefreshCw className="h-3.5 w-3.5" /> Retry session check
+            </button>
+          </div>
+        </div>
+      </section>
+    );
+  }
+
+  if (!isAuthenticated) {
+    const providerAvailable = Boolean(window.phantom?.solana ?? window.solana);
+    return (
+      <section className="mt-6 grid gap-5 lg:grid-cols-[minmax(0,1fr)_340px]" data-testid="admin-signin">
+        <div className={`${panel} relative overflow-hidden p-6 sm:p-8`}>
+          <div className="absolute right-0 top-0 h-44 w-44 translate-x-1/3 -translate-y-1/3 rounded-full border border-cyan-500/10" />
+          <div className="absolute right-7 top-7 hidden h-24 w-24 rounded-full border border-slate-700/50 sm:block" />
+          <div className="relative max-w-xl">
+            <div className="inline-flex items-center gap-2 rounded-full border border-cyan-500/20 bg-cyan-500/[0.06] px-3 py-1 text-[10px] uppercase tracking-[0.18em] text-cyan-300">
+              <Shield className="h-3 w-3" /> Restricted console
+            </div>
+            <h2 className="mt-6 text-3xl font-semibold tracking-tight text-slate-100 sm:text-4xl">
+              Caller operations
+              <span className="block font-mono text-cyan-300">admin / access</span>
+            </h2>
+            <p className="mt-4 max-w-lg text-sm leading-6 text-slate-400">
+              Review caller qualification, token-call outcomes, payout records, and certification history.
+              Access is granted only when the server confirms the connected wallet is allowlisted.
+            </p>
+            {authError && (
+              <div className="mt-5 rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-200" data-testid="admin-auth-error">
+                {authError}
+              </div>
+            )}
+            <button
+              data-testid="button-admin-wallet-login"
+              onClick={() => void signIn()}
+              disabled={signingIn}
+              className="mt-6 inline-flex min-h-11 items-center gap-2.5 rounded-lg border border-emerald-400/30 bg-emerald-400 px-5 py-3 text-sm font-semibold text-slate-950 transition hover:bg-emerald-300 disabled:cursor-wait disabled:opacity-70"
+            >
+              {signingIn ? (
+                <LoaderCircle className="h-4 w-4 animate-spin" />
+              ) : (
+                <Wallet className="h-4 w-4" />
+              )}
+              {signingIn ? "Verifying wallet…" : "Connect admin wallet"}
+            </button>
+            <p className="mt-3 text-[11px] text-slate-500" data-testid="status-wallet-provider">
+              {providerAvailable
+                ? "Injected wallet detected · message signing required"
+                : "No injected wallet detected · install a compatible Solana wallet"}
+            </p>
+          </div>
+        </div>
+        <aside className={`${panel} flex flex-col justify-between p-5`}>
+          <div>
+            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.16em] text-slate-300">
+              <Fingerprint className="h-4 w-4 text-cyan-300" /> Sign-in protocol
+            </div>
+            <ol className="mt-5 space-y-4">
+              {[
+                ["01", "Connect", "Read the public key from your injected wallet."],
+                ["02", "Challenge", "Request a one-time server message."],
+                ["03", "Verify", "Sign exact UTF-8 message bytes; server decides access."],
+              ].map(([step, title, text]) => (
+                <li key={step} className="flex gap-3" data-testid={`admin-auth-step-${step}`}>
+                  <span className="font-mono text-[11px] text-cyan-500">{step}</span>
+                  <span>
+                    <b className="block text-xs font-medium text-slate-200">{title}</b>
+                    <span className="mt-1 block text-[11px] leading-5 text-slate-500">{text}</span>
+                  </span>
+                </li>
+              ))}
+            </ol>
+          </div>
+          <div className="mt-6 border-t border-slate-800 pt-4 text-[10px] leading-5 text-slate-500">
+            Wallet addresses and private caller records are not shown before authenticated session confirmation.
+          </div>
+        </aside>
+      </section>
+    );
+  }
+
+  const data = details.data;
+  const evaluation = data?.evaluation;
+  return (
+    <section className="mt-6 space-y-4" data-testid="admin-review-surface">
+      <div className={`${panel} flex flex-wrap items-center justify-between gap-4 px-4 py-3`}>
+        <div className="flex items-center gap-3">
+          <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-emerald-500/20 bg-emerald-500/10 text-emerald-300">
+            <ShieldCheck className="h-4 w-4" />
+          </div>
+          <div>
+            <div className="flex items-center gap-2">
+              <span className="text-[10px] uppercase tracking-[0.18em] text-emerald-300">Admin session confirmed</span>
+              <span className="h-1 w-1 rounded-full bg-emerald-400" />
+            </div>
+            <p className="mt-1 font-mono text-xs text-slate-400" data-testid="text-admin-wallet">
+              {short(session.data?.walletAddress, 12)}
+            </p>
+          </div>
+        </div>
+        <button
+          data-testid="button-admin-logout"
+          onClick={() => void signOut()}
+          disabled={logout.isPending}
+          className="inline-flex items-center gap-2 rounded-lg border border-slate-700 px-3 py-2 text-xs text-slate-300 hover:border-rose-500/40 hover:text-rose-200 disabled:opacity-60"
+        >
+          <LogOut className="h-3.5 w-3.5" /> {logout.isPending ? "Signing out…" : "End session"}
+        </button>
+      </div>
+
+      {authError && (
+        <div className="flex items-center justify-between rounded-lg border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-xs text-rose-200" data-testid="admin-operation-error">
+          <span>{authError}</span>
+          <button aria-label="Dismiss error" data-testid="button-dismiss-admin-error" onClick={() => setAuthError(null)}>
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
+      {callers.isError ? (
+        <div className={`${panel} p-6`} data-testid="admin-callers-error">
+          <AlertTriangle className="h-5 w-5 text-amber-400" />
+          <p className="mt-3 text-sm font-medium text-slate-200">
+            {isUnauthorized(callers.error) ? "Admin authorization is no longer valid." : "Caller directory could not be loaded."}
+          </p>
+          {isUnauthorized(callers.error) && <p className="mt-1 text-xs text-slate-500">Private caller records have been concealed. Recheck the server session to continue.</p>}
+          <button
+            data-testid="button-retry-callers"
+            onClick={() => {
+              if (isUnauthorized(callers.error)) void session.refetch();
+              else void callers.refetch();
+            }}
+            className="mt-3 inline-flex items-center gap-2 rounded-lg border border-slate-700 px-3 py-2 text-xs text-slate-200 hover:bg-slate-800"
+          >
+            <RefreshCw className="h-3.5 w-3.5" /> {isUnauthorized(callers.error) ? "Recheck session" : "Retry"}
+          </button>
+        </div>
+      ) : callers.isLoading ? (
+        <div className={`${panel} grid gap-3 p-4`} data-testid="admin-callers-loading">
+          {[1, 2, 3].map((row) => <div key={row} className="h-14 animate-pulse rounded-lg bg-slate-800/70" />)}
+        </div>
+      ) : !callers.data?.entries.length ? (
+        <div className={`${panel} p-10 text-center`} data-testid="admin-callers-empty">
+          <UserRound className="mx-auto h-7 w-7 text-slate-600" />
+          <h2 className="mt-3 text-sm font-medium text-slate-200">No callers in the review queue</h2>
+          <p className="mt-1 text-xs text-slate-500">The authenticated directory returned no caller records.</p>
+        </div>
+      ) : (
+        <div className="grid gap-4 xl:grid-cols-[minmax(280px,0.34fr)_minmax(0,1fr)]">
+          <aside className={`${panel} overflow-hidden`}>
+            <div className="border-b border-slate-800 px-4 py-4">
+              <p className="text-[9px] uppercase tracking-[0.2em] text-cyan-500/80">Directory / {callers.data.entries.length}</p>
+              <h2 className="mt-1 text-sm font-semibold text-slate-100">Caller review queue</h2>
+            </div>
+            <div className="max-h-[720px] overflow-auto p-2">
+              {callers.data.entries.map((entry) => {
+                const active = activeId === entry.caller.id;
+                return (
+                  <button
+                    key={entry.caller.id}
+                    data-testid={`button-select-caller-${entry.caller.id}`}
+                    onClick={() => setSelectedId(entry.caller.id)}
+                    className={`mb-1 flex w-full items-center gap-3 rounded-lg border px-3 py-3 text-left transition ${
+                      active ? "border-cyan-500/30 bg-cyan-500/[0.07]" : "border-transparent hover:border-slate-700 hover:bg-slate-800/50"
+                    }`}
+                  >
+                    {entry.caller.avatarUrl ? (
+                      <img src={entry.caller.avatarUrl} alt="" className="h-9 w-9 rounded-full border border-slate-700 object-cover" data-testid={`img-caller-avatar-${entry.caller.id}`} />
+                    ) : (
+                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-slate-700 bg-slate-800 font-mono text-xs text-cyan-200">
+                        {(entry.caller.displayName || entry.caller.username).slice(0, 2).toUpperCase()}
+                      </span>
+                    )}
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-center justify-between gap-2">
+                        <b className="truncate text-xs font-medium text-slate-100" data-testid={`text-caller-name-${entry.caller.id}`}>
+                          {entry.caller.displayName || entry.caller.username}
+                        </b>
+                        <span className="font-mono text-[10px] text-slate-500">#{entry.rank}</span>
+                      </span>
+                      <span className="mt-1 flex items-center justify-between gap-2">
+                        <span className="truncate text-[10px] text-slate-500">@{entry.caller.username}</span>
+                        <Status value={entry.caller.certificationStatus} />
+                      </span>
+                      <span className="mt-2 flex gap-3 font-mono text-[10px] text-slate-400">
+                        <span>{entry.allTimeCalls} calls</span>
+                        <span>{pct(entry.hitRatePct)} hit</span>
+                      </span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </aside>
+
+          <div className="min-w-0 space-y-4">
+            {details.isError ? (
+              <div className={`${panel} p-6`} data-testid="admin-details-error">
+                <AlertTriangle className="h-5 w-5 text-amber-400" />
+                <p className="mt-3 text-sm text-slate-200">Caller details are unavailable.</p>
+                <button data-testid="button-retry-details" onClick={() => void details.refetch()} className="mt-3 rounded-lg border border-slate-700 px-3 py-2 text-xs text-slate-200 hover:bg-slate-800">Retry details</button>
+              </div>
+            ) : details.isLoading || !data ? (
+              <div className={`${panel} space-y-4 p-5`} data-testid="admin-details-loading">
+                <div className="h-12 animate-pulse rounded bg-slate-800/70" />
+                <div className="h-24 animate-pulse rounded bg-slate-800/70" />
+                <div className="h-40 animate-pulse rounded bg-slate-800/70" />
+              </div>
+            ) : (
+              <>
+                <div className={`${panel} p-4 sm:p-5`}>
+                  <div className="flex flex-wrap items-start justify-between gap-4">
+                    <div className="flex min-w-0 items-center gap-3">
+                      {data.caller.avatarUrl ? (
+                        <img src={data.caller.avatarUrl} alt="" className="h-12 w-12 rounded-xl border border-slate-700 object-cover" />
+                      ) : (
+                        <div className="flex h-12 w-12 items-center justify-center rounded-xl border border-cyan-500/20 bg-cyan-500/[0.08] font-mono text-sm text-cyan-200">
+                          {(data.caller.displayName || data.caller.username).slice(0, 2).toUpperCase()}
+                        </div>
+                      )}
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h2 className="truncate text-lg font-semibold text-slate-100" data-testid={`text-selected-caller-${data.caller.id}`}>
+                            {data.caller.displayName || data.caller.username}
+                          </h2>
+                          <Status value={data.caller.certificationStatus} />
+                        </div>
+                        <p className="mt-1 truncate font-mono text-[11px] text-slate-500">
+                          @{data.caller.username} · Discord {short(data.caller.discordUserId)} · Guild {short(data.caller.guildId)}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        data-testid="button-copy-payout-wallet"
+                        disabled={!data.caller.payoutWallet}
+                        onClick={() => data.caller.payoutWallet && void copyWallet(data.caller.payoutWallet)}
+                        className="inline-flex items-center gap-2 rounded-lg border border-slate-700 px-3 py-2 text-xs text-slate-300 hover:bg-slate-800 disabled:opacity-50"
+                      >
+                        {copied ? <Check className="h-3.5 w-3.5 text-emerald-300" /> : <Clipboard className="h-3.5 w-3.5" />}
+                        {copied ? "Copied" : "Copy payout wallet"}
+                      </button>
+                      <a
+                        href={data.caller.payoutWallet ? `https://solscan.io/account/${encodeURIComponent(data.caller.payoutWallet)}` : undefined}
+                        target="_blank"
+                        rel="noreferrer"
+                        data-testid="link-solscan-payout-wallet"
+                        className={`inline-flex items-center gap-2 rounded-lg border border-slate-700 px-3 py-2 text-xs text-slate-300 hover:bg-slate-800 ${!data.caller.payoutWallet ? "pointer-events-none opacity-40" : ""}`}
+                      >
+                        <ExternalLink className="h-3.5 w-3.5" /> Solscan
+                      </a>
+                    </div>
+                  </div>
+                  <div className="mt-4 grid grid-cols-2 gap-y-4 border-t border-slate-800 pt-4 sm:grid-cols-4">
+                    <Metric label="Call count" value={String(evaluation?.totalCallsCount ?? 0)} detail={`${evaluation?.positiveCallsCount ?? 0} positive`} />
+                    <Metric label="Hit rate" value={pct(evaluation?.hitRatePct)} detail="all-time" accent="text-emerald-300" />
+                    <Metric label="Aggregate return" value={pct(evaluation?.aggregateReturnPct)} detail={`avg ${pct(evaluation?.avgReturnPct)}`} accent={(evaluation?.aggregateReturnPct ?? 0) >= 0 ? "text-emerald-300" : "text-rose-300"} />
+                    <Metric label="Average / peak ATH" value={`${evaluation?.avgAthMultiplier.toFixed(2) ?? "—"}× / ${evaluation?.bestAthMultiplier.toFixed(2) ?? "—"}×`} detail={`avg entry ${evaluation?.avgMultiplier.toFixed(2) ?? "—"}×`} accent="text-cyan-200" />
+                  </div>
+                </div>
+
+                <div className={`${panel} p-4 sm:p-5`}>
+                  <div className="flex flex-wrap items-start justify-between gap-4">
+                    <div>
+                      <SectionHeading eyebrow="Qualification / automated" title="Eligibility assessment" />
+                      <div className="flex flex-wrap gap-2">
+                        <span className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[11px] ${evaluation?.meetsCallCount ? "bg-emerald-500/10 text-emerald-300" : "bg-rose-500/10 text-rose-300"}`}>
+                          {evaluation?.meetsCallCount ? <CheckCircle2 className="h-3.5 w-3.5" /> : <X className="h-3.5 w-3.5" />} Call volume
+                        </span>
+                        <span className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[11px] ${evaluation?.meetsHitRate ? "bg-emerald-500/10 text-emerald-300" : "bg-rose-500/10 text-rose-300"}`}>
+                          {evaluation?.meetsHitRate ? <CheckCircle2 className="h-3.5 w-3.5" /> : <X className="h-3.5 w-3.5" />} Hit-rate threshold
+                        </span>
+                        <span className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[11px] ${evaluation?.meetsAllAutomatedCriteria ? "bg-emerald-500/10 text-emerald-300" : "bg-amber-500/10 text-amber-300"}`}>
+                          <ShieldCheck className="h-3.5 w-3.5" /> {evaluation?.meetsAllAutomatedCriteria ? "Automated criteria met" : "Manual review required"}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="min-w-[220px] flex-1 lg:max-w-sm">
+                      <label htmlFor="certification-reason" className="mb-1.5 block text-[10px] uppercase tracking-[0.15em] text-slate-500">Audit reason · optional</label>
+                      <input id="certification-reason" data-testid="input-certification-reason" value={reason} onChange={(event) => setReason(event.target.value)} maxLength={500} placeholder="Add context to the audit entry" className="w-full rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-xs text-slate-200 outline-none placeholder:text-slate-600 focus:border-cyan-500/50" />
+                    </div>
+                  </div>
+                  {evaluation?.failureReasons?.length ? (
+                    <div className="mt-3 flex flex-wrap gap-2" data-testid="list-qualification-failures">
+                      {evaluation.failureReasons.map((failure, index) => (
+                        <span key={`${index}-${failure}`} className="inline-flex items-center gap-1.5 rounded-md border border-amber-500/15 bg-amber-500/[0.05] px-2 py-1 text-[10px] text-amber-200/80">
+                          <AlertTriangle className="h-3 w-3" /> {failure}
+                        </span>
+                      ))}
+                    </div>
+                  ) : null}
+                  <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-800 pt-3">
+                    <p className="text-[10px] leading-5 text-slate-500">
+                      Wallet: <span className="font-mono text-slate-400" data-testid="text-caller-payout-wallet">{data.caller.payoutWallet ?? "Not configured"}</span>
+                      <span className="mx-2 text-slate-700">·</span>
+                      Since {formatDate(data.caller.createdAt)}
+                    </p>
+                    <div className="flex gap-2">
+                      <button data-testid="button-revoke-caller" disabled={certify.isPending || data.caller.certificationStatus !== "certified"} onClick={() => void updateCertification("revoke")} className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/25 px-3 py-2 text-xs text-rose-200 hover:bg-rose-500/10 disabled:cursor-not-allowed disabled:opacity-40">
+                        <X className="h-3.5 w-3.5" /> Revoke
+                      </button>
+                      <button data-testid="button-approve-caller" disabled={certify.isPending || data.caller.certificationStatus === "certified"} onClick={() => void updateCertification("approve")} className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs font-medium text-emerald-200 hover:bg-emerald-500/20 disabled:cursor-not-allowed disabled:opacity-40">
+                        {certify.isPending ? <LoaderCircle className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />} Approve
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div className={`${panel} p-4 sm:p-5`}>
+                  <SectionHeading eyebrow="Performance / all-time" title="Call history" count={data.calls.length} />
+                  {data.calls.length ? (
+                    <div className="overflow-x-auto">
+                      <table className="w-full min-w-[760px] text-left text-[11px]">
+                        <thead className="border-y border-slate-800 text-[9px] uppercase tracking-[0.14em] text-slate-500">
+                          <tr>{["Asset / mint", "Called", "Entry", "Current", "ATH", "Net return", "Route"].map((heading) => <th key={heading} className="px-3 py-2.5 font-medium">{heading}</th>)}</tr>
+                        </thead>
+                        <tbody>
+                          {data.calls.map((call) => (
+                            <tr key={call.id} data-testid={`row-admin-call-${call.id}`} className="border-b border-slate-800/70 last:border-0">
+                              <td className="px-3 py-3">
+                                <b className="text-slate-200">{call.symbol}</b><span className="ml-2 text-slate-500">{call.name}</span>
+                                <span className="mt-1 block font-mono text-[9px] text-slate-600">{short(call.mint, 8)}</span>
+                              </td>
+                              <td className="whitespace-nowrap px-3 py-3 text-slate-400">{formatDate(call.calledAt)}</td>
+                              <td className="px-3 py-3 font-mono text-slate-300">{usd(call.entryPriceUsd)}<span className="block text-[9px] text-slate-600">{usd(call.entryMarketCapUsd)} cap</span></td>
+                              <td className="px-3 py-3 font-mono text-slate-300">{usd(call.currentPriceUsd)}<span className="block text-[9px] text-slate-600">{call.currentMultiplier.toFixed(2)}×</span></td>
+                              <td className="px-3 py-3 font-mono text-cyan-200">{usd(call.athPriceUsd)}<span className="block text-[9px] text-cyan-500/70">{call.athMultiplier.toFixed(2)}×</span></td>
+                              <td className={`px-3 py-3 font-mono ${(call.netReturnPct ?? 0) >= 0 ? "text-emerald-300" : "text-rose-300"}`}>{pct(call.netReturnPct)}</td>
+                              <td className="px-3 py-3 text-slate-500">{call.triggeredVaultBuy ? "Vault buy" : "Tracked"}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  ) : <p className="rounded-lg border border-dashed border-slate-800 p-6 text-center text-xs text-slate-500">No call history recorded.</p>}
+                </div>
+
+                <div className="grid gap-4 2xl:grid-cols-2">
+                  <div className={`${panel} p-4 sm:p-5`}>
+                    <SectionHeading eyebrow="Scanner / point-in-time" title="Scan snapshots & risk" count={data.scans.length} />
+                    {data.scans.length ? (
+                      <div className="space-y-2">
+                        {data.scans.map((scan) => {
+                          const riskTone = ["critical", "high"].includes(scan.riskLevel.toLowerCase()) ? "text-rose-300" : scan.riskLevel.toLowerCase() === "medium" ? "text-amber-300" : "text-emerald-300";
+                          return (
+                            <article key={scan.id} data-testid={`card-admin-scan-${scan.id}`} className="rounded-lg border border-slate-800 bg-slate-950/40 p-3">
+                              <div className="flex flex-wrap items-start justify-between gap-2">
+                                <div><b className="text-xs text-slate-200">{scan.symbol}</b><span className="ml-2 text-[10px] text-slate-500">{scan.name}</span><p className="mt-1 font-mono text-[9px] text-slate-600">{short(scan.mint, 8)}</p></div>
+                                <div className="text-right"><span className={`font-mono text-[10px] font-semibold uppercase ${riskTone}`}>{scan.riskLevel} risk</span><p className="mt-1 text-[9px] text-slate-600">{formatDate(scan.scannedAt)}</p></div>
+                              </div>
+                              <div className="mt-3 grid grid-cols-3 gap-2 font-mono text-[10px]">
+                                <span className="text-slate-400">Price <b className="block mt-1 text-slate-200">{usd(scan.priceUsd)}</b></span>
+                                <span className="text-slate-400">Liquidity <b className="block mt-1 text-slate-200">{usd(scan.liquidityUsd)}</b></span>
+                                <span className="text-slate-400">Top 10 <b className="block mt-1 text-slate-200">{pct(scan.top10HolderPct)}</b></span>
+                              </div>
+                              <div className="mt-3 flex flex-wrap gap-1.5">
+                                <span className="rounded border border-slate-800 px-1.5 py-1 text-[9px] text-slate-400">Risk {scan.riskScore ?? "N/A"}</span>
+                                <span className={`rounded border px-1.5 py-1 text-[9px] ${scan.mintAuthorityRevoked ? "border-emerald-500/20 text-emerald-300" : "border-amber-500/20 text-amber-300"}`}>Mint auth {scan.mintAuthorityRevoked === null ? "unknown" : scan.mintAuthorityRevoked ? "revoked" : "active"}</span>
+                                <span className={`rounded border px-1.5 py-1 text-[9px] ${scan.freezeAuthorityRevoked ? "border-emerald-500/20 text-emerald-300" : "border-amber-500/20 text-amber-300"}`}>Freeze auth {scan.freezeAuthorityRevoked === null ? "unknown" : scan.freezeAuthorityRevoked ? "revoked" : "active"}</span>
+                                <span className="rounded border border-slate-800 px-1.5 py-1 text-[9px] text-slate-400">LP burned {pct(scan.lpBurnedPct)}</span>
+                              </div>
+                              {scan.riskFlags.length > 0 && (
+                                <div className="mt-2 flex flex-wrap gap-1.5">
+                                  {scan.riskFlags.map((flag, index) => <span key={`${index}-${flag}`} className="rounded bg-rose-500/[0.07] px-1.5 py-1 text-[9px] text-rose-200/80">{flag}</span>)}
+                                </div>
+                              )}
+                            </article>
+                          );
+                        })}
+                      </div>
+                    ) : <p className="rounded-lg border border-dashed border-slate-800 p-6 text-center text-xs text-slate-500">No scan snapshots recorded.</p>}
+                  </div>
+
+                  <div className="space-y-4">
+                    <div className={`${panel} p-4 sm:p-5`}>
+                      <SectionHeading eyebrow="Settlement / ledger" title="Caller payouts" count={data.payouts.length} />
+                      {data.payouts.length ? (
+                        <div className="space-y-2">
+                          {data.payouts.map((payout) => (
+                            <div key={payout.id} data-testid={`row-admin-payout-${payout.id}`} className="flex items-center justify-between gap-3 rounded-lg border border-slate-800 bg-slate-950/40 px-3 py-2.5">
+                              <div className="min-w-0"><div className="flex items-center gap-2"><Coins className="h-3.5 w-3.5 text-amber-300" /><span className="text-[11px] font-medium text-slate-200">Position #{payout.positionId}</span><span className="rounded bg-slate-800 px-1.5 py-0.5 text-[9px] uppercase text-slate-400">{payout.status}</span></div><p className="mt-1 truncate font-mono text-[9px] text-slate-500">{short(payout.payoutWallet)} · {formatDate(payout.createdAt)}</p></div>
+                              <div className="shrink-0 text-right"><b className="font-mono text-xs text-emerald-300">{sol(payout.payoutLamports)}</b><p className="mt-1 text-[9px] text-slate-500">{(payout.shareBps / 100).toFixed(2)}% share</p></div>
+                            </div>
+                          ))}
+                        </div>
+                      ) : <p className="rounded-lg border border-dashed border-slate-800 p-5 text-center text-xs text-slate-500">No payouts on record.</p>}
+                    </div>
+                    <div className={`${panel} p-4 sm:p-5`}>
+                      <SectionHeading eyebrow="Governance / immutable trail" title="Certification audit" count={data.auditLog.length} />
+                      {data.auditLog.length ? (
+                        <div className="relative space-y-0 before:absolute before:bottom-4 before:left-[5px] before:top-2 before:w-px before:bg-slate-800">
+                          {data.auditLog.map((audit) => (
+                            <div key={audit.id} data-testid={`row-admin-audit-${audit.id}`} className="relative flex gap-3 pb-4 last:pb-0">
+                              <span className="relative z-10 mt-1 h-2.5 w-2.5 shrink-0 rounded-full border border-cyan-500/60 bg-slate-950" />
+                              <div className="min-w-0 flex-1">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <p className="text-[11px] font-medium text-slate-200">
+                                    <span className="capitalize">{audit.previousStatus}</span><ArrowDownRight className="mx-1 inline h-3 w-3 text-slate-600" /><span className="capitalize">{audit.newStatus}</span>
+                                  </p>
+                                  <span className="font-mono text-[9px] text-slate-600">{formatDate(audit.createdAt)}</span>
+                                </div>
+                                <p className="mt-1 text-[10px] text-slate-500">Actor <span className="text-slate-400">{audit.actor}</span>{audit.reason && <span> · {audit.reason}</span>}</p>
+                                {audit.metricsSnapshot && <p className="mt-1 text-[9px] text-slate-600">Metrics snapshot captured at action</p>}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      ) : <p className="rounded-lg border border-dashed border-slate-800 p-5 text-center text-xs text-slate-500">No certification actions recorded.</p>}
+                    </div>
+                  </div>
+                </div>
+                <div className={`${panel} flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-[10px] text-slate-500`}>
+                  <span className="inline-flex items-center gap-2"><KeyRound className="h-3.5 w-3.5 text-cyan-500" /> Caller records are served only within this authenticated session.</span>
+                  <span className="inline-flex items-center gap-1.5 font-mono"><Clock3 className="h-3 w-3" /> Updated {formatDate(data.caller.updatedAt)}</span>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}

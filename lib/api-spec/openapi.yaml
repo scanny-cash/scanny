@@ -10,6 +10,8 @@ servers:
 tags:
   - name: health
     description: Health operations
+  - name: admin
+    description: Wallet-authenticated caller administration
 paths:
   /healthz:
     get:
@@ -24,7 +26,233 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+  /admin/auth/challenge:
+    post:
+      operationId: createAdminWalletChallenge
+      tags: [admin]
+      summary: Create a one-time admin wallet sign-in challenge
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminChallengeRequest"
+      responses:
+        "200":
+          description: Challenge to sign with the allowlisted admin wallet
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminChallengeResponse"
+        "400":
+          description: Invalid wallet address
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Wallet or request origin is not allowed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /admin/auth/verify:
+    post:
+      operationId: verifyAdminWalletSignature
+      tags: [admin]
+      summary: Verify a signed challenge and create an admin session
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminVerifyRequest"
+      responses:
+        "200":
+          description: Admin session created
+          headers:
+            Set-Cookie:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminSessionResponse"
+        "400":
+          description: Invalid verification request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Invalid, expired, or already-used challenge
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Wallet or request origin is not allowed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /admin/auth/session:
+    get:
+      operationId: getAdminWalletSession
+      tags: [admin]
+      summary: Check the current admin wallet session
+      responses:
+        "200":
+          description: Current session status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminSessionResponse"
+  /admin/auth/logout:
+    post:
+      operationId: logoutAdminWalletSession
+      tags: [admin]
+      summary: End the current admin wallet session
+      responses:
+        "200":
+          description: Session ended
+          headers:
+            Set-Cookie:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminSessionResponse"
+  /admin/callers:
+    get:
+      operationId: getAdminCallers
+      tags: [admin]
+      summary: List callers and all-time eligibility metrics
+      security:
+        - adminCookie: []
+      responses:
+        "200":
+          description: Caller review queue
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminCallerListResponse"
+        "401":
+          description: Admin session required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /admin/callers/{id}:
+    get:
+      operationId: getAdminCallerDetails
+      tags: [admin]
+      summary: Read caller calls, scan snapshots, payouts, and audit history
+      security:
+        - adminCookie: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Caller review details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminCallerDetailsResponse"
+        "401":
+          description: Admin session required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Caller not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /callers/{id}:
+    get:
+      operationId: getCallerDetails
+      tags: [admin]
+      summary: Read caller details, calls, payouts, and audit history
+      security:
+        - adminCookie: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Caller details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminCallerDetailsResponse"
+        "401":
+          description: Admin session required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Caller not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /callers/{id}/certify:
+    post:
+      operationId: certifyCaller
+      tags: [admin]
+      summary: Approve or revoke caller certification
+      security:
+        - adminCookie: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CertifyCallerRequest"
+      responses:
+        "200":
+          description: Caller certification updated and audited
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        "400":
+          description: Invalid certification action
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Admin session required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 components:
+  securitySchemes:
+    adminCookie:
+      type: apiKey
+      in: cookie
+      name: scanny_admin_session
   schemas:
     HealthStatus:
       type: object
@@ -33,4 +261,415 @@ components:
           type: string
       required:
         - status
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: string
+      required: [error]
+    AdminChallengeRequest:
+      type: object
+      properties:
+        walletAddress:
+          type: string
+      required: [walletAddress]
+    AdminChallengeResponse:
+      type: object
+      properties:
+        nonce:
+          type: string
+        message:
+          type: string
+        expiresAt:
+          type: string
+          format: date-time
+      required: [nonce, message, expiresAt]
+    AdminVerifyRequest:
+      type: object
+      properties:
+        walletAddress:
+          type: string
+        nonce:
+          type: string
+        signature:
+          type: array
+          items:
+            type: integer
+            minimum: 0
+            maximum: 255
+      required: [walletAddress, nonce, signature]
+    AdminSessionResponse:
+      type: object
+      properties:
+        authenticated:
+          type: boolean
+        walletAddress:
+          type: [string, "null"]
+      required: [authenticated, walletAddress]
+    CertifyCallerRequest:
+      type: object
+      properties:
+        action:
+          type: string
+          enum: [approve, revoke]
+        reason:
+          type: string
+      required: [action]
+    AdminCaller:
+      type: object
+      properties:
+        id:
+          type: integer
+        discordUserId:
+          type: string
+        username:
+          type: string
+        displayName:
+          type: string
+        avatarUrl:
+          type: [string, "null"]
+        guildId:
+          type: string
+        payoutWallet:
+          type: [string, "null"]
+        certificationStatus:
+          type: string
+          enum: [unqualified, eligible, certified, revoked]
+        certifiedAt:
+          type: [string, "null"]
+          format: date-time
+        certifiedBy:
+          type: [string, "null"]
+        certificationNotes:
+          type: [string, "null"]
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+      required:
+        - id
+        - discordUserId
+        - username
+        - displayName
+        - avatarUrl
+        - guildId
+        - payoutWallet
+        - certificationStatus
+        - certifiedAt
+        - certifiedBy
+        - certificationNotes
+        - createdAt
+        - updatedAt
+    AdminCallerEvaluation:
+      type: object
+      properties:
+        totalCallsCount:
+          type: integer
+        positiveCallsCount:
+          type: integer
+        hitRatePct:
+          type: number
+        aggregateReturnPct:
+          type: number
+        avgReturnPct:
+          type: number
+        avgMultiplier:
+          type: number
+        avgAthMultiplier:
+          type: number
+        bestAthMultiplier:
+          type: number
+        meetsCallCount:
+          type: boolean
+        meetsHitRate:
+          type: boolean
+        meetsAllAutomatedCriteria:
+          type: boolean
+        failureReasons:
+          type: array
+          items:
+            type: string
+      required:
+        - totalCallsCount
+        - positiveCallsCount
+        - hitRatePct
+        - aggregateReturnPct
+        - avgReturnPct
+        - avgMultiplier
+        - avgAthMultiplier
+        - bestAthMultiplier
+        - meetsCallCount
+        - meetsHitRate
+        - meetsAllAutomatedCriteria
+        - failureReasons
+    AdminCallerEntry:
+      type: object
+      properties:
+        rank:
+          type: integer
+        caller:
+          $ref: "#/components/schemas/AdminCaller"
+        totalCalls:
+          type: integer
+        allTimeCalls:
+          type: integer
+        hitRatePct:
+          type: number
+        aggregateReturnPct:
+          type: number
+        avgMultiplier:
+          type: number
+        avgAthMultiplier:
+          type: number
+        bestAthMultiplier:
+          type: number
+        certification:
+          $ref: "#/components/schemas/AdminCallerEvaluation"
+      required:
+        - rank
+        - caller
+        - totalCalls
+        - allTimeCalls
+        - hitRatePct
+        - aggregateReturnPct
+        - avgMultiplier
+        - avgAthMultiplier
+        - bestAthMultiplier
+        - certification
+    AdminCallerListResponse:
+      type: object
+      properties:
+        entries:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminCallerEntry"
+      required: [entries]
+    AdminCall:
+      type: object
+      properties:
+        id:
+          type: integer
+        callerId:
+          type: integer
+        mint:
+          type: string
+        symbol:
+          type: string
+        name:
+          type: string
+        guildId:
+          type: string
+        channelId:
+          type: string
+        messageId:
+          type: [string, "null"]
+        entryPriceUsd:
+          type: number
+        entryMarketCapUsd:
+          type: number
+        currentPriceUsd:
+          type: number
+        currentMarketCapUsd:
+          type: number
+        athPriceUsd:
+          type: number
+        athMarketCapUsd:
+          type: number
+        currentMultiplier:
+          type: number
+        athMultiplier:
+          type: number
+        netReturnPct:
+          type: number
+        isFirstCall:
+          type: boolean
+        triggeredVaultBuy:
+          type: boolean
+        calledAt:
+          type: string
+          format: date-time
+        lastUpdatedAt:
+          type: string
+          format: date-time
+      required:
+        - id
+        - callerId
+        - mint
+        - symbol
+        - name
+        - guildId
+        - channelId
+        - messageId
+        - entryPriceUsd
+        - entryMarketCapUsd
+        - currentPriceUsd
+        - currentMarketCapUsd
+        - athPriceUsd
+        - athMarketCapUsd
+        - currentMultiplier
+        - athMultiplier
+        - netReturnPct
+        - isFirstCall
+        - triggeredVaultBuy
+        - calledAt
+        - lastUpdatedAt
+    AdminScanSnapshot:
+      type: object
+      properties:
+        id:
+          type: integer
+        mint:
+          type: string
+        symbol:
+          type: string
+        name:
+          type: string
+        priceUsd:
+          type: number
+        marketCapUsd:
+          type: number
+        fdvUsd:
+          type: [number, "null"]
+        liquidityUsd:
+          type: number
+        volume24hUsd:
+          type: number
+        priceChange24h:
+          type: number
+        top10HolderPct:
+          type: [number, "null"]
+        riskScore:
+          type: [integer, "null"]
+        riskLevel:
+          type: string
+        riskFlags:
+          type: array
+          items:
+            type: string
+        mintAuthorityRevoked:
+          type: [boolean, "null"]
+        freezeAuthorityRevoked:
+          type: [boolean, "null"]
+        lpBurnedPct:
+          type: [number, "null"]
+        isPumpFun:
+          type: boolean
+        pairCreatedAt:
+          type: [string, "null"]
+          format: date-time
+        scannedAt:
+          type: string
+          format: date-time
+      required:
+        - id
+        - mint
+        - symbol
+        - name
+        - priceUsd
+        - marketCapUsd
+        - fdvUsd
+        - liquidityUsd
+        - volume24hUsd
+        - priceChange24h
+        - top10HolderPct
+        - riskScore
+        - riskLevel
+        - riskFlags
+        - mintAuthorityRevoked
+        - freezeAuthorityRevoked
+        - lpBurnedPct
+        - isPumpFun
+        - pairCreatedAt
+        - scannedAt
+    AdminCallerPayout:
+      type: object
+      properties:
+        id:
+          type: integer
+        callerId:
+          type: integer
+        vaultId:
+          type: integer
+        positionId:
+          type: integer
+        realizedNetProfitLamports:
+          type: integer
+        payoutLamports:
+          type: integer
+        shareBps:
+          type: integer
+        status:
+          type: string
+        payoutWallet:
+          type: [string, "null"]
+        createdAt:
+          type: string
+          format: date-time
+      required:
+        - id
+        - callerId
+        - vaultId
+        - positionId
+        - realizedNetProfitLamports
+        - payoutLamports
+        - shareBps
+        - status
+        - payoutWallet
+        - createdAt
+    AdminCertificationAudit:
+      type: object
+      properties:
+        id:
+          type: integer
+        callerId:
+          type: integer
+        previousStatus:
+          type: string
+        newStatus:
+          type: string
+        actor:
+          type: string
+        reason:
+          type: [string, "null"]
+        metricsSnapshot:
+          type: [object, "null"]
+          additionalProperties: true
+        createdAt:
+          type: string
+          format: date-time
+      required:
+        - id
+        - callerId
+        - previousStatus
+        - newStatus
+        - actor
+        - reason
+        - metricsSnapshot
+        - createdAt
+    AdminCallerDetailsResponse:
+      type: object
+      properties:
+        caller:
+          $ref: "#/components/schemas/AdminCaller"
+        evaluation:
+          $ref: "#/components/schemas/AdminCallerEvaluation"
+        calls:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminCall"
+        scans:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminScanSnapshot"
+        payouts:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminCallerPayout"
+        auditLog:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminCertificationAudit"
+      required: [caller, evaluation, calls, scans, payouts, auditLog]
 

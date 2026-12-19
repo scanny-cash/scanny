@@ -280,6 +280,18 @@ export const certificationAuditLogTable = pgTable("certification_audit_log", {
   createdAt: timestamp("created_at").notNull().defaultNow(),
 });
 
+export const adminAuthChallengesTable = pgTable("admin_auth_challenges", {
+  nonce: text("nonce").primaryKey(),
+  walletAddress: text("wallet_address").notNull(),
+  message: text("message").notNull(),
+  origin: text("origin").notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  consumedAt: timestamp("consumed_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});
+
 export type Caller = typeof callersTable.$inferSelect;
 export type TokenScan = typeof tokenScansTable.$inferSelect;
 export type Call = typeof callsTable.$inferSelect;
@@ -291,3 +303,4 @@ export type VaultPosition = typeof vaultPositionsTable.$inferSelect;
 export type CallerPayout = typeof callerPayoutsTable.$inferSelect;
 export type CertificationAuditLog =
   typeof certificationAuditLogTable.$inferSelect;
+export type AdminAuthChallenge = typeof adminAuthChallengesTable.$inferSelect;
