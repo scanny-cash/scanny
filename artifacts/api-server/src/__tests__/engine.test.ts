@@ -639,7 +639,7 @@ describe("shareable PnL cards", () => {
     expect(normalized[0]?.close).toBe(82_231);
   });
 
-  it("randomly selects either PnL card background with long token names", async () => {
+  it("renders the selected PnL card background with long token names", async () => {
     const currentMinute = Math.floor(Date.now() / 60_000) * 60;
     const chartStartTimeSec = currentMinute - 44 * 60;
     const chartEndTimeSec = currentMinute;
@@ -669,19 +669,7 @@ describe("shareable PnL cards", () => {
       chartStartTimeSec,
       chartEndTimeSec,
     };
-    const randomSpy = vi.spyOn(Math, "random");
-    let image: Buffer;
-    let alternateImage: Buffer;
-    try {
-      randomSpy.mockReturnValueOnce(0.25);
-      image = await generatePnlCardImage(cardData);
-      randomSpy.mockReturnValueOnce(0.75);
-      alternateImage = await generatePnlCardImage(cardData);
-    } finally {
-      randomSpy.mockRestore();
-    }
-
-    expect(image.equals(alternateImage)).toBe(false);
+    const image = await generatePnlCardImage(cardData);
     expect(image.subarray(0, 8)).toEqual(
       Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
     );
