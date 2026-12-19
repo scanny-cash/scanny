@@ -615,6 +615,90 @@ describe("shareable PnL cards", () => {
     }
   });
 
+  it("uses the token-metadata logo proxy before DexScreener", async () => {
+    const imageFixture = await readFile(
+      resolve(process.cwd(), "assets/pnl-card-background.jpg"),
+    );
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(imageFixture, {
+        status: 200,
+        headers: { "content-type": "image/jpeg" },
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    try {
+      const image = await generatePnlCardImage({
+        tokenName: "Token",
+        tokenSymbol: "TKN",
+        tokenMint: "So11111111111111111111111111111111111111112",
+        tokenImageUrl: "https://cdn.dexscreener.com/token/logo.png",
+        peakMultiplier: "2.00",
+        entryMarketCap: "$10K",
+        currentMarketCap: "$20K",
+        peakMarketCap: "$25K",
+        trackingLabel: "Called",
+        callAge: "1h",
+        caller: "Caller (@caller)",
+        referralCode: "caller",
+      });
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect((fetchMock.mock.calls[0]?.[0] as URL).href).toBe(
+        "https://tokens.carbium.io/img/So11111111111111111111111111111111111111112",
+      );
+      expect(image.readUInt32BE(16)).toBe(1200);
+      expect(image.readUInt32BE(20)).toBe(675);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("falls back to DexScreener when the metadata logo proxy has no image", async () => {
+    const imageFixture = await readFile(
+      resolve(process.cwd(), "assets/pnl-card-background.jpg"),
+    );
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response("<svg/>", {
+          status: 200,
+          headers: { "content-type": "image/svg+xml" },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(imageFixture, {
+          status: 200,
+          headers: { "content-type": "image/jpeg" },
+        }),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    try {
+      await generatePnlCardImage({
+        tokenName: "Token",
+        tokenSymbol: "TKN",
+        tokenMint: "So11111111111111111111111111111111111111112",
+        tokenImageUrl: "https://cdn.dexscreener.com/token/logo.png",
+        peakMultiplier: "2.00",
+        entryMarketCap: "$10K",
+        currentMarketCap: "$20K",
+        peakMarketCap: "$25K",
+        trackingLabel: "Called",
+        callAge: "1h",
+        caller: "Caller (@caller)",
+        referralCode: "caller",
+      });
+
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect((fetchMock.mock.calls[1]?.[0] as URL).href).toBe(
+        "https://cdn.dexscreener.com/token/logo.png",
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("builds a rounded 45-candle market-cap chart with wicks", () => {
     const chartStartTimeSec = 1_998_000;
     const chartEndTimeSec = chartStartTimeSec + 45 * 60;

@@ -7,6 +7,7 @@ import { PNL_CANDLE_COUNT, type PnlChartCandle } from "./marketChart";
 export interface PnlCardData {
   tokenName: string;
   tokenSymbol: string;
+  tokenMint?: string | null;
   tokenImageUrl?: string | null;
   tokenAvatarDataUri?: string | null;
   peakMultiplier: string;
@@ -54,6 +55,7 @@ function isAllowedTokenImageHost(hostname: string): boolean {
   return (
     hostname === "dexscreener.com" ||
     hostname.endsWith(".dexscreener.com") ||
+    hostname === "tokens.carbium.io" ||
     hostname.endsWith(".pump.fun") ||
     hostname.endsWith(".ipfs.dweb.link") ||
     hostname.endsWith(".ipfs.nftstorage.link") ||
@@ -340,79 +342,97 @@ async function getTokenAvatarDataUri(data: PnlCardData): Promise<string | null> 
     return inlineData;
   }
 
-  if (!data.tokenImageUrl) return null;
+  const imageUrls: URL[] = [];
+  const mint = data.tokenMint?.trim() ?? "";
+  if (/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(mint)) {
+    imageUrls.push(new URL(`https://tokens.carbium.io/img/${encodeURIComponent(mint)}`));
+  }
 
-  const url = normalizeTokenImageUrl(data.tokenImageUrl);
-  if (!url) {
-    let imageHost = "invalid";
+  if (data.tokenImageUrl) {
+    const dexScreenerUrl = normalizeTokenImageUrl(data.tokenImageUrl);
+    if (dexScreenerUrl) {
+      imageUrls.push(dexScreenerUrl);
+    } else {
+      let imageHost = "invalid";
+      try {
+        imageHost = new URL(data.tokenImageUrl).hostname || imageHost;
+      } catch {
+        // Keep the invalid marker for malformed URLs.
+      }
+      logger.warn(
+        { tokenSymbol: data.tokenSymbol, imageHost },
+        "Skipped unsupported PnL token image URL",
+      );
+    }
+  }
+
+  const seenImageUrls = new Set<string>();
+  for (const url of imageUrls) {
+    if (seenImageUrls.has(url.href)) continue;
+    seenImageUrls.add(url.href);
+
     try {
-      imageHost = new URL(data.tokenImageUrl).hostname || imageHost;
-    } catch {
-      // Keep the invalid marker for malformed URLs.
+      const response = await fetchTokenImage(url);
+      if (!response.ok) {
+        logger.warn(
+          {
+            tokenSymbol: data.tokenSymbol,
+            imageHost: url.hostname,
+            status: response.status,
+          },
+          "PnL token image request failed",
+        );
+        continue;
+      }
+      const contentType = response.headers
+        .get("content-type")
+        ?.split(";")[0]
+        ?.trim()
+        .toLowerCase();
+      if (
+        !contentType ||
+        !["image/png", "image/jpeg", "image/webp"].includes(contentType)
+      ) {
+        logger.warn(
+          { tokenSymbol: data.tokenSymbol, imageHost: url.hostname, contentType },
+          "PnL token image returned an unsupported content type",
+        );
+        continue;
+      }
+      const declaredLength = Number(response.headers.get("content-length") ?? 0);
+      if (declaredLength > MAX_TOKEN_IMAGE_BYTES) {
+        logger.warn(
+          { tokenSymbol: data.tokenSymbol, imageHost: url.hostname, declaredLength },
+          "PnL token image exceeded the size limit",
+        );
+        continue;
+      }
+
+      const image = await readTokenImageWithinLimit(response);
+      if (!image) {
+        logger.warn(
+          { tokenSymbol: data.tokenSymbol, imageHost: url.hostname },
+          "PnL token image was empty or exceeded the size limit",
+        );
+        continue;
+      }
+      if (!imageMatchesContentType(image, contentType)) {
+        logger.warn(
+          { tokenSymbol: data.tokenSymbol, imageHost: url.hostname, contentType },
+          "PnL token image data did not match its content type",
+        );
+        continue;
+      }
+      return `data:${contentType};base64,${image.toString("base64")}`;
+    } catch (err) {
+      logger.warn(
+        { err, tokenSymbol: data.tokenSymbol, imageHost: url.hostname },
+        "PnL token image could not be loaded",
+      );
     }
-    logger.warn(
-      { tokenSymbol: data.tokenSymbol, imageHost },
-      "Skipped unsupported PnL token image URL",
-    );
-    return null;
   }
 
-  try {
-    const response = await fetchTokenImage(url);
-    if (!response.ok) {
-      logger.warn(
-        { tokenSymbol: data.tokenSymbol, imageHost: url.hostname, status: response.status },
-        "PnL token image request failed",
-      );
-      return null;
-    }
-    const contentType = response.headers
-      .get("content-type")
-      ?.split(";")[0]
-      ?.trim()
-      .toLowerCase();
-    if (
-      !contentType ||
-      !["image/png", "image/jpeg", "image/webp"].includes(contentType)
-    ) {
-      logger.warn(
-        { tokenSymbol: data.tokenSymbol, imageHost: url.hostname, contentType },
-        "PnL token image returned an unsupported content type",
-      );
-      return null;
-    }
-    const declaredLength = Number(response.headers.get("content-length") ?? 0);
-    if (declaredLength > MAX_TOKEN_IMAGE_BYTES) {
-      logger.warn(
-        { tokenSymbol: data.tokenSymbol, imageHost: url.hostname, declaredLength },
-        "PnL token image exceeded the size limit",
-      );
-      return null;
-    }
-
-    const image = await readTokenImageWithinLimit(response);
-    if (!image) {
-      logger.warn(
-        { tokenSymbol: data.tokenSymbol, imageHost: url.hostname },
-        "PnL token image was empty or exceeded the size limit",
-      );
-      return null;
-    }
-    if (!imageMatchesContentType(image, contentType)) {
-      logger.warn(
-        { tokenSymbol: data.tokenSymbol, imageHost: url.hostname, contentType },
-        "PnL token image data did not match its content type",
-      );
-      return null;
-    }
-    return `data:${contentType};base64,${image.toString("base64")}`;
-  } catch (err) {
-    logger.warn(
-      { err, tokenSymbol: data.tokenSymbol, imageHost: url.hostname },
-      "PnL token image could not be loaded",
-    );
-    return null;
-  }
+  return null;
 }
 
 async function getCallerAvatarDataUri(data: PnlCardData): Promise<string | null> {
@@ -536,10 +556,10 @@ function buildPnlCardSvg(
   <image href="${backgroundDataUri}" x="0" y="0" width="${CARD_WIDTH}" height="${CARD_HEIGHT}" preserveAspectRatio="xMidYMid slice" />
   <rect width="${CARD_WIDTH}" height="${CARD_HEIGHT}" fill="#0c0e12" opacity=".12" />
   <rect x="330" y="0" width="870" height="${CARD_HEIGHT}" fill="url(#rightShade)" />
-  <circle cx="600" cy="46" r="39" fill="#16181d" stroke="url(#metallicInline)" stroke-width="3" />
+  <circle cx="600" cy="46" r="39" fill="#f2f4f7" stroke="url(#metallicInline)" stroke-width="3" />
   ${tokenAvatarDataUri
     ? `<image href="${tokenAvatarDataUri}" x="566" y="12" width="68" height="68" preserveAspectRatio="xMidYMid slice" clip-path="url(#tokenAvatarClip)" />`
-    : `<text x="600" y="54" text-anchor="middle" fill="#ffffff" font-size="24" class="outlined">${safeTokenInitials}</text>`}
+    : `<text x="600" y="54" text-anchor="middle" fill="#252a31" font-size="24" font-weight="700">${safeTokenInitials}</text>`}
   <text x="1116" y="132" text-anchor="end" fill="#ffffff" font-size="${titleSize}" class="outlined">${tokenName}</text>
   <text x="1114" y="178" text-anchor="end" fill="#ffffff" font-size="25" letter-spacing="3" class="outlined">$${tokenSymbol}</text>
   <text x="1114" y="344" text-anchor="end" fill="#ffffff" font-size="${heroSize}" letter-spacing="-3" class="heroMultiplier">${safeHeroMultiplier}</text>
