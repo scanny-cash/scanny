@@ -1316,6 +1316,34 @@ export async function sendDiscordMonetizationWelcome(
   }
 }
 
+export async function sendDiscordMonetizationAnnouncement(
+  guildId: string,
+  channelId: string,
+  discordUserId: string,
+  image: Buffer,
+): Promise<{ messageSent: boolean; cardSent: boolean }> {
+  if (!activeDiscordClient?.isReady()) {
+    throw new Error("Discord bot is not connected.");
+  }
+  const guild = await activeDiscordClient.guilds.fetch(guildId);
+  const channel = await guild.channels.fetch(channelId);
+  if (!channel?.isTextBased() || !("send" in channel)) {
+    throw new Error("The caller's original call channel cannot receive messages.");
+  }
+  await channel.send({
+    content: `🎉 Congratulations <@${discordUserId}>, you've been monetized!`,
+    allowedMentions: { users: [discordUserId], parse: [] },
+  });
+  try {
+    await channel.send({
+      files: [new AttachmentBuilder(image, { name: "scanny-monetized.png" })],
+    });
+    return { messageSent: true, cardSent: true };
+  } catch {
+    return { messageSent: true, cardSent: false };
+  }
+}
+
 export async function startDiscordBotIfConfigured(): Promise<void> {
   const token = process.env["DISCORD_BOT_TOKEN"];
   if (!token) {

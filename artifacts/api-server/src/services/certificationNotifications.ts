@@ -1,14 +1,72 @@
-import type { Caller } from "@workspace/db/schema";
+import { desc, eq } from "drizzle-orm";
+import { db } from "@workspace/db";
+import { callsTable, type Call, type Caller } from "@workspace/db/schema";
 import { logger } from "../lib/logger";
-import { sendDiscordMonetizationWelcome } from "./discordBot";
+import {
+  sendDiscordMonetizationAnnouncement,
+  sendDiscordMonetizationWelcome,
+} from "./discordBot";
 import { generateMonetizationCardImage } from "./monetizationCard";
-import { sendTelegramMonetizationWelcome } from "./telegramBot";
+import {
+  sendTelegramMonetizationAnnouncement,
+  sendTelegramMonetizationWelcome,
+} from "./telegramBot";
 
 export type CertificationNotificationResult = {
   status: "sent" | "partial" | "failed" | "skipped";
   platform: "discord" | "telegram" | "unknown";
   message: string;
 };
+
+export type CallerServerDestination = Pick<Call, "guildId" | "channelId">;
+
+export function findCallerServerDestination(
+  calls: CallerServerDestination[],
+  platform: "discord" | "telegram",
+): CallerServerDestination | null {
+  return (
+    calls.find((call) =>
+      platform === "discord"
+        ? /^\d{17,22}$/.test(call.guildId) &&
+          /^\d{17,22}$/.test(call.channelId)
+        : call.guildId.startsWith("telegram:") &&
+          call.guildId !== "telegram-private" &&
+          /^telegram:-\d+$/.test(call.channelId),
+    ) ?? null
+  );
+}
+
+async function getCallerServerDestination(
+  callerId: number,
+  platform: "discord" | "telegram",
+): Promise<CallerServerDestination | null> {
+  const calls = await db
+    .select({
+      guildId: callsTable.guildId,
+      channelId: callsTable.channelId,
+    })
+    .from(callsTable)
+    .where(eq(callsTable.callerId, callerId))
+    .orderBy(desc(callsTable.calledAt))
+    .limit(100);
+  return findCallerServerDestination(calls, platform);
+}
+
+type MessageAndCardDelivery = {
+  messageSent: boolean;
+  cardSent: boolean;
+};
+
+function deliveryLabel(
+  delivery: MessageAndCardDelivery | null,
+  fallback: string,
+): string {
+  if (!delivery) return fallback;
+  if (delivery.messageSent && delivery.cardSent) return "text and card sent";
+  if (delivery.messageSent) return "text sent, card failed";
+  if (delivery.cardSent) return "card sent, text failed";
+  return "delivery failed";
+}
 
 export async function notifyCallerMonetized(
   caller: Caller,
@@ -28,6 +86,16 @@ export async function notifyCallerMonetized(
     };
   }
 
+  let serverDestination: CallerServerDestination | null = null;
+  try {
+    serverDestination = await getCallerServerDestination(caller.id, platform);
+  } catch {
+    logger.warn(
+      { callerId: caller.id, platform },
+      "Caller announcement destination lookup failed",
+    );
+  }
+
   let image: Buffer;
   try {
     image = await generateMonetizationCardImage();
@@ -43,8 +111,9 @@ export async function notifyCallerMonetized(
     };
   }
 
+  let privateDelivery: MessageAndCardDelivery | null = null;
   try {
-    const delivery =
+    privateDelivery =
       platform === "telegram"
         ? await sendTelegramMonetizationWelcome(
             caller.discordUserId.slice("telegram:".length),
@@ -56,36 +125,68 @@ export async function notifyCallerMonetized(
             caller.discordUserId,
             image,
           );
-    if (!delivery.cardSent) {
-      logger.warn(
-        { callerId: caller.id, platform },
-        "Caller monetization text was delivered but the welcome card was not",
-      );
-      return {
-        status: "partial",
-        platform,
-        message:
-          "The congratulations message was sent, but the card was not. Select Resend welcome to try both again.",
-      };
-    }
-
-    return {
-      status: "sent",
-      platform,
-      message: `The congratulations message and card were sent by ${platform === "discord" ? "Discord" : "Telegram"} DM.`,
-    };
   } catch {
     logger.warn(
       { callerId: caller.id, platform },
-      "Caller monetization welcome notification could not be delivered",
+      "Private monetization welcome delivery failed",
     );
-    return {
-      status: "failed",
-      platform,
-      message:
-        platform === "telegram"
-          ? "Telegram could not deliver a private message. The caller must open @Scannydotbot and tap Start before you retry."
-          : "Discord could not deliver a DM. Ask the caller to allow DMs from this server, then retry.",
-    };
   }
+
+  let serverDelivery: MessageAndCardDelivery | null = null;
+  if (serverDestination) {
+    try {
+      serverDelivery =
+        platform === "telegram"
+          ? await sendTelegramMonetizationAnnouncement(
+              serverDestination.channelId.slice("telegram:".length),
+              caller.username,
+              caller.displayName,
+              image,
+            )
+          : await sendDiscordMonetizationAnnouncement(
+              serverDestination.guildId,
+              serverDestination.channelId,
+              caller.discordUserId,
+              image,
+            );
+    } catch {
+      logger.warn(
+        {
+          callerId: caller.id,
+          platform,
+          guildId: serverDestination.guildId,
+          channelId: serverDestination.channelId,
+        },
+        "Public monetization announcement delivery failed",
+      );
+    }
+  }
+
+  const privateComplete =
+    privateDelivery?.messageSent === true && privateDelivery.cardSent === true;
+  const serverComplete =
+    serverDelivery?.messageSent === true && serverDelivery.cardSent === true;
+  const hasAnyDelivery = [privateDelivery, serverDelivery].some(
+    (delivery) => delivery?.messageSent || delivery?.cardSent,
+  );
+  const status =
+    privateComplete && serverComplete
+      ? "sent"
+      : hasAnyDelivery
+        ? "partial"
+        : "failed";
+
+  const privateFallback =
+    platform === "telegram"
+      ? "failed; the caller must open @Scannydotbot and tap Start before retrying"
+      : "failed; ask the caller to allow DMs from this server, then retry";
+  const serverFallback = serverDestination
+    ? "failed; check the bot's permissions in the caller's latest call channel"
+    : "no originating server/group channel was recorded";
+
+  return {
+    status,
+    platform,
+    message: `Private DM: ${deliveryLabel(privateDelivery, privateFallback)}. Server/group: ${deliveryLabel(serverDelivery, serverFallback)}.`,
+  };
 }

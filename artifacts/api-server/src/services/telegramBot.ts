@@ -374,6 +374,35 @@ export async function sendTelegramMonetizationWelcome(
   }
 }
 
+export async function sendTelegramMonetizationAnnouncement(
+  groupChatId: string,
+  username: string,
+  displayName: string,
+  image: Buffer,
+): Promise<{ messageSent: boolean; cardSent: boolean }> {
+  const token = process.env["TELEGRAM_BOT_TOKEN"];
+  const chatId = Number(groupChatId);
+  if (!token) throw new Error("Telegram bot is not configured.");
+  if (!Number.isSafeInteger(chatId) || chatId >= 0) {
+    throw new Error("Telegram group chat ID is invalid.");
+  }
+  const callerTag = /^telegram_\d+$/.test(username) ? displayName : `@${username}`;
+  await telegramApi(token, "sendMessage", {
+    chat_id: chatId,
+    text: `🎉 Congratulations ${callerTag}, you've been monetized!`,
+  });
+  try {
+    await telegramSendPhoto(
+      token,
+      chatId,
+      { fileName: "scanny-monetized.png", data: image },
+    );
+    return { messageSent: true, cardSent: true };
+  } catch {
+    return { messageSent: true, cardSent: false };
+  }
+}
+
 async function getTelegramProfilePhotoDataUri(
   token: string,
   userId: number,
