@@ -52,6 +52,35 @@ export interface CertifyCallerRequest {
   reason?: string;
 }
 
+export type CertificationNotificationStatus = typeof CertificationNotificationStatus[keyof typeof CertificationNotificationStatus];
+
+
+export const CertificationNotificationStatus = {
+  sent: 'sent',
+  failed: 'failed',
+  skipped: 'skipped',
+} as const;
+
+export type CertificationNotificationPlatform = typeof CertificationNotificationPlatform[keyof typeof CertificationNotificationPlatform];
+
+
+export const CertificationNotificationPlatform = {
+  discord: 'discord',
+  telegram: 'telegram',
+  unknown: 'unknown',
+} as const;
+
+export interface CertificationNotification {
+  status: CertificationNotificationStatus;
+  platform: CertificationNotificationPlatform;
+  message: string;
+}
+
+export interface AdminCertificationResult {
+  notification: CertificationNotification | null;
+  [key: string]: unknown;
+ }
+
 export type AdminCallerCertificationStatus = typeof AdminCallerCertificationStatus[keyof typeof AdminCallerCertificationStatus];
 
 
@@ -211,4 +240,3 @@ export interface AdminCallerDetailsResponse {
   auditLog: AdminCertificationAudit[];
 }
 
-export type CertifyCaller200 = { [key: string]: unknown };

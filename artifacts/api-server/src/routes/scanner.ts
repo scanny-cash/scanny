@@ -27,6 +27,7 @@ import {
   getFullLeaderboard,
   revokeCallerCertification,
 } from "../services/certificationEngine";
+import { notifyCallerMonetized } from "../services/certificationNotifications";
 import {
   closeVaultPosition,
   ensureSeededTreasuryAndDemoData,
@@ -304,8 +305,12 @@ router.post(
         action === "approve"
           ? await approveCallerCertification(id, actor, reason ?? undefined)
           : await revokeCallerCertification(id, actor, reason ?? undefined);
+      const notification =
+        action === "approve"
+          ? await notifyCallerMonetized(result.caller)
+          : null;
 
-      res.json(result);
+      res.json({ ...result, notification });
     } catch (err) {
       const message =
         err instanceof Error ? err.message : "Certification update failed";

@@ -145,6 +145,10 @@ export default function AdminPanel() {
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [reason, setReason] = useState("");
   const [authError, setAuthError] = useState<string | null>(null);
+  const [certificationFeedback, setCertificationFeedback] = useState<{
+    kind: "success" | "warning";
+    message: string;
+  } | null>(null);
   const [signingIn, setSigningIn] = useState(false);
   const [copied, setCopied] = useState(false);
 
@@ -243,11 +247,34 @@ export default function AdminPanel() {
 
   async function updateCertification(action: "approve" | "revoke") {
     if (!details.data) return;
+    setAuthError(null);
+    setCertificationFeedback(null);
     try {
-      await certify.mutateAsync({
+      const result = await certify.mutateAsync({
         id: details.data.caller.id,
         data: { action, reason: reason.trim() || undefined },
       });
+      if (action === "approve") {
+        const notification = (
+          result as {
+            notification?: {
+              status?: string;
+              message?: string;
+            } | null;
+          }
+        ).notification;
+        setCertificationFeedback({
+          kind: notification?.status === "sent" ? "success" : "warning",
+          message:
+            notification?.message ??
+            "Caller approved, but notification delivery status was not returned.",
+        });
+      } else {
+        setCertificationFeedback({
+          kind: "success",
+          message: "Caller monetization access was revoked.",
+        });
+      }
       setReason("");
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: getGetAdminCallersQueryKey() }),
@@ -409,6 +436,28 @@ export default function AdminPanel() {
         <div className="flex items-center justify-between rounded-lg border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-xs text-rose-200" data-testid="admin-operation-error">
           <span>{authError}</span>
           <button aria-label="Dismiss error" data-testid="button-dismiss-admin-error" onClick={() => setAuthError(null)}>
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
+      {certificationFeedback && (
+        <div
+          role="status"
+          data-testid="admin-certification-feedback"
+          className={`flex items-center justify-between gap-3 rounded-lg border px-4 py-3 text-xs ${
+            certificationFeedback.kind === "success"
+              ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-200"
+              : "border-amber-500/30 bg-amber-500/10 text-amber-100"
+          }`}
+        >
+          <span>{certificationFeedback.message}</span>
+          <button
+            aria-label="Dismiss certification notice"
+            data-testid="button-dismiss-certification-notice"
+            onClick={() => setCertificationFeedback(null)}
+            className="shrink-0"
+          >
             <X className="h-4 w-4" />
           </button>
         </div>
@@ -596,8 +645,8 @@ export default function AdminPanel() {
                       <button data-testid="button-revoke-caller" disabled={certify.isPending || data.caller.certificationStatus !== "certified"} onClick={() => void updateCertification("revoke")} className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/25 px-3 py-2 text-xs text-rose-200 hover:bg-rose-500/10 disabled:cursor-not-allowed disabled:opacity-40">
                         <X className="h-3.5 w-3.5" /> Revoke
                       </button>
-                      <button data-testid="button-approve-caller" disabled={certify.isPending || data.caller.certificationStatus === "certified"} onClick={() => void updateCertification("approve")} className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs font-medium text-emerald-200 hover:bg-emerald-500/20 disabled:cursor-not-allowed disabled:opacity-40">
-                        {certify.isPending ? <LoaderCircle className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />} Approve
+                      <button data-testid="button-approve-caller" disabled={certify.isPending} onClick={() => void updateCertification("approve")} className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs font-medium text-emerald-200 hover:bg-emerald-500/20 disabled:cursor-not-allowed disabled:opacity-40">
+                        {certify.isPending ? <LoaderCircle className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />} {data.caller.certificationStatus === "certified" ? "Resend welcome" : "Approve + notify"}
                       </button>
                     </div>
                   </div>

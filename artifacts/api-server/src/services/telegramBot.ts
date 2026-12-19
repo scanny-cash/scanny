@@ -113,6 +113,13 @@ export function normalizeTelegramCommand(input: string): string {
   );
 }
 
+export function isGroupPayoutWalletCommand(
+  commandName: string | undefined,
+  chatType: string,
+): boolean {
+  return commandName === "/wallet" && chatType !== "private";
+}
+
 export function formatTelegramResult(result: {
   content?: string;
   embed?: {
@@ -338,6 +345,24 @@ async function telegramSendPhoto(
   }
 }
 
+export async function sendTelegramMonetizationWelcome(
+  telegramUserId: string,
+  image: Buffer,
+): Promise<void> {
+  const token = process.env["TELEGRAM_BOT_TOKEN"];
+  const chatId = Number(telegramUserId);
+  if (!token) throw new Error("Telegram bot is not configured.");
+  if (!Number.isSafeInteger(chatId) || chatId <= 0) {
+    throw new Error("Telegram user ID is invalid.");
+  }
+  await telegramSendPhoto(
+    token,
+    chatId,
+    { fileName: "scanny-monetized.png", data: image },
+    "🎉 Congratulations, you've been selected for monetization!\n\nTo connect the Solana payout wallet where you want future earnings sent, send `/wallet <your Solana address>` in this private chat. Never share your seed phrase or private key. Payouts are sent manually after admin confirmation.",
+  );
+}
+
 async function getTelegramProfilePhotoDataUri(
   token: string,
   userId: number,
@@ -471,6 +496,13 @@ async function pollTelegramUpdates(token: string): Promise<void> {
 
         try {
           const commandName = input.split(/\s/, 1)[0]?.toLowerCase();
+          if (isGroupPayoutWalletCommand(commandName, message.chat.type)) {
+            await telegramApi(token, "sendMessage", {
+              chat_id: message.chat.id,
+              text: "For privacy, set your payout wallet in a private chat with the bot. Open the bot and send /wallet <Solana address>. Never post a payout address in a group.",
+            });
+            continue;
+          }
           const callerAvatarDataUri =
             commandName === "/pnl" && message.from?.id
               ? await getTelegramProfilePhotoDataUri(token, message.from.id)

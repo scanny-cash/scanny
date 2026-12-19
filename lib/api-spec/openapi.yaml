@@ -233,8 +233,7 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                additionalProperties: true
+                $ref: "#/components/schemas/AdminCertificationResult"
         "400":
           description: Invalid certification action
           content:
@@ -315,6 +314,27 @@ components:
         reason:
           type: string
       required: [action]
+    CertificationNotification:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: [sent, failed, skipped]
+        platform:
+          type: string
+          enum: [discord, telegram, unknown]
+        message:
+          type: string
+      required: [status, platform, message]
+    AdminCertificationResult:
+      type: object
+      properties:
+        notification:
+          anyOf:
+            - $ref: "#/components/schemas/CertificationNotification"
+            - type: "null"
+      required: [notification]
+      additionalProperties: true
     AdminCaller:
       type: object
       properties:

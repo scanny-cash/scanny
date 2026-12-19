@@ -1,6 +1,6 @@
 # Solana Memecoin Scanner & 3-Vault Terminal
 
-A Phanes- and Rick-style Solana memecoin Discord scanner bot and web terminal with caller hit-rate analytics, an all-time 10-call / 60% net-positive eligibility gate with manual admin review, three simulated Solana trading vaults, a 25% realized net-profit caller payout ledger, and a single Pump.fun fee-collector equal-third splitter.
+A Phanes- and Rick-style Solana memecoin Discord scanner bot and web terminal with caller hit-rate analytics, an all-time 10-call / 60% net-positive eligibility gate with manual admin review, monetization welcome cards and private payout-wallet instructions on approval, three simulated Solana trading vaults, a 25% realized net-profit caller payout ledger, and a single Pump.fun fee-collector equal-third splitter.
 
 ## Run & Operate
 
@@ -16,6 +16,7 @@ A Phanes- and Rick-style Solana memecoin Discord scanner bot and web terminal wi
 - `lib/db/src/schema/index.ts` — PostgreSQL tables (`callers`, `token_scans`, `calls`, `vaults`, `treasury_config`, `fee_splits`, `vault_positions`, `caller_payouts`, `certification_audit_log`)
 - `artifacts/api-server/src/services/solanaScanner.ts` — Live Solana scanner (DexScreener, RugCheck, Solana RPC, Solana Tracker) and Phanes/Rick embed builder
 - `artifacts/api-server/src/services/certificationEngine.ts` — all-time 10-call / ≥60% net-positive hit-rate gate, leaderboards, and manual admin approval
+- `artifacts/api-server/src/services/monetizationCard.ts` and `certificationNotifications.ts` — monetization welcome card and private Discord/Telegram delivery after admin approval
 - `artifacts/api-server/src/services/treasuryVaultEngine.ts` — Integer-lamport equal-third fee splitter, 3-vault simulated trading, and 25% realized net-profit caller payout ledger
 - `artifacts/api-server/src/services/discordBot.ts` — `discord.js` bot (`/scan`, `/x`, `/holders`, `/call`, `/pnl`, `/hitrate`, `/lb`, `/earners`, `/profile`, `/wallet`, `/vaults`, `/treasury`, `/help`, `/commands`, plus auto-CA detection) and shared command simulator
 - `artifacts/api-server/src/routes/admin.ts` — one-time Solana sign-in challenges, private caller review data, payouts, scan snapshots, and certification history

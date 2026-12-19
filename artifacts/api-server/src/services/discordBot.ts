@@ -1293,6 +1293,23 @@ export function getDiscordBotStatus() {
   return botStatus;
 }
 
+export async function sendDiscordMonetizationWelcome(
+  discordUserId: string,
+  image: Buffer,
+): Promise<void> {
+  if (!activeDiscordClient?.isReady()) {
+    throw new Error("Discord bot is not connected.");
+  }
+  const user = await activeDiscordClient.users.fetch(discordUserId);
+  await user.send({
+    content:
+      "🎉 Congratulations, you've been selected for monetization!\n\nTo connect the Solana payout wallet where you want future earnings sent, use `/wallet` in the server and enter your address. The response is private. Never share your seed phrase or private key. Payouts are sent manually after admin confirmation.",
+    files: [
+      new AttachmentBuilder(image, { name: "scanny-monetized.png" }),
+    ],
+  });
+}
+
 export async function startDiscordBotIfConfigured(): Promise<void> {
   const token = process.env["DISCORD_BOT_TOKEN"];
   if (!token) {

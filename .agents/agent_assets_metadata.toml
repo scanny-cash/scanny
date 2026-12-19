@@ -1,0 +1,16 @@
+uploads = []
+generated = []
+
+[[outputs]]
+id = "K6-rKqGacN5wDQYSWYmrS"
+uri = "file://generated-artifacts/monetization-welcome-card-preview.png"
+type = "image"
+title = "Monetization welcome card"
+description = "Preview of the card sent when an admin approves a caller for monetization."
+logical_id = "fc9cdcaf-9294-43f5-8fc2-268d79289d40"
+content_hash = "sha256:a129983b913dc93df7e0237e857509fcc381875b2e710642f780b0bd953b73b8"
+size = 824074
+mtime_ms = 1797713798060
+storage_uri = "gcs://replit-rams-assets-janeway/rams/assets/repl:d485284d-19d5-51ef-8f11-d951a7f75f84/fc9cdcaf-9294-43f5-8fc2-268d79289d40/dfc75276-6df7-486e-bc44-f01e1ab8b181"
+storage_version_token = "1797713812578852"
+content_type = "image/png"

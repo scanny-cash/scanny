@@ -341,4 +341,12 @@ export const CertifyCallerBody = zod.object({
   "reason": zod.string().optional()
 })
 
-export const CertifyCallerResponse = zod.record(zod.string(), zod.unknown())
+export const CertifyCallerResponse = zod.looseObject({
+  "notification": zod.union([zod.object({
+  "status": zod.enum(['sent', 'failed', 'skipped']),
+  "platform": zod.enum(['discord', 'telegram', 'unknown']),
+  "message": zod.string()
+}),zod.null()])
+})
+
+

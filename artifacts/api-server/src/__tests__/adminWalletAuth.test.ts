@@ -11,7 +11,7 @@ import {
   callersTable,
   certificationAuditLogTable,
 } from "@workspace/db/schema";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import {
   createAdminChallenge,
   createAdminSessionToken,
@@ -309,6 +309,13 @@ describe("Solana admin wallet authentication", () => {
         },
       );
       expect(approvalResponse.status).toBe(200);
+      const approvalBody = (await approvalResponse.json()) as {
+        changed: boolean;
+        notification: { status: string; platform: string };
+      };
+      expect(approvalBody.changed).toBe(true);
+      expect(approvalBody.notification.status).toBe("skipped");
+      expect(approvalBody.notification.platform).toBe("unknown");
       const [persistedCaller] = await db
         .select()
         .from(callersTable)
@@ -321,6 +328,29 @@ describe("Solana admin wallet authentication", () => {
       expect(persistedCaller?.certifiedBy).toBe(address);
       expect(persistedAudit?.actor).toBe(address);
       expect(persistedAudit?.reason).toBe("Approved in authenticated route test");
+
+      const repeatedApprovalResponse = await fetch(
+        `${baseUrl}/callers/${testCaller!.id}/certify`,
+        {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            origin,
+            cookie: cookie!,
+          },
+          body: JSON.stringify({ action: "approve" }),
+        },
+      );
+      expect(repeatedApprovalResponse.status).toBe(200);
+      const repeatedApproval = (await repeatedApprovalResponse.json()) as {
+        changed: boolean;
+      };
+      expect(repeatedApproval.changed).toBe(false);
+      const [auditCount] = await db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(certificationAuditLogTable)
+        .where(eq(certificationAuditLogTable.callerId, testCaller!.id));
+      expect(auditCount?.count).toBe(1);
 
       const replayResponse = await fetch(`${baseUrl}/admin/auth/verify`, {
         method: "POST",

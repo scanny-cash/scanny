@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   formatTelegramScanResult,
+  isGroupPayoutWalletCommand,
 } from "../services/telegramBot";
 import type { LiveTokenAnalytics } from "../services/solanaScanner";
 
@@ -108,5 +109,14 @@ describe("Telegram scan formatting", () => {
     expect(result.text).toContain("&lt;script&gt;token&lt;/script&gt;");
     expect(result.text).not.toContain("javascript:");
     expect(result.imageUrl).toBeNull();
+  });
+});
+
+describe("Telegram payout wallet privacy", () => {
+  it("requires Telegram payout wallet commands to be sent in a private chat", () => {
+    expect(isGroupPayoutWalletCommand("/wallet", "group")).toBe(true);
+    expect(isGroupPayoutWalletCommand("/wallet", "supergroup")).toBe(true);
+    expect(isGroupPayoutWalletCommand("/wallet", "private")).toBe(false);
+    expect(isGroupPayoutWalletCommand("/scan", "group")).toBe(false);
   });
 });

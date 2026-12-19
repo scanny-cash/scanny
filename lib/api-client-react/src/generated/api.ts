@@ -27,11 +27,11 @@ import type {
 import type {
   AdminCallerDetailsResponse,
   AdminCallerListResponse,
+  AdminCertificationResult,
   AdminChallengeRequest,
   AdminChallengeResponse,
   AdminSessionResponse,
   AdminVerifyRequest,
-  CertifyCaller200,
   CertifyCallerRequest,
   ErrorResponse,
   HealthStatus
@@ -830,9 +830,9 @@ export const getCertifyCallerUrl = (id: number,) => {
  * @summary Approve or revoke caller certification
  */
 export const certifyCaller = async (id: number,
-    certifyCallerRequest: CertifyCallerRequest, options?: Parameters<typeof customFetch>[1]): Promise<CertifyCaller200> => {
+    certifyCallerRequest: CertifyCallerRequest, options?: Parameters<typeof customFetch>[1]): Promise<AdminCertificationResult> => {
 
-  return customFetch<CertifyCaller200>(getCertifyCallerUrl(id),
+  return customFetch<AdminCertificationResult>(getCertifyCallerUrl(id),
   {
     ...options,
     method: 'POST',
@@ -890,3 +890,4 @@ export const useCertifyCaller = <TError = ErrorType<ErrorResponse>,
       > => {
       return useMutation(getCertifyCallerMutationOptions(options), queryClient);
     }
+

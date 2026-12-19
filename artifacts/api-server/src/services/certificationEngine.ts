@@ -6,7 +6,7 @@ import {
   type Call,
   type Caller,
 } from "@workspace/db/schema";
-import { eq, desc } from "drizzle-orm";
+import { and, desc, eq, ne } from "drizzle-orm";
 
 export const CERTIFICATION_RULES = {
   MIN_QUALIFYING_CALLS: 10,
@@ -274,13 +274,21 @@ export async function approveCallerCertification(
   callerId: number,
   actor: string,
   reason = "Passed automated certification gate and manual admin review",
-): Promise<{ caller: Caller; evaluation: CallerCertificationEvaluation }> {
+): Promise<{
+  caller: Caller;
+  evaluation: CallerCertificationEvaluation;
+  changed: boolean;
+}> {
   const { caller, evaluation } = await syncCallerEligibility(callerId);
 
   if (!evaluation.meetsAllAutomatedCriteria) {
     throw new Error(
       `Caller @${caller.username} cannot be certified yet: ${evaluation.failureReasons.join("; ")}`,
     );
+  }
+
+  if (caller.certificationStatus === "certified") {
+    return { caller, evaluation, changed: false };
   }
 
   const previousStatus = caller.certificationStatus;
@@ -293,8 +301,24 @@ export async function approveCallerCertification(
       certificationNotes: reason,
       updatedAt: new Date(),
     })
-    .where(eq(callersTable.id, callerId))
+    .where(
+      and(
+        eq(callersTable.id, callerId),
+        ne(callersTable.certificationStatus, "certified"),
+      ),
+    )
     .returning();
+
+  if (!updated) {
+    const [current] = await db
+      .select()
+      .from(callersTable)
+      .where(eq(callersTable.id, callerId));
+    if (current?.certificationStatus === "certified") {
+      return { caller: current, evaluation, changed: false };
+    }
+    throw new Error("Caller certification changed before approval completed.");
+  }
 
   await db.insert(certificationAuditLogTable).values({
     callerId,
@@ -305,7 +329,7 @@ export async function approveCallerCertification(
     metricsSnapshot: evaluation as unknown as Record<string, unknown>,
   });
 
-  return { caller: updated!, evaluation };
+  return { caller: updated, evaluation, changed: true };
 }
 
 export async function revokeCallerCertification(
