@@ -555,11 +555,18 @@ describe("Discord commands list", () => {
       .spyOn(solanaScanner, "scanSolanaTokenLive")
       .mockResolvedValue(liveScan);
     const firstCallerDiscordId = `first-pnl-caller-${suffix}`;
+    const firstAutoCaDiscordId = `first-auto-ca-${suffix}`;
     const viewerDiscordId = `pnl-viewer-${suffix}`;
     const guildId = `pnl-first-caller-guild-${suffix}`;
+    const scanOnlyAvatarUrl = `https://cdn.discordapp.com/avatars/${discordUserId}/avatar.png`;
     const avatarUrl = `https://cdn.discordapp.com/avatars/${firstCallerDiscordId}/avatar.png`;
     const firstCallerUsername = `first_pnl_${suffix}`;
-    let restoreCardSpy: (() => void) | null = null;
+    const firstAutoCaUsername = `first_auto_ca_${suffix}`;
+    const firstAutoCaAvatarUrl = `https://cdn.discordapp.com/avatars/${firstAutoCaDiscordId}/avatar.png`;
+    const cardSpy = vi
+      .spyOn(pnlCard, "generatePnlCardImage")
+      .mockResolvedValue(Buffer.from("pnl-card-test"));
+    const restoreCardSpy = () => cardSpy.mockRestore();
     vi.stubEnv("SOLANA_TRACKER_API_KEY", "");
 
     try {
@@ -573,6 +580,15 @@ describe("Discord commands list", () => {
           liquidityUsd: 2_000,
           scannedByDiscordId: discordUserId,
           scannedAt: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000),
+          rawSnapshot: {
+            _botContext: {
+              guildId: "default-guild",
+              discordUserId,
+              username: "scan_only_test",
+              displayName: "Scan Only Test",
+              avatarUrl: scanOnlyAvatarUrl,
+            },
+          },
         },
         {
           mint,
@@ -598,9 +614,18 @@ describe("Discord commands list", () => {
       expect(result.data?.athMultiplier).toBe(1);
       expect(result.data?.netReturnPct).toBeLessThan(0);
       expect(result.data?.priceCurrentMultiplier).toBeCloseTo(1.08);
+      expect(result.data?.firstCallerUsername).toBe("scan_only_test");
       expect(result.embed?.description).toContain("First scanned at");
+      expect(result.embed?.description).toContain("by @scan_only_test");
       expect(result.content).toBeUndefined();
       expect(result.imageAttachment).toBeDefined();
+      expect(cardSpy).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          caller: "Scan Only Test (@scan_only_test)",
+          referralCode: "scan_only_test",
+          callerAvatarUrl: scanOnlyAvatarUrl,
+        }),
+      );
 
       const [caller] = await db
         .select()
@@ -656,11 +681,6 @@ describe("Discord commands list", () => {
         athMarketCapUsd: 10_000,
         calledAt,
       });
-      const cardSpy = vi
-        .spyOn(pnlCard, "generatePnlCardImage")
-        .mockResolvedValue(Buffer.from("pnl-card-test"));
-      restoreCardSpy = () => cardSpy.mockRestore();
-
       const sharedResult = await executeDiscordCommand(`/pnl ${mint}`, {
         discordUserId: viewerDiscordId,
         username: "pnl_viewer",
@@ -686,8 +706,46 @@ describe("Discord commands list", () => {
         .from(callersTable)
         .where(eq(callersTable.discordUserId, viewerDiscordId));
       expect(viewerCaller).toBeUndefined();
+
+      await db.insert(tokenScansTable).values({
+        mint,
+        symbol: "TEST",
+        name: "Test Token",
+        priceUsd: 0.009,
+        marketCapUsd: 5_000,
+        liquidityUsd: 2_000,
+        scannedByDiscordId: firstAutoCaDiscordId,
+        channelId: "first-auto-ca-channel",
+        scannedAt: new Date(Date.now() - 4 * 24 * 60 * 60 * 1000),
+        rawSnapshot: {
+          _botAttribution: {
+            kind: "chat-ca",
+            guildId,
+            username: firstAutoCaUsername,
+            avatarUrl: firstAutoCaAvatarUrl,
+          },
+        },
+      });
+      const autoCaResult = await executeDiscordCommand(`/pnl ${mint}`, {
+        discordUserId: viewerDiscordId,
+        username: "pnl_viewer",
+        displayName: "PnL Viewer",
+        guildId: `pnl-viewer-guild-${suffix}`,
+      });
+      expect(autoCaResult.data?.source).toBe("scan");
+      expect(autoCaResult.data?.firstCallerUsername).toBe(firstAutoCaUsername);
+      expect(autoCaResult.embed?.description).toContain(
+        `by @${firstAutoCaUsername}`,
+      );
+      expect(cardSpy).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          caller: `${firstAutoCaUsername} (@${firstAutoCaUsername})`,
+          referralCode: firstAutoCaUsername,
+          callerAvatarUrl: firstAutoCaAvatarUrl,
+        }),
+      );
     } finally {
-      restoreCardSpy?.();
+      restoreCardSpy();
       scanSpy.mockRestore();
       vi.unstubAllEnvs();
       await db
@@ -696,6 +754,9 @@ describe("Discord commands list", () => {
       await db
         .delete(tokenScansTable)
         .where(eq(tokenScansTable.scannedByDiscordId, firstCallerDiscordId));
+      await db
+        .delete(tokenScansTable)
+        .where(eq(tokenScansTable.scannedByDiscordId, firstAutoCaDiscordId));
       await db
         .delete(callersTable)
         .where(eq(callersTable.discordUserId, discordUserId));

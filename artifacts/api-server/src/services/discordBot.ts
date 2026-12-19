@@ -102,6 +102,24 @@ async function fetchDiscordAvatarUrl(
   }
 }
 
+async function fetchDiscordUserProfile(
+  discordUserId: string,
+): Promise<{ username: string; displayName: string; avatarUrl: string } | null> {
+  if (!activeDiscordClient || discordUserId.startsWith("telegram:")) return null;
+  try {
+    const user =
+      activeDiscordClient.users.cache.get(discordUserId) ??
+      (await activeDiscordClient.users.fetch(discordUserId));
+    return {
+      username: user.username,
+      displayName: user.displayName,
+      avatarUrl: user.displayAvatarURL({ size: 64 }),
+    };
+  } catch {
+    return null;
+  }
+}
+
 function buildDiscordScanHeading(scan: LiveTokenAnalytics): string {
   return `🆕 💊 **${scan.name.toUpperCase()} - $${scan.symbol.toUpperCase()}**`;
 }
@@ -191,6 +209,8 @@ async function saveTokenScanSnapshot(
   const botContext = {
     guildId: ctx.guildId ?? "default-guild",
     discordUserId: ctx.discordUserId,
+    username: ctx.username,
+    displayName: ctx.displayName,
     avatarUrl: ctx.avatarUrl ?? null,
   };
   const botAttribution = options?.chatCaAttribution
@@ -349,6 +369,180 @@ async function getFirstPnlCallForMint(mint: string) {
     avatarUrl:
       callerScan?.avatarUrl ??
       (await fetchDiscordAvatarUrl(firstCall.discordUserId)),
+  };
+}
+
+async function getFirstPnlChatCaForMint(mint: string) {
+  const [firstChatCa] = await db
+    .select({
+      priceUsd: tokenScansTable.priceUsd,
+      marketCapUsd: tokenScansTable.marketCapUsd,
+      scannedAt: tokenScansTable.scannedAt,
+      scannedByDiscordId: tokenScansTable.scannedByDiscordId,
+      username: sql<string | null>`${tokenScansTable.rawSnapshot}->'_botAttribution'->>'username'`,
+      avatarUrl: sql<string | null>`${tokenScansTable.rawSnapshot}->'_botAttribution'->>'avatarUrl'`,
+    })
+    .from(tokenScansTable)
+    .where(
+      and(
+        eq(tokenScansTable.mint, mint),
+        sql`${tokenScansTable.rawSnapshot}->'_botAttribution'->>'kind' = 'chat-ca'`,
+      ),
+    )
+    .orderBy(asc(tokenScansTable.scannedAt), asc(tokenScansTable.id))
+    .limit(1);
+  if (!firstChatCa || firstChatCa.priceUsd <= 0) return null;
+
+  const historyFilter = and(
+    eq(tokenScansTable.mint, mint),
+    gte(tokenScansTable.scannedAt, firstChatCa.scannedAt),
+  );
+  const [peakScan, peakMarketCapScan] = await Promise.all([
+    db
+      .select({
+        priceUsd: tokenScansTable.priceUsd,
+        marketCapUsd: tokenScansTable.marketCapUsd,
+      })
+      .from(tokenScansTable)
+      .where(historyFilter)
+      .orderBy(desc(tokenScansTable.priceUsd))
+      .limit(1)
+      .then((rows) => rows[0]),
+    db
+      .select({
+        priceUsd: tokenScansTable.priceUsd,
+        marketCapUsd: tokenScansTable.marketCapUsd,
+      })
+      .from(tokenScansTable)
+      .where(historyFilter)
+      .orderBy(desc(tokenScansTable.marketCapUsd))
+      .limit(1)
+      .then((rows) => rows[0]),
+  ]);
+  if (!peakScan || !peakMarketCapScan) return null;
+
+  const caller = firstChatCa.username
+    ? {
+        username: firstChatCa.username,
+        displayName: firstChatCa.username,
+        discordUserId: firstChatCa.scannedByDiscordId,
+        avatarUrl:
+          firstChatCa.avatarUrl ??
+          (firstChatCa.scannedByDiscordId
+            ? await fetchDiscordAvatarUrl(firstChatCa.scannedByDiscordId)
+            : null),
+      }
+    : null;
+
+  return {
+    caller,
+    occurredAt: firstChatCa.scannedAt,
+    tracking: {
+      entryScan: {
+        priceUsd: firstChatCa.priceUsd,
+        marketCapUsd: firstChatCa.marketCapUsd,
+        scannedAt: firstChatCa.scannedAt,
+      },
+      peakScan,
+      peakMarketCapScan,
+      bestMultiplier: Math.max(1, peakScan.priceUsd / firstChatCa.priceUsd),
+    },
+  };
+}
+
+async function getFirstPnlScanForMint(mint: string) {
+  const [firstScan] = await db
+    .select({
+      priceUsd: tokenScansTable.priceUsd,
+      marketCapUsd: tokenScansTable.marketCapUsd,
+      scannedAt: tokenScansTable.scannedAt,
+      scannedByDiscordId: tokenScansTable.scannedByDiscordId,
+      username: sql<string | null>`coalesce(${tokenScansTable.rawSnapshot}->'_botAttribution'->>'username', ${tokenScansTable.rawSnapshot}->'_botContext'->>'username')`,
+      displayName: sql<string | null>`coalesce(${tokenScansTable.rawSnapshot}->'_botContext'->>'displayName', ${tokenScansTable.rawSnapshot}->'_botAttribution'->>'username')`,
+      avatarUrl: sql<string | null>`coalesce(${tokenScansTable.rawSnapshot}->'_botAttribution'->>'avatarUrl', ${tokenScansTable.rawSnapshot}->'_botContext'->>'avatarUrl')`,
+    })
+    .from(tokenScansTable)
+    .where(eq(tokenScansTable.mint, mint))
+    .orderBy(asc(tokenScansTable.scannedAt), asc(tokenScansTable.id))
+    .limit(1);
+  if (!firstScan || firstScan.priceUsd <= 0) return null;
+
+  const historyFilter = and(
+    eq(tokenScansTable.mint, mint),
+    gte(tokenScansTable.scannedAt, firstScan.scannedAt),
+  );
+  const [peakScan, peakMarketCapScan] = await Promise.all([
+    db
+      .select({
+        priceUsd: tokenScansTable.priceUsd,
+        marketCapUsd: tokenScansTable.marketCapUsd,
+      })
+      .from(tokenScansTable)
+      .where(historyFilter)
+      .orderBy(desc(tokenScansTable.priceUsd))
+      .limit(1)
+      .then((rows) => rows[0]),
+    db
+      .select({
+        priceUsd: tokenScansTable.priceUsd,
+        marketCapUsd: tokenScansTable.marketCapUsd,
+      })
+      .from(tokenScansTable)
+      .where(historyFilter)
+      .orderBy(desc(tokenScansTable.marketCapUsd))
+      .limit(1)
+      .then((rows) => rows[0]),
+  ]);
+  if (!peakScan || !peakMarketCapScan) return null;
+
+  let username = firstScan.username;
+  let displayName = firstScan.displayName;
+  let avatarUrl = firstScan.avatarUrl;
+  if (
+    firstScan.scannedByDiscordId &&
+    (!username || !displayName || !avatarUrl)
+  ) {
+    const [savedCaller] = await db
+      .select({
+        username: callersTable.username,
+        displayName: callersTable.displayName,
+        avatarUrl: callersTable.avatarUrl,
+      })
+      .from(callersTable)
+      .where(eq(callersTable.discordUserId, firstScan.scannedByDiscordId))
+      .limit(1);
+    username ??= savedCaller?.username ?? null;
+    displayName ??= savedCaller?.displayName ?? null;
+    avatarUrl ??= savedCaller?.avatarUrl ?? null;
+  }
+  if (firstScan.scannedByDiscordId && (!username || !displayName || !avatarUrl)) {
+    const discordProfile = await fetchDiscordUserProfile(
+      firstScan.scannedByDiscordId,
+    );
+    username ??= discordProfile?.username ?? null;
+    displayName ??= discordProfile?.displayName ?? null;
+    avatarUrl ??= discordProfile?.avatarUrl ?? null;
+  }
+
+  return {
+    caller: username
+      ? {
+          username,
+          displayName: displayName ?? username,
+          discordUserId: firstScan.scannedByDiscordId,
+          avatarUrl,
+        }
+      : null,
+    tracking: {
+      entryScan: {
+        priceUsd: firstScan.priceUsd,
+        marketCapUsd: firstScan.marketCapUsd,
+        scannedAt: firstScan.scannedAt,
+      },
+      peakScan,
+      peakMarketCapScan,
+      bestMultiplier: Math.max(1, peakScan.priceUsd / firstScan.priceUsd),
+    },
   };
 }
 
@@ -767,10 +961,23 @@ export async function executeDiscordCommand(
           : latestCall!.mint;
     }
 
-    const call = await getFirstPnlCallForMint(selectedMint);
+    const [firstCall, firstChatCa, firstScan] = await Promise.all([
+      getFirstPnlCallForMint(selectedMint),
+      getFirstPnlChatCaForMint(selectedMint),
+      getFirstPnlScanForMint(selectedMint),
+    ]);
+    const chatCaWasFirst =
+      firstChatCa !== null &&
+      (!firstCall || firstChatCa.occurredAt < firstCall.calledAt);
+    const call = chatCaWasFirst ? null : firstCall;
+    const firstCaller = chatCaWasFirst
+      ? firstChatCa?.caller ?? firstScan?.caller ?? null
+      : firstCall ?? firstScan?.caller ?? null;
     const scanTracking = call
       ? null
-      : await getPersonalScanTracking(ctx.discordUserId, selectedMint);
+      : firstChatCa?.tracking ??
+        firstScan?.tracking ??
+        (await getPersonalScanTracking(ctx.discordUserId, selectedMint));
     if (!call && !scanTracking) {
       return {
         command: "pnl",
@@ -864,17 +1071,17 @@ export async function executeDiscordCommand(
     const returnColor =
       currentMarketCapMultiplier >= 1 ? 0x22c55e : 0xef4444;
     const callerAvatarUrl =
-      call?.avatarUrl ??
-      (call?.discordUserId === ctx.discordUserId
+      firstCaller?.avatarUrl ??
+      (firstCaller?.discordUserId === ctx.discordUserId
         ? ctx.avatarUrl
         : undefined);
     const callerAvatarDataUri =
-      call?.discordUserId === ctx.discordUserId
+      firstCaller?.discordUserId === ctx.discordUserId
         ? ctx.callerAvatarDataUri
         : undefined;
-    const cardCaller = call
-      ? `${call.displayName || call.username} (@${call.username})`
-      : "Community";
+    const cardCaller = firstCaller
+      ? `${firstCaller.displayName || firstCaller.username} (@${firstCaller.username})`
+      : "Unknown caller";
     let imageAttachment: BotCommandResult["imageAttachment"];
     try {
       imageAttachment = {
@@ -892,7 +1099,7 @@ export async function executeDiscordCommand(
           trackingLabel,
           callAge: trackedAge,
           caller: cardCaller,
-          referralCode: call?.username ?? "scanny",
+          referralCode: firstCaller?.username ?? "scanny",
           callerAvatarUrl,
           callerAvatarDataUri,
         }),
@@ -910,7 +1117,7 @@ export async function executeDiscordCommand(
       embed: {
         title: `${scan.symbol} — ${peakMarketCapMultiplier.toFixed(2)}x peak`,
         url: scan.links.dexscreener,
-        description: `${trackingLabel} at **${formatCompactUsd(entryMarketCapUsd)} MC** · **${trackedAge} ago** ${call ? `by @${call.username}` : "from community tracking"}`,
+        description: `${trackingLabel} at **${formatCompactUsd(entryMarketCapUsd)} MC** · **${trackedAge} ago** ${firstCaller ? `by @${firstCaller.username}` : "caller details unavailable"}`,
         color: returnColor,
         thumbnailUrl: scan.imageUrl ?? undefined,
         fields: [
@@ -946,7 +1153,7 @@ export async function executeDiscordCommand(
       data: {
         ...(call ? { callId: call.id } : {}),
         source: call ? "call" : "scan",
-        firstCallerUsername: call?.username ?? null,
+        firstCallerUsername: firstCaller?.username ?? null,
         mint: selectedMint,
         currentMultiplier: currentMarketCapMultiplier,
         athMultiplier: peakMarketCapMultiplier,
@@ -2151,7 +2358,7 @@ async function handleThesisModalSubmit(
     } catch (err) {
       logger.warn({ err, callId, mint }, "Thesis saved but could not be posted");
       await interaction.reply({
-        content: "Your thesis was saved for admin review, but I couldn't post it under the coin alert.",
+        content: "Your thesis was saved for review, but I couldn't post it under the coin alert.",
         flags: MessageFlags.Ephemeral,
       });
       return;
@@ -2168,14 +2375,14 @@ async function handleThesisModalSubmit(
     } catch (err) {
       logger.warn({ err, callId, mint }, "Thesis reply posted but embed update failed");
       await interaction.reply({
-        content: "Your thesis is posted under the alert and saved for admin review, but I couldn't update the embed.",
+        content: "Your thesis is posted under the alert and saved for review, but I couldn't update the embed.",
         flags: MessageFlags.Ephemeral,
       });
       return;
     }
 
     await interaction.reply({
-      content: "Your thesis is shown on the embed, posted under the alert, and saved for admin review.",
+      content: "Your thesis is shown on the embed, posted under the alert, and saved for review.",
       flags: MessageFlags.Ephemeral,
     });
   } catch (err) {
