@@ -1,6 +1,9 @@
 import { logger } from "../lib/logger";
 import { executeDiscordCommand } from "./discordBot";
-import { extractSolanaAddresses } from "./solanaScanner";
+import {
+  extractSolanaAddresses,
+  type LiveTokenAnalytics,
+} from "./solanaScanner";
 
 interface TelegramImageAttachment {
   fileName: string;
@@ -140,6 +143,159 @@ export function formatTelegramResult(result: {
   return plainText.length > 3900
     ? `${plainText.slice(0, 3890)}\n\n[Message shortened]`
     : plainText || "Command completed.";
+}
+
+type TelegramInlineKeyboard = {
+  inline_keyboard: Array<Array<{ text: string; url: string }>>;
+};
+
+export interface TelegramScanMessage {
+  text: string;
+  imageUrl: string | null;
+  replyMarkup: TelegramInlineKeyboard;
+}
+
+export function formatTelegramScanResult(
+  scan: LiveTokenAnalytics,
+  firstCallText?: string,
+): TelegramScanMessage {
+  const priceChange = `${scan.priceChange24h > 0 ? "+" : ""}${scan.priceChange24h.toFixed(1)}%`;
+  const pumpProgress =
+    scan.isPumpFun && scan.solanaTrackerMetrics?.pumpCurvePct !== null &&
+    scan.solanaTrackerMetrics?.pumpCurvePct !== undefined
+      ? `🧪 Pump @ ${scan.solanaTrackerMetrics.pumpCurvePct.toFixed(0)}%`
+      : null;
+  const tokenAge = formatTelegramAge(scan.tokenCreatedAt ?? scan.pairCreatedAt);
+  const holderCount = scan.solanaTrackerMetrics?.holderCount;
+  const socialLinks = [
+    { label: "X", url: scan.links.twitter },
+    { label: "Web", url: scan.links.website },
+    { label: "Telegram", url: scan.links.telegram },
+  ]
+    .map((link) => ({ ...link, url: toSafeTelegramUrl(link.url) }))
+    .filter((link): link is { label: string; url: string } => Boolean(link.url));
+
+  const stats = [
+    `├ Price: <b>${escapeTelegramHtml(formatTelegramUsd(scan.priceUsd))}</b> (${priceChange})`,
+    `├ MC: <b>${escapeTelegramHtml(formatTelegramUsd(scan.marketCapUsd))}</b>${scan.fdvUsd !== null ? ` · FDV: <b>${escapeTelegramHtml(formatTelegramUsd(scan.fdvUsd))}</b>` : ""}`,
+    `├ Vol 24h: <b>${escapeTelegramHtml(formatTelegramUsd(scan.volume24hUsd))}</b> · LP: <b>${escapeTelegramHtml(formatTelegramUsd(scan.liquidityUsd))}</b>`,
+    `└ 1H: <b>${scan.priceChange1h > 0 ? "+" : ""}${scan.priceChange1h.toFixed(1)}%</b> · 5M: <b>${scan.priceChange5m > 0 ? "+" : ""}${scan.priceChange5m.toFixed(1)}%</b>`,
+  ];
+
+  const metrics = scan.solanaTrackerMetrics;
+  const security = [
+    `├ Risk: <b>${escapeTelegramHtml(scan.riskLevel.toUpperCase())}</b>${scan.riskScore !== null ? ` · Score ${scan.riskScore}` : ""}`,
+    scan.top10HolderPct !== null
+      ? `├ Top 10: <b>${scan.top10HolderPct.toFixed(1)}%</b>`
+      : null,
+    scan.mintAuthorityRevoked !== null || scan.freezeAuthorityRevoked !== null
+      ? `├ Authorities: Mint ${formatTelegramAuthority(scan.mintAuthorityRevoked)} · Freeze ${formatTelegramAuthority(scan.freezeAuthorityRevoked)}`
+      : null,
+    scan.lpBurnedPct !== null
+      ? `├ LP burned: <b>${scan.lpBurnedPct.toFixed(1)}%</b>`
+      : null,
+    metrics?.devPercentage !== null && metrics?.devPercentage !== undefined
+      ? `├ Dev: <b>${metrics.devPercentage.toFixed(1)}%</b>`
+      : null,
+    metrics?.bundlers?.count !== null && metrics?.bundlers?.count !== undefined
+      ? `├ Bundlers: <b>${metrics.bundlers.count}</b>${metrics.bundlers.percentage !== null ? ` (${metrics.bundlers.percentage.toFixed(1)}%)` : ""}`
+      : null,
+    metrics?.freshWallets?.count !== null && metrics?.freshWallets?.count !== undefined
+      ? `└ Fresh wallets: <b>${metrics.freshWallets.count}</b>${metrics.freshWallets.percentage !== null ? ` (${metrics.freshWallets.percentage.toFixed(1)}%)` : ""}`
+      : null,
+  ].filter((line): line is string => Boolean(line));
+
+  const meta = [
+    pumpProgress,
+    tokenAge ? `🌱 ${tokenAge}` : null,
+    holderCount !== null && holderCount !== undefined
+      ? `👁 ${formatTelegramCount(holderCount)} holders`
+      : null,
+  ].filter(Boolean).join(" · ");
+
+  const sections = [
+    `<b>🆕 ${escapeTelegramHtml(scan.name)} ($${escapeTelegramHtml(scan.symbol)})</b>`,
+    meta,
+    `<b>📊 Stats</b>\n${stats.join("\n")}`,
+    security.length > 0 ? `<b>🔒 Security</b>\n${security.join("\n")}` : null,
+    socialLinks.length > 0
+      ? `<b>🔗 Socials</b> · ${socialLinks.map((link) => `<a href="${escapeTelegramHtml(link.url)}">${link.label}</a>`).join(" · ")}`
+      : null,
+    `<code>${escapeTelegramHtml(scan.mint)}</code>`,
+    firstCallText
+      ? `🔥 ${escapeTelegramHtml(firstCallText.replace(/^🏆\s*/, ""))}`
+      : null,
+  ].filter((section): section is string => Boolean(section));
+
+  return {
+    text: sections.join("\n\n").slice(0, 3900),
+    imageUrl: isSafeTelegramImageUrl(scan.imageUrl) ? scan.imageUrl : null,
+    replyMarkup: {
+      inline_keyboard: [
+        [
+          { text: "📈 Chart", url: scan.links.dexscreener },
+          { text: "🧪 Pump.fun", url: scan.links.pumpfun },
+        ],
+        [
+          { text: "🛡 RugCheck", url: scan.links.rugcheck },
+          { text: "🔎 Solscan", url: scan.links.solscan },
+        ],
+      ],
+    },
+  };
+}
+
+function escapeTelegramHtml(value: string): string {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+}
+
+function formatTelegramUsd(value: number | null | undefined): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) {
+    return "N/A";
+  }
+  const absolute = Math.abs(value);
+  if (absolute >= 1_000_000) return `$${(value / 1_000_000).toFixed(1)}M`;
+  if (absolute >= 1_000) return `$${(value / 1_000).toFixed(1)}K`;
+  if (absolute >= 1) return `$${value.toFixed(2)}`;
+  return `$${Number(value.toPrecision(3)).toString()}`;
+}
+
+function formatTelegramCount(value: number): string {
+  return new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 }).format(value);
+}
+
+function formatTelegramAge(value: string | null | undefined): string | null {
+  if (!value) return null;
+  const milliseconds = Date.now() - new Date(value).getTime();
+  if (!Number.isFinite(milliseconds) || milliseconds < 0) return null;
+  const minutes = Math.floor(milliseconds / 60_000);
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h`;
+  return `${Math.floor(hours / 24)}d`;
+}
+
+function formatTelegramAuthority(revoked: boolean | null): string {
+  if (revoked === null) return "Unknown";
+  return revoked ? "Revoked" : "Active";
+}
+
+function isSafeTelegramImageUrl(value: string | null | undefined): value is string {
+  return Boolean(toSafeTelegramUrl(value));
+}
+
+function toSafeTelegramUrl(value: string | null | undefined): string | null {
+  if (!value) return null;
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" ? url.toString() : null;
+  } catch {
+    return null;
+  }
 }
 
 async function telegramSendPhoto(
@@ -344,6 +500,39 @@ async function pollTelegramUpdates(token: string): Promise<void> {
                 chat_id: message.chat.id,
                 text,
                 disable_web_page_preview: true,
+              });
+            }
+          } else if (result.scan) {
+            const scanMessage = formatTelegramScanResult(
+              result.scan,
+              result.embed?.footerText,
+            );
+            const keyboard = scanMessage.replyMarkup;
+            let photoSent = false;
+            if (scanMessage.imageUrl && scanMessage.text.length <= 1024) {
+              try {
+                await telegramApi(token, "sendPhoto", {
+                  chat_id: message.chat.id,
+                  photo: scanMessage.imageUrl,
+                  caption: scanMessage.text,
+                  parse_mode: "HTML",
+                  reply_markup: keyboard,
+                });
+                photoSent = true;
+              } catch (err) {
+                logger.warn(
+                  { error: getSafeTelegramError(err, token) },
+                  "Telegram scan image delivery failed; sending text instead",
+                );
+              }
+            }
+            if (!photoSent) {
+              await telegramApi(token, "sendMessage", {
+                chat_id: message.chat.id,
+                text: scanMessage.text,
+                parse_mode: "HTML",
+                reply_markup: keyboard,
+                link_preview_options: { is_disabled: true },
               });
             }
           } else {
