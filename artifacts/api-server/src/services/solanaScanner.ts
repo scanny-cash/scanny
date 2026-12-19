@@ -39,6 +39,7 @@ export interface LiveTokenAnalytics {
     migratedAt: string | null;
   } | null;
   imageUrl: string | null;
+  fallbackImageUrl?: string | null;
   links: {
     dexscreener: string;
     birdeye: string;
@@ -199,6 +200,8 @@ interface SolanaTrackerRiskGroup {
 
 interface SolanaTrackerTokenResponse {
   token?: {
+    image?: string | null;
+    uri?: string | null;
     creation?: {
       created_time?: number;
     };
@@ -682,7 +685,11 @@ export async function scanSolanaTokenLive(
         ? new Date(tokenCreatedAtSec * 1000).toISOString()
         : null,
     bondingCurvePool,
-    imageUrl: topPair.info?.imageUrl ?? null,
+    imageUrl:
+      trackerTokenData?.token?.image?.trim() ||
+      topPair.info?.imageUrl?.trim() ||
+      null,
+    fallbackImageUrl: topPair.info?.imageUrl?.trim() || null,
     links: {
       dexscreener:
         topPair.url || `https://dexscreener.com/solana/${encodeURIComponent(mint)}`,

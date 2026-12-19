@@ -9,6 +9,7 @@ export interface PnlCardData {
   tokenSymbol: string;
   tokenMint?: string | null;
   tokenImageUrl?: string | null;
+  tokenFallbackImageUrl?: string | null;
   tokenAvatarDataUri?: string | null;
   peakMultiplier: string;
   entryMarketCap: string;
@@ -44,18 +45,19 @@ const TOKEN_IMAGE_HOSTS = new Set([
   "cf-ipfs.com",
   "dweb.link",
   "gateway.pinata.cloud",
+  "image.solanatracker.io",
   "ipfs.io",
   "nftstorage.link",
   "pump.fun",
   "pump.mypinata.cloud",
   "shdw-drive.genesysgo.net",
+  "tokens.carbium.io",
 ]);
 
 function isAllowedTokenImageHost(hostname: string): boolean {
   return (
     hostname === "dexscreener.com" ||
     hostname.endsWith(".dexscreener.com") ||
-    hostname === "tokens.carbium.io" ||
     hostname.endsWith(".pump.fun") ||
     hostname.endsWith(".ipfs.dweb.link") ||
     hostname.endsWith(".ipfs.nftstorage.link") ||
@@ -87,6 +89,13 @@ export function normalizeTokenImageUrl(value: string): URL | null {
     ) {
       return null;
     }
+    if (
+      (url.hostname === "dexscreener.com" ||
+        url.hostname.endsWith(".dexscreener.com")) &&
+      /^(?:auto|webp)$/i.test(url.searchParams.get("format") ?? "")
+    ) {
+      url.searchParams.set("format", "png");
+    }
     return url;
   } catch {
     return null;
@@ -101,7 +110,7 @@ async function fetchTokenImage(url: URL): Promise<Response> {
     const response = await fetch(url, {
       signal,
       redirect: "manual",
-      headers: { Accept: "image/png,image/jpeg,image/webp" },
+      headers: { Accept: "image/png,image/jpeg" },
     });
     if (!redirectStatuses.has(response.status)) return response;
 
@@ -337,25 +346,21 @@ async function getTokenAvatarDataUri(data: PnlCardData): Promise<string | null> 
   if (
     inlineData &&
     inlineData.length <= MAX_TOKEN_IMAGE_BYTES * 2 &&
-    /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(inlineData)
+    /^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(inlineData)
   ) {
     return inlineData;
   }
 
   const imageUrls: URL[] = [];
-  const mint = data.tokenMint?.trim() ?? "";
-  if (/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(mint)) {
-    imageUrls.push(new URL(`https://tokens.carbium.io/img/${encodeURIComponent(mint)}`));
-  }
-
-  if (data.tokenImageUrl) {
-    const dexScreenerUrl = normalizeTokenImageUrl(data.tokenImageUrl);
-    if (dexScreenerUrl) {
-      imageUrls.push(dexScreenerUrl);
+  for (const rawUrl of [data.tokenImageUrl, data.tokenFallbackImageUrl]) {
+    if (!rawUrl) continue;
+    const normalized = normalizeTokenImageUrl(rawUrl);
+    if (normalized) {
+      imageUrls.push(normalized);
     } else {
       let imageHost = "invalid";
       try {
-        imageHost = new URL(data.tokenImageUrl).hostname || imageHost;
+        imageHost = new URL(rawUrl).hostname || imageHost;
       } catch {
         // Keep the invalid marker for malformed URLs.
       }
@@ -364,6 +369,13 @@ async function getTokenAvatarDataUri(data: PnlCardData): Promise<string | null> 
         "Skipped unsupported PnL token image URL",
       );
     }
+  }
+
+  const mint = data.tokenMint?.trim() ?? "";
+  if (/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(mint)) {
+    imageUrls.push(
+      new URL(`https://tokens.carbium.io/img/${encodeURIComponent(mint)}`),
+    );
   }
 
   const seenImageUrls = new Set<string>();
@@ -389,10 +401,7 @@ async function getTokenAvatarDataUri(data: PnlCardData): Promise<string | null> 
         ?.split(";")[0]
         ?.trim()
         .toLowerCase();
-      if (
-        !contentType ||
-        !["image/png", "image/jpeg", "image/webp"].includes(contentType)
-      ) {
+      if (!contentType || !["image/png", "image/jpeg"].includes(contentType)) {
         logger.warn(
           { tokenSymbol: data.tokenSymbol, imageHost: url.hostname, contentType },
           "PnL token image returned an unsupported content type",
@@ -556,10 +565,10 @@ function buildPnlCardSvg(
   <image href="${backgroundDataUri}" x="0" y="0" width="${CARD_WIDTH}" height="${CARD_HEIGHT}" preserveAspectRatio="xMidYMid slice" />
   <rect width="${CARD_WIDTH}" height="${CARD_HEIGHT}" fill="#0c0e12" opacity=".12" />
   <rect x="330" y="0" width="870" height="${CARD_HEIGHT}" fill="url(#rightShade)" />
-  <circle cx="600" cy="46" r="39" fill="#f2f4f7" stroke="url(#metallicInline)" stroke-width="3" />
+  <circle cx="600" cy="46" r="39" fill="#16181d" stroke="url(#metallicInline)" stroke-width="3" />
   ${tokenAvatarDataUri
     ? `<image href="${tokenAvatarDataUri}" x="566" y="12" width="68" height="68" preserveAspectRatio="xMidYMid slice" clip-path="url(#tokenAvatarClip)" />`
-    : `<text x="600" y="54" text-anchor="middle" fill="#252a31" font-size="24" font-weight="700">${safeTokenInitials}</text>`}
+    : `<text x="600" y="54" text-anchor="middle" fill="#ffffff" font-size="24" class="outlined">${safeTokenInitials}</text>`}
   <text x="1116" y="132" text-anchor="end" fill="#ffffff" font-size="${titleSize}" class="outlined">${tokenName}</text>
   <text x="1114" y="178" text-anchor="end" fill="#ffffff" font-size="25" letter-spacing="3" class="outlined">$${tokenSymbol}</text>
   <text x="1114" y="344" text-anchor="end" fill="#ffffff" font-size="${heroSize}" letter-spacing="-3" class="heroMultiplier">${safeHeroMultiplier}</text>

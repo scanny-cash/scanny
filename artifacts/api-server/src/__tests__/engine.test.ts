@@ -564,8 +564,17 @@ describe("shareable PnL cards", () => {
       "https://arweave.net/TokenImageId/logo.png",
     );
     expect(
-      normalizeTokenImageUrl("https://cdn.dexscreener.com/token/logo.png")?.href,
-    ).toBe("https://cdn.dexscreener.com/token/logo.png");
+      normalizeTokenImageUrl(
+        "https://cdn.dexscreener.com/token/logo.png?width=800&format=auto",
+      )?.href,
+    ).toBe("https://cdn.dexscreener.com/token/logo.png?width=800&format=png");
+    expect(
+      normalizeTokenImageUrl(
+        "https://image.solanatracker.io/proxy?url=https%3A%2F%2Farweave.net%2Fabc",
+      )?.href,
+    ).toBe(
+      "https://image.solanatracker.io/proxy?url=https%3A%2F%2Farweave.net%2Fabc",
+    );
     expect(normalizeTokenImageUrl("http://ipfs.io/ipfs/QmTokenImage")).toBeNull();
     expect(normalizeTokenImageUrl("https://127.0.0.1/private.png")).toBeNull();
     expect(normalizeTokenImageUrl("https://images.example.com/logo.png")).toBeNull();
@@ -615,55 +624,22 @@ describe("shareable PnL cards", () => {
     }
   });
 
-  it("uses the token-metadata logo proxy before DexScreener", async () => {
-    const imageFixture = await readFile(
-      resolve(process.cwd(), "assets/pnl-card-background.jpg"),
-    );
-    const fetchMock = vi.fn().mockResolvedValue(
-      new Response(imageFixture, {
-        status: 200,
-        headers: { "content-type": "image/jpeg" },
-      }),
-    );
-    vi.stubGlobal("fetch", fetchMock);
-
-    try {
-      const image = await generatePnlCardImage({
-        tokenName: "Token",
-        tokenSymbol: "TKN",
-        tokenMint: "So11111111111111111111111111111111111111112",
-        tokenImageUrl: "https://cdn.dexscreener.com/token/logo.png",
-        peakMultiplier: "2.00",
-        entryMarketCap: "$10K",
-        currentMarketCap: "$20K",
-        peakMarketCap: "$25K",
-        trackingLabel: "Called",
-        callAge: "1h",
-        caller: "Caller (@caller)",
-        referralCode: "caller",
-      });
-
-      expect(fetchMock).toHaveBeenCalledTimes(1);
-      expect((fetchMock.mock.calls[0]?.[0] as URL).href).toBe(
-        "https://tokens.carbium.io/img/So11111111111111111111111111111111111111112",
-      );
-      expect(image.readUInt32BE(16)).toBe(1200);
-      expect(image.readUInt32BE(20)).toBe(675);
-    } finally {
-      vi.unstubAllGlobals();
-    }
-  });
-
-  it("falls back to DexScreener when the metadata logo proxy has no image", async () => {
+  it("prefers Solana Tracker metadata image and falls back across WebP or failed responses", async () => {
     const imageFixture = await readFile(
       resolve(process.cwd(), "assets/pnl-card-background.jpg"),
     );
     const fetchMock = vi
       .fn()
       .mockResolvedValueOnce(
-        new Response("<svg/>", {
+        new Response(Buffer.from("RIFF\x00\x00\x00\x00WEBP"), {
           status: 200,
-          headers: { "content-type": "image/svg+xml" },
+          headers: { "content-type": "image/webp" },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response("not found", {
+          status: 404,
+          headers: { "content-type": "text/plain" },
         }),
       )
       .mockResolvedValueOnce(
@@ -675,11 +651,12 @@ describe("shareable PnL cards", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     try {
-      await generatePnlCardImage({
+      const image = await generatePnlCardImage({
         tokenName: "Token",
         tokenSymbol: "TKN",
         tokenMint: "So11111111111111111111111111111111111111112",
-        tokenImageUrl: "https://cdn.dexscreener.com/token/logo.png",
+        tokenImageUrl: "https://image.solanatracker.io/proxy?url=https%3A%2F%2Farweave.net%2Fabc",
+        tokenFallbackImageUrl: "https://cdn.dexscreener.com/token/logo.png?format=auto",
         peakMultiplier: "2.00",
         entryMarketCap: "$10K",
         currentMarketCap: "$20K",
@@ -690,10 +667,18 @@ describe("shareable PnL cards", () => {
         referralCode: "caller",
       });
 
-      expect(fetchMock).toHaveBeenCalledTimes(2);
-      expect((fetchMock.mock.calls[1]?.[0] as URL).href).toBe(
-        "https://cdn.dexscreener.com/token/logo.png",
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+      expect((fetchMock.mock.calls[0]?.[0] as URL).href).toBe(
+        "https://image.solanatracker.io/proxy?url=https%3A%2F%2Farweave.net%2Fabc",
       );
+      expect((fetchMock.mock.calls[1]?.[0] as URL).href).toBe(
+        "https://cdn.dexscreener.com/token/logo.png?format=png",
+      );
+      expect((fetchMock.mock.calls[2]?.[0] as URL).href).toBe(
+        "https://tokens.carbium.io/img/So11111111111111111111111111111111111111112",
+      );
+      expect(image.readUInt32BE(16)).toBe(1200);
+      expect(image.readUInt32BE(20)).toBe(675);
     } finally {
       vi.unstubAllGlobals();
     }

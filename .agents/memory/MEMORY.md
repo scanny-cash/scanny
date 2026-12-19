@@ -1,0 +1,1 @@
+- [Resvg WebP rendering limitation](resvg-webp-limitation.md) — `@resvg/resvg-js` silently skips `data:image/webp` in SVG `<image>` tags; always request and accept only PNG/JPEG.

@@ -798,6 +798,7 @@ export async function executeDiscordCommand(
           tokenSymbol: scan.symbol,
           tokenMint: scan.mint,
           tokenImageUrl: scan.imageUrl,
+          tokenFallbackImageUrl: scan.fallbackImageUrl,
           peakMultiplier: peakMarketCapMultiplier.toFixed(2),
           entryMarketCap: formatCompactUsd(entryMarketCapUsd),
           currentMarketCap: formatCompactUsd(scan.marketCapUsd),
