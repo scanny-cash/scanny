@@ -63,6 +63,7 @@ import {
   getPnlMarketCapCandles,
   mergePreAndPostMigrationCandles,
 } from "../services/marketChart";
+import * as marketChart from "../services/marketChart";
 
 describe("M1: Live Solana Scanner & Discord Formatting", () => {
   it("validates and extracts Solana base58 mint addresses from Discord chat messages", () => {
@@ -580,6 +581,22 @@ describe("Discord commands list", () => {
     const cardSpy = vi
       .spyOn(pnlCard, "generatePnlCardImage")
       .mockResolvedValue(Buffer.from("pnl-card-test"));
+    const historyEndTimeSec = Math.floor(Date.now() / 1000);
+    const historySpy = vi
+      .spyOn(marketChart, "getPnlMarketCapCandles")
+      .mockResolvedValue({
+        candles: [
+          {
+            timeSec: historyEndTimeSec - 1,
+            open: 6_900,
+            high: 8_900,
+            low: 6_800,
+            close: 8_500,
+          },
+        ],
+        startTimeSec: historyEndTimeSec - 48 * 60 * 60,
+        endTimeSec: historyEndTimeSec,
+      });
     const restoreCardSpy = () => cardSpy.mockRestore();
     vi.stubEnv("SOLANA_TRACKER_API_KEY", "");
 
@@ -625,19 +642,28 @@ describe("Discord commands list", () => {
       expect(scanSpy).toHaveBeenCalledWith(mint);
       expect(result.data?.source).toBe("scan");
       expect(result.data?.currentMultiplier).toBeCloseTo(4_700 / 6_900);
-      expect(result.data?.athMultiplier).toBe(1);
+      expect(result.data?.athMultiplier).toBeCloseTo(8_900 / 6_900);
       expect(result.data?.netReturnPct).toBeLessThan(0);
       expect(result.data?.priceCurrentMultiplier).toBeCloseTo(1.08);
       expect(result.data?.firstCallerUsername).toBe("scan_only_test");
       expect(result.embed?.description).toContain("First scanned at");
       expect(result.embed?.description).toContain("by @scan_only_test");
       expect(result.content).toBeUndefined();
+      expect(result.data?.peakMarketCapUsd).toBe(8_900);
+      expect(result.data?.peakSource).toBe("historical-market-cap-chart");
+      expect(historySpy).toHaveBeenCalledWith(
+        mint,
+        expect.any(String),
+        undefined,
+      );
       expect(result.imageAttachment).toBeDefined();
       expect(cardSpy).toHaveBeenLastCalledWith(
         expect.objectContaining({
           caller: "Scan Only Test (@scan_only_test)",
           referralCode: "scan_only_test",
           callerAvatarUrl: scanOnlyAvatarUrl,
+          peakLabel: "Peak",
+          peakMarketCap: "$8.90K",
         }),
       );
 
@@ -761,6 +787,7 @@ describe("Discord commands list", () => {
       );
     } finally {
       restoreCardSpy();
+      historySpy.mockRestore();
       scanSpy.mockRestore();
       vi.unstubAllEnvs();
       await db
@@ -1009,7 +1036,7 @@ describe("shareable PnL cards", () => {
 
   it("requests historical market-cap candles starting at the tracked scan time", async () => {
     const originalApiKey = process.env["SOLANA_TRACKER_API_KEY"];
-    const fetchMock = vi.fn(async () =>
+    const fetchMock = vi.fn(async (_input: string | URL) =>
       new Response(
         JSON.stringify({
           oclhv: [

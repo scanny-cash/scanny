@@ -173,6 +173,7 @@ export function getPnlMarketCapCandles(
   const cacheKey = [
     mint,
     timeFrom,
+    timeTo,
     bondingCurvePool?.poolId ?? "",
     bondingCurvePool?.migratedAt ?? "",
   ].join(":");

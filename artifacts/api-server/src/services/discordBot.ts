@@ -1132,11 +1132,27 @@ export async function executeDiscordCommand(
       };
     }
 
-    const marketCapHistory = await getPnlMarketCapCandles(
-      selectedMint,
-      trackedAt.toISOString(),
-      scan.bondingCurvePool,
-    );
+    const [marketCapHistory, observedPeakMarketCapRows] = await Promise.all([
+      getPnlMarketCapCandles(
+        selectedMint,
+        trackedAt.toISOString(),
+        scan.bondingCurvePool,
+      ),
+      call
+        ? db
+            .select({ marketCapUsd: tokenScansTable.marketCapUsd })
+            .from(tokenScansTable)
+            .where(
+              and(
+                eq(tokenScansTable.mint, selectedMint),
+                sql`${scanGuildIdExpr} = ${guildId}`,
+                gte(tokenScansTable.scannedAt, trackedAt),
+              ),
+            )
+            .orderBy(desc(tokenScansTable.marketCapUsd))
+            .limit(1)
+        : Promise.resolve([]),
+    ]);
     const historicalPeakMarketCapUsd = marketCapHistory
       ? getPeakMarketCapWithinInterval(
           marketCapHistory.candles,
@@ -1148,23 +1164,8 @@ export async function executeDiscordCommand(
       historicalPeakMarketCapUsd === null ? "Tracked peak" : "Peak";
 
     const reachedNewPeak = pnl.currentMultiplier > previousBestMultiplier;
-    let observedPeakMarketCapUsd = 0;
-    if (call) {
-      const [observedPeakMarketCapScan] = await db
-        .select({ marketCapUsd: tokenScansTable.marketCapUsd })
-        .from(tokenScansTable)
-        .where(
-          and(
-            eq(tokenScansTable.mint, selectedMint),
-            sql`${scanGuildIdExpr} = ${guildId}`,
-            gte(tokenScansTable.scannedAt, trackedAt),
-          ),
-        )
-        .orderBy(desc(tokenScansTable.marketCapUsd))
-        .limit(1);
-      observedPeakMarketCapUsd =
-        observedPeakMarketCapScan?.marketCapUsd ?? 0;
-    }
+    const observedPeakMarketCapUsd =
+      observedPeakMarketCapRows[0]?.marketCapUsd ?? 0;
     const peakMarketCapUsd = Math.max(
       previousPeakMarketCapUsd,
       observedPeakMarketCapUsd,
