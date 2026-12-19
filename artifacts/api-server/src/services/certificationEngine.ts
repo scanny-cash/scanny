@@ -1,12 +1,17 @@
 import { db } from "@workspace/db";
 import {
+  callerGroupProfilesTable,
   callersTable,
   callsTable,
   certificationAuditLogTable,
   type Call,
-  type Caller,
 } from "@workspace/db/schema";
-import { and, desc, eq, ne } from "drizzle-orm";
+import { and, desc, eq, inArray, ne } from "drizzle-orm";
+import {
+  getGroupCallerByProfileId,
+  getOrCreateCallerGroupProfile,
+  type GroupCaller,
+} from "./callerGroupService";
 
 export const CERTIFICATION_RULES = {
   MIN_QUALIFYING_CALLS: 10,
@@ -114,7 +119,7 @@ export function evaluateCallerCertification(
 
 export interface LeaderboardEntry {
   rank: number;
-  caller: Caller;
+  caller: GroupCaller;
   totalCalls: number;
   allTimeCalls: number;
   hitRatePct: number;
@@ -126,7 +131,7 @@ export interface LeaderboardEntry {
 }
 
 export function buildLeaderboard(
-  callersWithCalls: Array<{ caller: Caller; calls: Call[] }>,
+  callersWithCalls: Array<{ caller: GroupCaller; calls: Call[] }>,
   options: {
     timeframe?: "7d" | "30d" | "all";
     sortBy?: "hitRate" | "aggregateReturn" | "avgAth" | "calls";
@@ -225,20 +230,22 @@ export function buildLeaderboard(
   return entries.map((entry, idx) => ({ ...entry, rank: idx + 1 }));
 }
 
-export async function syncCallerEligibility(callerId: number): Promise<{
-  caller: Caller;
+export async function syncCallerEligibility(groupProfileId: number): Promise<{
+  caller: GroupCaller;
   evaluation: CallerCertificationEvaluation;
 }> {
-  const [caller] = await db
-    .select()
-    .from(callersTable)
-    .where(eq(callersTable.id, callerId));
-  if (!caller) throw new Error(`Caller ${callerId} not found`);
+  const caller = await getGroupCallerByProfileId(groupProfileId);
+  if (!caller) throw new Error(`Caller group profile ${groupProfileId} not found`);
 
   const calls = await db
     .select()
     .from(callsTable)
-    .where(eq(callsTable.callerId, callerId));
+    .where(
+      and(
+        eq(callsTable.callerId, caller.callerId),
+        eq(callsTable.guildId, caller.guildId),
+      ),
+    );
 
   const evaluation = evaluateCallerCertification(calls);
 
@@ -247,31 +254,35 @@ export async function syncCallerEligibility(callerId: number): Promise<{
     caller.certificationStatus === "unqualified" &&
     evaluation.meetsAllAutomatedCriteria
   ) {
-    const [updated] = await db
-      .update(callersTable)
+    await db
+      .update(callerGroupProfilesTable)
       .set({ certificationStatus: "eligible", updatedAt: new Date() })
-      .where(eq(callersTable.id, callerId))
-      .returning();
-    return { caller: updated!, evaluation };
+      .where(eq(callerGroupProfilesTable.id, groupProfileId));
+    return {
+      caller: (await getGroupCallerByProfileId(groupProfileId))!,
+      evaluation,
+    };
   }
 
   if (
     caller.certificationStatus === "eligible" &&
     !evaluation.meetsAllAutomatedCriteria
   ) {
-    const [updated] = await db
-      .update(callersTable)
+    await db
+      .update(callerGroupProfilesTable)
       .set({ certificationStatus: "unqualified", updatedAt: new Date() })
-      .where(eq(callersTable.id, callerId))
-      .returning();
-    return { caller: updated!, evaluation };
+      .where(eq(callerGroupProfilesTable.id, groupProfileId));
+    return {
+      caller: (await getGroupCallerByProfileId(groupProfileId))!,
+      evaluation,
+    };
   }
 
   return { caller, evaluation };
 }
 
 export async function approveCallerCertification(
-  callerId: number,
+  groupProfileId: number,
   actor: string,
   reason = "Passed automated certification gate and manual admin review",
 ): Promise<{
@@ -279,7 +290,7 @@ export async function approveCallerCertification(
   evaluation: CallerCertificationEvaluation;
   changed: boolean;
 }> {
-  const { caller, evaluation } = await syncCallerEligibility(callerId);
+  const { caller, evaluation } = await syncCallerEligibility(groupProfileId);
 
   if (!evaluation.meetsAllAutomatedCriteria) {
     throw new Error(
@@ -293,7 +304,7 @@ export async function approveCallerCertification(
 
   const previousStatus = caller.certificationStatus;
   const [updated] = await db
-    .update(callersTable)
+    .update(callerGroupProfilesTable)
     .set({
       certificationStatus: "certified",
       certifiedAt: new Date(),
@@ -303,17 +314,14 @@ export async function approveCallerCertification(
     })
     .where(
       and(
-        eq(callersTable.id, callerId),
-        ne(callersTable.certificationStatus, "certified"),
+        eq(callerGroupProfilesTable.id, groupProfileId),
+        ne(callerGroupProfilesTable.certificationStatus, "certified"),
       ),
     )
     .returning();
 
   if (!updated) {
-    const [current] = await db
-      .select()
-      .from(callersTable)
-      .where(eq(callersTable.id, callerId));
+    const current = await getGroupCallerByProfileId(groupProfileId);
     if (current?.certificationStatus === "certified") {
       return { caller: current, evaluation, changed: false };
     }
@@ -321,7 +329,8 @@ export async function approveCallerCertification(
   }
 
   await db.insert(certificationAuditLogTable).values({
-    callerId,
+    callerId: caller.callerId,
+    guildId: caller.guildId,
     previousStatus,
     newStatus: "certified",
     actor,
@@ -329,29 +338,33 @@ export async function approveCallerCertification(
     metricsSnapshot: evaluation as unknown as Record<string, unknown>,
   });
 
-  return { caller: updated, evaluation, changed: true };
+  return {
+    caller: (await getGroupCallerByProfileId(groupProfileId))!,
+    evaluation,
+    changed: true,
+  };
 }
 
 export async function revokeCallerCertification(
-  callerId: number,
+  groupProfileId: number,
   actor: string,
   reason = "Certification revoked by administrator",
-): Promise<{ caller: Caller; evaluation: CallerCertificationEvaluation }> {
-  const { caller, evaluation } = await syncCallerEligibility(callerId);
+): Promise<{ caller: GroupCaller; evaluation: CallerCertificationEvaluation }> {
+  const { caller, evaluation } = await syncCallerEligibility(groupProfileId);
   const previousStatus = caller.certificationStatus;
 
-  const [updated] = await db
-    .update(callersTable)
+  await db
+    .update(callerGroupProfilesTable)
     .set({
       certificationStatus: "revoked",
       certificationNotes: reason,
       updatedAt: new Date(),
     })
-    .where(eq(callersTable.id, callerId))
-    .returning();
+    .where(eq(callerGroupProfilesTable.id, groupProfileId));
 
   await db.insert(certificationAuditLogTable).values({
-    callerId,
+    callerId: caller.callerId,
+    guildId: caller.guildId,
     previousStatus,
     newStatus: "revoked",
     actor,
@@ -359,61 +372,93 @@ export async function revokeCallerCertification(
     metricsSnapshot: evaluation as unknown as Record<string, unknown>,
   });
 
-  return { caller: updated!, evaluation };
+  return {
+    caller: (await getGroupCallerByProfileId(groupProfileId))!,
+    evaluation,
+  };
 }
 
 export async function getFullLeaderboard(options: {
   timeframe?: "7d" | "30d" | "all";
   sortBy?: "hitRate" | "aggregateReturn" | "avgAth" | "calls";
   certifiedOnly?: boolean;
+  guildId?: string;
 } = {}): Promise<LeaderboardEntry[]> {
-  const callers = await db
-    .select()
-    .from(callersTable)
-    .orderBy(desc(callersTable.createdAt));
-  const allCalls = await db
-    .select()
-    .from(callsTable)
-    .orderBy(desc(callsTable.calledAt));
-
-  const callsByCaller = new Map<number, Call[]>();
+  const [allCalls, existingProfiles] = await Promise.all([
+    db
+      .select()
+      .from(callsTable)
+      .where(options.guildId ? eq(callsTable.guildId, options.guildId) : undefined)
+      .orderBy(desc(callsTable.calledAt)),
+    db
+      .select()
+      .from(callerGroupProfilesTable)
+      .where(
+        options.guildId
+          ? eq(callerGroupProfilesTable.guildId, options.guildId)
+          : undefined,
+      ),
+  ]);
+  const groupKeys = new Set<string>();
   for (const call of allCalls) {
-    const arr = callsByCaller.get(call.callerId) ?? [];
+    groupKeys.add(`${call.guildId}\u0000${call.callerId}`);
+  }
+  for (const profile of existingProfiles) {
+    groupKeys.add(`${profile.guildId}\u0000${profile.callerId}`);
+  }
+  const groupPairs = Array.from(groupKeys, (key) => {
+    const [guildId, callerId] = key.split("\u0000");
+    return { guildId: guildId!, callerId: Number(callerId) };
+  });
+  const callerIds = [...new Set(groupPairs.map((pair) => pair.callerId))];
+  const identities = callerIds.length
+    ? await db
+        .select()
+        .from(callersTable)
+        .where(inArray(callersTable.id, callerIds))
+    : [];
+  const identityById = new Map(identities.map((caller) => [caller.id, caller]));
+  const callsByGroupCaller = new Map<string, Call[]>();
+  for (const call of allCalls) {
+    const key = `${call.guildId}\u0000${call.callerId}`;
+    const arr = callsByGroupCaller.get(key) ?? [];
     arr.push(call);
-    callsByCaller.set(call.callerId, arr);
+    callsByGroupCaller.set(key, arr);
   }
 
   const currentCallers = await Promise.all(
-    callers.map(async (caller) => {
+    groupPairs.map(async ({ callerId, guildId }) => {
+      const identity = identityById.get(callerId);
+      if (!identity) return null;
+      const caller = await getOrCreateCallerGroupProfile(identity, guildId);
+      const key = `${guildId}\u0000${callerId}`;
+      const calls = callsByGroupCaller.get(key) ?? [];
       if (
         caller.certificationStatus !== "unqualified" &&
         caller.certificationStatus !== "eligible"
       ) {
-        return caller;
+        return { caller, calls };
       }
 
-      const evaluation = evaluateCallerCertification(
-        callsByCaller.get(caller.id) ?? [],
-      );
+      const evaluation = evaluateCallerCertification(calls);
       const nextStatus = evaluation.meetsAllAutomatedCriteria
         ? "eligible"
         : "unqualified";
-      if (nextStatus === caller.certificationStatus) return caller;
+      if (nextStatus === caller.certificationStatus) return { caller, calls };
 
-      const [updated] = await db
-        .update(callersTable)
+      await db
+        .update(callerGroupProfilesTable)
         .set({ certificationStatus: nextStatus, updatedAt: new Date() })
-        .where(eq(callersTable.id, caller.id))
-        .returning();
-      return updated ?? { ...caller, certificationStatus: nextStatus };
+        .where(eq(callerGroupProfilesTable.id, caller.id));
+      return { caller: { ...caller, certificationStatus: nextStatus }, calls };
     }),
   );
 
   return buildLeaderboard(
-    currentCallers.map((caller) => ({
-      caller,
-      calls: callsByCaller.get(caller.id) ?? [],
-    })),
+    currentCallers.filter(
+      (entry): entry is { caller: GroupCaller; calls: Call[] } =>
+        entry !== null,
+    ),
     options,
   );
 }

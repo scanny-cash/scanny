@@ -8,6 +8,7 @@ import {
   timestamp,
   bigint,
   jsonb,
+  index,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
 
@@ -29,7 +30,39 @@ export const callersTable = pgTable("callers", {
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });
 
-export const tokenScansTable = pgTable("token_scans", {
+export const callerGroupProfilesTable = pgTable(
+  "caller_group_profiles",
+  {
+    id: serial("id").primaryKey(),
+    callerId: integer("caller_id")
+      .notNull()
+      .references(() => callersTable.id, { onDelete: "cascade" }),
+    guildId: text("guild_id").notNull(),
+    payoutWallet: text("payout_wallet"),
+    certificationStatus: text("certification_status")
+      .notNull()
+      .default("unqualified"),
+    certifiedAt: timestamp("certified_at"),
+    certifiedBy: text("certified_by"),
+    certificationNotes: text("certification_notes"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (table) => ({
+    callerGuildUnique: uniqueIndex("caller_group_profiles_caller_guild_unique").on(
+      table.callerId,
+      table.guildId,
+    ),
+    guildCallerIndex: index("caller_group_profiles_guild_caller_idx").on(
+      table.guildId,
+      table.callerId,
+    ),
+  }),
+);
+
+export const tokenScansTable = pgTable(
+  "token_scans",
+  {
   id: serial("id").primaryKey(),
   mint: text("mint").notNull(),
   symbol: text("symbol").notNull(),
@@ -60,12 +93,28 @@ export const tokenScansTable = pgTable("token_scans", {
   isPumpFun: boolean("is_pump_fun").notNull().default(false),
   pairCreatedAt: timestamp("pair_created_at"),
   rawSnapshot: jsonb("raw_snapshot").$type<Record<string, unknown>>(),
+  guildId: text("guild_id"),
   scannedByDiscordId: text("scanned_by_discord_id"),
   channelId: text("channel_id"),
   scannedAt: timestamp("scanned_at").notNull().defaultNow(),
-});
+  },
+  (table) => ({
+    guildMintScannedAtIndex: index("token_scans_guild_mint_scanned_at_idx").on(
+      table.guildId,
+      table.mint,
+      table.scannedAt,
+    ),
+    guildScannerScannedAtIndex: index("token_scans_guild_scanner_scanned_at_idx").on(
+      table.guildId,
+      table.scannedByDiscordId,
+      table.scannedAt,
+    ),
+  }),
+);
 
-export const callsTable = pgTable("calls", {
+export const callsTable = pgTable(
+  "calls",
+  {
   id: serial("id").primaryKey(),
   callerId: integer("caller_id")
     .notNull()
@@ -89,7 +138,20 @@ export const callsTable = pgTable("calls", {
   triggeredVaultBuy: boolean("triggered_vault_buy").notNull().default(false),
   calledAt: timestamp("called_at").notNull().defaultNow(),
   lastUpdatedAt: timestamp("last_updated_at").notNull().defaultNow(),
-});
+  },
+  (table) => ({
+    guildCallerCalledAtIndex: index("calls_guild_caller_called_at_idx").on(
+      table.guildId,
+      table.callerId,
+      table.calledAt,
+    ),
+    guildMintCalledAtIndex: index("calls_guild_mint_called_at_idx").on(
+      table.guildId,
+      table.mint,
+      table.calledAt,
+    ),
+  }),
+);
 
 export const callThesesTable = pgTable(
   "call_theses",
@@ -115,6 +177,7 @@ export const callThesesTable = pgTable(
     parentMessageSubmitterUnique: uniqueIndex(
       "call_theses_message_submitter_unique",
     ).on(
+      table.guildId,
       table.parentMessageId,
       table.submitterDiscordId,
     ),
@@ -272,6 +335,7 @@ export const certificationAuditLogTable = pgTable("certification_audit_log", {
   callerId: integer("caller_id")
     .notNull()
     .references(() => callersTable.id, { onDelete: "cascade" }),
+  guildId: text("guild_id"),
   previousStatus: text("previous_status").notNull(),
   newStatus: text("new_status").notNull(),
   actor: text("actor").notNull(),
@@ -293,6 +357,7 @@ export const adminAuthChallengesTable = pgTable("admin_auth_challenges", {
 });
 
 export type Caller = typeof callersTable.$inferSelect;
+export type CallerGroupProfile = typeof callerGroupProfilesTable.$inferSelect;
 export type TokenScan = typeof tokenScansTable.$inferSelect;
 export type Call = typeof callsTable.$inferSelect;
 export type CallThesis = typeof callThesesTable.$inferSelect;
