@@ -11,6 +11,7 @@ export type CertificationNotificationStatus = typeof CertificationNotificationSt
 
 export const CertificationNotificationStatus = {
   sent: 'sent',
+  partial: 'partial',
   failed: 'failed',
   skipped: 'skipped',
 } as const;

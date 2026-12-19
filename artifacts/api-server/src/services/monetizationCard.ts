@@ -34,6 +34,16 @@ const confettiPieces = [
   { x: 852, y: 526, color: "#65e88c", rotate: 22, shape: "circle" },
   { x: 1009, y: 550, color: "#31e3df", rotate: -18, shape: "rect" },
   { x: 1123, y: 492, color: "#d99aff", rotate: 39, shape: "circle" },
+  { x: 537, y: 220, color: "#ffd166", rotate: -31, shape: "rect" },
+  { x: 1140, y: 236, color: "#65e88c", rotate: 19, shape: "rect" },
+  { x: 548, y: 420, color: "#d99aff", rotate: 26, shape: "circle" },
+  { x: 1070, y: 201, color: "#ff7a45", rotate: -14, shape: "circle" },
+  { x: 638, y: 507, color: "#31e3df", rotate: 37, shape: "rect" },
+  { x: 1050, y: 500, color: "#ffd166", rotate: -28, shape: "rect" },
+  { x: 760, y: 116, color: "#ff7a45", rotate: 12, shape: "circle" },
+  { x: 952, y: 529, color: "#d99aff", rotate: -11, shape: "circle" },
+  { x: 1128, y: 403, color: "#31e3df", rotate: 33, shape: "rect" },
+  { x: 610, y: 170, color: "#65e88c", rotate: -22, shape: "rect" },
 ] as const;
 
 function renderConfetti(): string {

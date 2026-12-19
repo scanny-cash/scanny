@@ -343,7 +343,7 @@ export const CertifyCallerBody = zod.object({
 
 export const CertifyCallerResponse = zod.looseObject({
   "notification": zod.union([zod.object({
-  "status": zod.enum(['sent', 'failed', 'skipped']),
+  "status": zod.enum(['sent', 'partial', 'failed', 'skipped']),
   "platform": zod.enum(['discord', 'telegram', 'unknown']),
   "message": zod.string()
 }),zod.null()])

@@ -347,20 +347,31 @@ async function telegramSendPhoto(
 
 export async function sendTelegramMonetizationWelcome(
   telegramUserId: string,
+  username: string,
+  displayName: string,
   image: Buffer,
-): Promise<void> {
+): Promise<{ messageSent: boolean; cardSent: boolean }> {
   const token = process.env["TELEGRAM_BOT_TOKEN"];
   const chatId = Number(telegramUserId);
   if (!token) throw new Error("Telegram bot is not configured.");
   if (!Number.isSafeInteger(chatId) || chatId <= 0) {
     throw new Error("Telegram user ID is invalid.");
   }
-  await telegramSendPhoto(
-    token,
-    chatId,
-    { fileName: "scanny-monetized.png", data: image },
-    "🎉 Congratulations, you've been selected for monetization!\n\nTo connect the Solana payout wallet where you want future earnings sent, send `/wallet <your Solana address>` in this private chat. Never share your seed phrase or private key. Payouts are sent manually after admin confirmation.",
-  );
+  const callerTag = /^telegram_\d+$/.test(username) ? displayName : `@${username}`;
+  await telegramApi(token, "sendMessage", {
+    chat_id: chatId,
+    text: `🎉 Congratulations ${callerTag}, you've been monetized!\n\nTo connect the Solana payout wallet where you want future earnings sent, send /wallet <your Solana address> in this private chat. Never share your seed phrase or private key. Payouts are sent manually after admin confirmation.`,
+  });
+  try {
+    await telegramSendPhoto(
+      token,
+      chatId,
+      { fileName: "scanny-monetized.png", data: image },
+    );
+    return { messageSent: true, cardSent: true };
+  } catch {
+    return { messageSent: true, cardSent: false };
+  }
 }
 
 async function getTelegramProfilePhotoDataUri(

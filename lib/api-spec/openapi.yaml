@@ -319,7 +319,7 @@ components:
       properties:
         status:
           type: string
-          enum: [sent, failed, skipped]
+          enum: [sent, partial, failed, skipped]
         platform:
           type: string
           enum: [discord, telegram, unknown]

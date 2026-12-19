@@ -1296,18 +1296,24 @@ export function getDiscordBotStatus() {
 export async function sendDiscordMonetizationWelcome(
   discordUserId: string,
   image: Buffer,
-): Promise<void> {
+): Promise<{ messageSent: boolean; cardSent: boolean }> {
   if (!activeDiscordClient?.isReady()) {
     throw new Error("Discord bot is not connected.");
   }
   const user = await activeDiscordClient.users.fetch(discordUserId);
   await user.send({
     content:
-      "🎉 Congratulations, you've been selected for monetization!\n\nTo connect the Solana payout wallet where you want future earnings sent, use `/wallet` in the server and enter your address. The response is private. Never share your seed phrase or private key. Payouts are sent manually after admin confirmation.",
-    files: [
-      new AttachmentBuilder(image, { name: "scanny-monetized.png" }),
-    ],
+      `🎉 Congratulations <@${discordUserId}>, you've been monetized!\n\nTo connect the Solana payout wallet where you want future earnings sent, use \`/wallet\` in the server and enter your address. The response is private. Never share your seed phrase or private key. Payouts are sent manually after admin confirmation.`,
+    allowedMentions: { users: [discordUserId], parse: [] },
   });
+  try {
+    await user.send({
+      files: [new AttachmentBuilder(image, { name: "scanny-monetized.png" })],
+    });
+    return { messageSent: true, cardSent: true };
+  } catch {
+    return { messageSent: true, cardSent: false };
+  }
 }
 
 export async function startDiscordBotIfConfigured(): Promise<void> {
