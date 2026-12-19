@@ -682,7 +682,7 @@ export default function App() {
                   Caller Performance Leaderboard & Certification Gate
                 </h2>
                 <p className="text-xs text-slate-400">
-                  Qualification rule: ≥30 calls aged ≥24h in 30d • ≥60% net-positive hit rate • Positive aggregate return • Manual Admin Approval.
+                  Qualification uses ≥10 all-time calls and a ≥60% net-positive rate before manual admin review. The 7d/30d/all filters only change leaderboard performance stats.
                 </p>
               </div>
               <div className="flex flex-wrap gap-2">
@@ -712,7 +712,7 @@ export default function App() {
                   }
                   className="rounded-md border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs text-slate-200"
                 >
-                  <option value="hitRate">Sort: Hit Rate</option>
+                  <option value="hitRate">Sort: Range Hit Rate</option>
                   <option value="aggregateReturn">Sort: Aggregate Return</option>
                   <option value="avgAth">Sort: Avg ATH</option>
                   <option value="calls">Sort: Total Calls</option>
@@ -727,8 +727,8 @@ export default function App() {
                     <th className="px-4 py-3">Rank</th>
                     <th className="px-4 py-3">Caller</th>
                     <th className="px-4 py-3">Status</th>
-                    <th className="px-4 py-3">30d Aged Calls</th>
-                    <th className="px-4 py-3">Hit Rate</th>
+                    <th className="px-4 py-3">All-Time Calls</th>
+                    <th className="px-4 py-3">All-Time Hit Rate</th>
                     <th className="px-4 py-3">Aggregate Return</th>
                     <th className="px-4 py-3">Best ATH</th>
                     <th className="px-4 py-3">Admin Action</th>
@@ -759,7 +759,7 @@ export default function App() {
                               c.meetsCallCount ? "text-emerald-400" : "text-slate-300"
                             }
                           >
-                            {c.qualifyingCallsCount} / 30
+                            {c.totalCallsCount} / 10
                           </span>
                         </td>
                         <td className="px-4 py-3 font-mono">
@@ -768,7 +768,7 @@ export default function App() {
                               c.meetsHitRate ? "text-emerald-400" : "text-rose-400"
                             }
                           >
-                            {entry.hitRatePct.toFixed(1)}%
+                            {c.hitRatePct.toFixed(1)}%
                           </span>
                         </td>
                         <td className="px-4 py-3 font-mono">

@@ -834,50 +834,43 @@ describe("M2: Caller Certification Gate & Leaderboards", () => {
     });
   }
 
-  it("passes when caller has >=30 calls aged >=24h in 30d, >=60% hit rate, and >0% aggregate return", () => {
-    const calls = makeCalls(30, { ageHours: 48, winCount: 18, winRet: 40, lossRet: -20 });
-    const res = evaluateCallerCertification(calls, now);
-    expect(res.qualifyingCallsCount).toBe(30);
+  it("passes with 10 all-time calls and exactly 60% net-positive", () => {
+    const calls = makeCalls(10, { ageHours: 12, winCount: 6, winRet: 40, lossRet: -20 });
+    const res = evaluateCallerCertification(calls);
+    expect(res.totalCallsCount).toBe(10);
+    expect(res.positiveCallsCount).toBe(6);
     expect(res.hitRatePct).toBe(60);
-    expect(res.aggregateReturnPct).toBeGreaterThan(0);
     expect(res.meetsAllAutomatedCriteria).toBe(true);
     expect(res.failureReasons).toHaveLength(0);
   });
 
-  it("rejects calls younger than 24 hours from qualifying count", () => {
-    const calls = makeCalls(35, { ageHours: 12, winCount: 30 });
-    const res = evaluateCallerCertification(calls, now);
-    expect(res.totalCallsInWindow).toBe(35);
-    expect(res.qualifyingCallsCount).toBe(0);
-    expect(res.pendingAgeCallsCount).toBe(35);
-    expect(res.meetsCallCount).toBe(false);
-    expect(res.meetsAllAutomatedCriteria).toBe(false);
+  it("counts calls regardless of age or timeframe", () => {
+    const calls = makeCalls(10, { ageHours: 40 * 24, winCount: 6 });
+    const res = evaluateCallerCertification(calls);
+    expect(res.totalCallsCount).toBe(10);
+    expect(res.meetsAllAutomatedCriteria).toBe(true);
+    expect(res.meetsCallCount).toBe(true);
+    expect(res.meetsHitRate).toBe(true);
   });
 
-  it("rejects calls older than the 30-day rolling window", () => {
-    const calls = makeCalls(35, { ageHours: 35 * 24, winCount: 30 });
-    const res = evaluateCallerCertification(calls, now);
-    expect(res.qualifyingCallsCount).toBe(0);
-    expect(res.meetsAllAutomatedCriteria).toBe(false);
-  });
-
-  it("rejects callers below 60% hit rate or with non-positive aggregate return", () => {
-    // 56.67% hit rate -> fails hit rate
-    const lowHit = evaluateCallerCertification(
-      makeCalls(30, { ageHours: 48, winCount: 17, winRet: 100, lossRet: -10 }),
-      now,
+  it("requires at least 10 calls and a 60% net-positive hit rate", () => {
+    const tooFew = evaluateCallerCertification(
+      makeCalls(9, { winCount: 9 }),
     );
+    expect(tooFew.meetsCallCount).toBe(false);
+    expect(tooFew.meetsAllAutomatedCriteria).toBe(false);
+
+    const lowHit = evaluateCallerCertification(makeCalls(10, { winCount: 5 }));
     expect(lowHit.meetsHitRate).toBe(false);
     expect(lowHit.meetsAllAutomatedCriteria).toBe(false);
+  });
 
-    // 70% hit rate (21 wins of +5%, 9 losses of -40% -> aggregate = 105 - 360 = -255%) -> fails aggregate return
-    const negAgg = evaluateCallerCertification(
-      makeCalls(30, { ageHours: 48, winCount: 21, winRet: 5, lossRet: -40 }),
-      now,
-    );
-    expect(negAgg.meetsHitRate).toBe(true);
-    expect(negAgg.meetsAggregateReturn).toBe(false);
-    expect(negAgg.meetsAllAutomatedCriteria).toBe(false);
+  it("does not require positive aggregate returns if hit rate passes", () => {
+    const calls = makeCalls(10, { winCount: 6, winRet: 5, lossRet: -40 });
+    const res = evaluateCallerCertification(calls);
+    expect(res.hitRatePct).toBe(60);
+    expect(res.aggregateReturnPct).toBeLessThan(0);
+    expect(res.meetsAllAutomatedCriteria).toBe(true);
   });
 
   it("ranks callers accurately on the leaderboard", () => {

@@ -619,7 +619,7 @@ export async function ensureSeededTreasuryAndDemoData(): Promise<void> {
         certificationStatus: "certified",
         certifiedAt: new Date(Date.now() - 3 * 24 * 60 * 60 * 1000),
         certifiedBy: "admin",
-        certificationNotes: "Passed 30-call / 60% hit rate / positive return gate",
+        certificationNotes: "Passed 10-call / 60% net-positive hit-rate gate",
       })
       .returning();
 
@@ -668,7 +668,7 @@ export async function ensureSeededTreasuryAndDemoData(): Promise<void> {
     const nowMs = Date.now();
     const dayMs = 24 * 60 * 60 * 1000;
 
-    // 34 aged calls for SolSniper (73.5% hit rate, strong positive aggregate return)
+    // 34 all-time calls for SolSniper (73.5% hit rate, strong positive return)
     const sniperCalls = [];
     for (let i = 0; i < 34; i++) {
       const tok = sampleTokens[i % sampleTokens.length]!;
@@ -701,7 +701,7 @@ export async function ensureSeededTreasuryAndDemoData(): Promise<void> {
       .values(sniperCalls)
       .returning();
 
-    // 31 aged calls for PumpHunter (64.5% hit rate, positive return -> eligible for manual approval!)
+    // 31 all-time calls for PumpHunter (64.5% hit rate -> eligible for manual review!)
     const hunterCalls = [];
     for (let i = 0; i < 31; i++) {
       const tok = sampleTokens[(i + 1) % sampleTokens.length]!;
@@ -730,11 +730,11 @@ export async function ensureSeededTreasuryAndDemoData(): Promise<void> {
     }
     await db.insert(callsTable).values(hunterCalls);
 
-    // 14 calls for DegenScout (high hit rate, but only 14/30 calls so unqualified)
+    // 8 calls for DegenScout, below the 10-call minimum
     const scoutCalls = [];
-    for (let i = 0; i < 14; i++) {
+    for (let i = 0; i < 8; i++) {
       const tok = sampleTokens[(i + 2) % sampleTokens.length]!;
-      const isWin = i < 10;
+      const isWin = i < 5;
       const mult = isWin ? 1.55 : 0.78;
       scoutCalls.push({
         callerId: risingCaller!.id,
@@ -792,7 +792,7 @@ export async function ensureSeededTreasuryAndDemoData(): Promise<void> {
       newStatus: "certified",
       actor: "admin",
       reason: "Initial certified caller — verified 34 calls aged >=24h, 73.5% hit rate",
-      metricsSnapshot: { qualifyingCallsCount: 34, hitRatePct: 73.53 },
+      metricsSnapshot: { totalCallsCount: 34, hitRatePct: 73.53 },
     });
 
     // Execute simulated 3-vault buys on 2 certified calls: close one at profit (generates 25% caller payout!), keep one open

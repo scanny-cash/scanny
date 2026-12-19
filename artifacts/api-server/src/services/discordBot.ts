@@ -37,7 +37,6 @@ import {
   type PhanesRickEmbedPayload,
 } from "./solanaScanner";
 import {
-  evaluateCallerCertification,
   getFullLeaderboard,
   syncCallerEligibility,
 } from "./certificationEngine";
@@ -938,7 +937,7 @@ export async function executeDiscordCommand(
           {
             name: "Certification Gate",
             value:
-              "30 calls aged ≥24h in 30d • ≥60% net-positive • >0% aggregate return • Manual Admin Approval",
+              "≥10 all-time calls • ≥60% net-positive hit rate • Manual admin review",
             inline: false,
           },
         ],
@@ -997,12 +996,9 @@ export async function executeDiscordCommand(
       };
     }
 
-    const calls = await db
-      .select()
-      .from(callsTable)
-      .where(eq(callsTable.callerId, caller.id))
-      .orderBy(desc(callsTable.calledAt));
-    const evalRes = evaluateCallerCertification(calls);
+    const { caller: refreshedCaller, evaluation: evalRes } =
+      await syncCallerEligibility(caller.id);
+    caller = refreshedCaller;
 
     return {
       command: cmd === "hitrate" ? "hitrate" : "profile",
@@ -1021,8 +1017,8 @@ export async function executeDiscordCommand(
               : 0x64748b,
         fields: [
           {
-            name: "30d Qualifying Calls (≥24h old)",
-            value: `**${evalRes.qualifyingCallsCount} / 30** (${evalRes.meetsCallCount ? "PASS" : "NEED MORE"})`,
+            name: "All-Time Calls",
+            value: `**${evalRes.totalCallsCount} / 10** (${evalRes.meetsCallCount ? "PASS" : "NEED MORE"})`,
             inline: true,
           },
           {
@@ -1031,8 +1027,8 @@ export async function executeDiscordCommand(
             inline: true,
           },
           {
-            name: "Aggregate Return",
-            value: `**${formatPct(evalRes.aggregateReturnPct)}** (${evalRes.meetsAggregateReturn ? "PASS" : "FAIL"})`,
+            name: "Net-Positive Calls",
+            value: `**${evalRes.positiveCallsCount} / ${evalRes.totalCallsCount}**`,
             inline: true,
           },
         ],

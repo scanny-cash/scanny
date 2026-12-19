@@ -83,9 +83,7 @@ export interface CallerRecord {
 }
 
 export interface CertificationEval {
-  totalCallsInWindow: number;
-  qualifyingCallsCount: number;
-  pendingAgeCallsCount: number;
+  totalCallsCount: number;
   positiveCallsCount: number;
   hitRatePct: number;
   aggregateReturnPct: number;
@@ -94,7 +92,6 @@ export interface CertificationEval {
   bestAthMultiplier: number;
   meetsCallCount: boolean;
   meetsHitRate: boolean;
-  meetsAggregateReturn: boolean;
   meetsAllAutomatedCriteria: boolean;
   failureReasons: string[];
 }
@@ -103,7 +100,7 @@ export interface LeaderboardEntry {
   rank: number;
   caller: CallerRecord;
   totalCalls: number;
-  qualifyingCalls: number;
+  allTimeCalls: number;
   hitRatePct: number;
   aggregateReturnPct: number;
   avgMultiplier: number;

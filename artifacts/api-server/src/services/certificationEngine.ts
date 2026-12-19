@@ -9,25 +9,19 @@ import {
 import { eq, desc } from "drizzle-orm";
 
 export const CERTIFICATION_RULES = {
-  MIN_QUALIFYING_CALLS: 30,
-  MIN_CALL_AGE_HOURS: 24,
-  WINDOW_DAYS: 30,
+  MIN_QUALIFYING_CALLS: 10,
   MIN_HIT_RATE_PCT: 60,
-  MIN_AGGREGATE_RETURN_PCT: 0, // strictly greater than 0
 } as const;
 
 export interface CallMetricInput {
   id?: number;
-  calledAt: Date | string;
   netReturnPct: number;
   currentMultiplier: number;
   athMultiplier: number;
 }
 
 export interface CallerCertificationEvaluation {
-  totalCallsInWindow: number;
-  qualifyingCallsCount: number;
-  pendingAgeCallsCount: number;
+  totalCallsCount: number;
   positiveCallsCount: number;
   hitRatePct: number;
   aggregateReturnPct: number;
@@ -37,83 +31,63 @@ export interface CallerCertificationEvaluation {
   bestAthMultiplier: number;
   meetsCallCount: boolean;
   meetsHitRate: boolean;
-  meetsAggregateReturn: boolean;
   meetsAllAutomatedCriteria: boolean;
   failureReasons: string[];
 }
 
 export function evaluateCallerCertification(
   calls: CallMetricInput[],
-  now: Date = new Date(),
 ): CallerCertificationEvaluation {
-  const nowMs = now.getTime();
-  const windowStartMs =
-    nowMs - CERTIFICATION_RULES.WINDOW_DAYS * 24 * 60 * 60 * 1000;
-  const minAgeCutoffMs =
-    nowMs - CERTIFICATION_RULES.MIN_CALL_AGE_HOURS * 60 * 60 * 1000;
-
-  const callsInWindow = calls.filter((c) => {
-    const t = new Date(c.calledAt).getTime();
-    return t >= windowStartMs && t <= nowMs;
-  });
-
-  const qualifying = callsInWindow.filter(
-    (c) => new Date(c.calledAt).getTime() <= minAgeCutoffMs,
-  );
-  const pendingAgeCallsCount = callsInWindow.length - qualifying.length;
-
-  const qualifyingCallsCount = qualifying.length;
-  const positiveCallsCount = qualifying.filter((c) => c.netReturnPct > 0).length;
+  const totalCallsCount = calls.length;
+  const positiveCallsCount = calls.filter((c) => c.netReturnPct > 0).length;
 
   const hitRatePct =
-    qualifyingCallsCount > 0
-      ? Number(((positiveCallsCount / qualifyingCallsCount) * 100).toFixed(2))
+    totalCallsCount > 0
+      ? Number(((positiveCallsCount / totalCallsCount) * 100).toFixed(2))
       : 0;
 
   const aggregateReturnPct = Number(
-    qualifying.reduce((acc, c) => acc + c.netReturnPct, 0).toFixed(2),
+    calls.reduce((acc, c) => acc + c.netReturnPct, 0).toFixed(2),
   );
 
   const avgReturnPct =
-    qualifyingCallsCount > 0
-      ? Number((aggregateReturnPct / qualifyingCallsCount).toFixed(2))
+    totalCallsCount > 0
+      ? Number((aggregateReturnPct / totalCallsCount).toFixed(2))
       : 0;
 
   const avgMultiplier =
-    qualifyingCallsCount > 0
+    totalCallsCount > 0
       ? Number(
           (
-            qualifying.reduce((acc, c) => acc + c.currentMultiplier, 0) /
-            qualifyingCallsCount
+            calls.reduce((acc, c) => acc + c.currentMultiplier, 0) /
+            totalCallsCount
           ).toFixed(2),
         )
       : 0;
 
   const avgAthMultiplier =
-    qualifyingCallsCount > 0
+    totalCallsCount > 0
       ? Number(
           (
-            qualifying.reduce((acc, c) => acc + c.athMultiplier, 0) /
-            qualifyingCallsCount
+            calls.reduce((acc, c) => acc + c.athMultiplier, 0) /
+            totalCallsCount
           ).toFixed(2),
         )
       : 0;
 
   const bestAthMultiplier =
-    qualifying.length > 0
-      ? Number(Math.max(...qualifying.map((c) => c.athMultiplier)).toFixed(2))
+    totalCallsCount > 0
+      ? Number(Math.max(...calls.map((c) => c.athMultiplier)).toFixed(2))
       : 0;
 
   const meetsCallCount =
-    qualifyingCallsCount >= CERTIFICATION_RULES.MIN_QUALIFYING_CALLS;
+    totalCallsCount >= CERTIFICATION_RULES.MIN_QUALIFYING_CALLS;
   const meetsHitRate = hitRatePct >= CERTIFICATION_RULES.MIN_HIT_RATE_PCT;
-  const meetsAggregateReturn =
-    aggregateReturnPct > CERTIFICATION_RULES.MIN_AGGREGATE_RETURN_PCT;
 
   const failureReasons: string[] = [];
   if (!meetsCallCount) {
     failureReasons.push(
-      `Needs ${CERTIFICATION_RULES.MIN_QUALIFYING_CALLS} calls aged >=24h in 30d (has ${qualifyingCallsCount})`,
+      `Needs at least ${CERTIFICATION_RULES.MIN_QUALIFYING_CALLS} total calls (has ${totalCallsCount})`,
     );
   }
   if (!meetsHitRate) {
@@ -121,16 +95,9 @@ export function evaluateCallerCertification(
       `Needs >=${CERTIFICATION_RULES.MIN_HIT_RATE_PCT}% net-positive hit rate (has ${hitRatePct}%)`,
     );
   }
-  if (!meetsAggregateReturn) {
-    failureReasons.push(
-      `Needs positive aggregate return (>0%, has ${aggregateReturnPct}%)`,
-    );
-  }
 
   return {
-    totalCallsInWindow: callsInWindow.length,
-    qualifyingCallsCount,
-    pendingAgeCallsCount,
+    totalCallsCount,
     positiveCallsCount,
     hitRatePct,
     aggregateReturnPct,
@@ -140,9 +107,7 @@ export function evaluateCallerCertification(
     bestAthMultiplier,
     meetsCallCount,
     meetsHitRate,
-    meetsAggregateReturn,
-    meetsAllAutomatedCriteria:
-      meetsCallCount && meetsHitRate && meetsAggregateReturn,
+    meetsAllAutomatedCriteria: meetsCallCount && meetsHitRate,
     failureReasons,
   };
 }
@@ -151,7 +116,7 @@ export interface LeaderboardEntry {
   rank: number;
   caller: Caller;
   totalCalls: number;
-  qualifyingCalls: number;
+  allTimeCalls: number;
   hitRatePct: number;
   aggregateReturnPct: number;
   avgMultiplier: number;
@@ -186,7 +151,7 @@ export function buildLeaderboard(
         !options.certifiedOnly || caller.certificationStatus === "certified",
     )
     .map(({ caller, calls }) => {
-      const certification = evaluateCallerCertification(calls, now);
+      const certification = evaluateCallerCertification(calls);
       const scopedCalls =
         cutoffMs > 0
           ? calls.filter((c) => new Date(c.calledAt).getTime() >= cutoffMs)
@@ -230,7 +195,7 @@ export function buildLeaderboard(
         rank: 0,
         caller,
         totalCalls,
-        qualifyingCalls: certification.qualifyingCallsCount,
+        allTimeCalls: certification.totalCallsCount,
         hitRatePct,
         aggregateReturnPct,
         avgMultiplier,
@@ -394,8 +359,34 @@ export async function getFullLeaderboard(options: {
     callsByCaller.set(call.callerId, arr);
   }
 
+  const currentCallers = await Promise.all(
+    callers.map(async (caller) => {
+      if (
+        caller.certificationStatus !== "unqualified" &&
+        caller.certificationStatus !== "eligible"
+      ) {
+        return caller;
+      }
+
+      const evaluation = evaluateCallerCertification(
+        callsByCaller.get(caller.id) ?? [],
+      );
+      const nextStatus = evaluation.meetsAllAutomatedCriteria
+        ? "eligible"
+        : "unqualified";
+      if (nextStatus === caller.certificationStatus) return caller;
+
+      const [updated] = await db
+        .update(callersTable)
+        .set({ certificationStatus: nextStatus, updatedAt: new Date() })
+        .where(eq(callersTable.id, caller.id))
+        .returning();
+      return updated ?? { ...caller, certificationStatus: nextStatus };
+    }),
+  );
+
   return buildLeaderboard(
-    callers.map((caller) => ({
+    currentCallers.map((caller) => ({
       caller,
       calls: callsByCaller.get(caller.id) ?? [],
     })),
