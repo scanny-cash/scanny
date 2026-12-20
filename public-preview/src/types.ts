@@ -1,11 +1,11 @@
+export type CertificationStatus =
+  "unqualified" | "eligible" | "certified" | "revoked";
+
 export interface CalloutFeedEntry {
-  id: number;
   mint: string;
   symbol: string;
   name: string;
-  entryPriceUsd: number;
   entryMarketCapUsd: number;
-  currentPriceUsd: number;
   currentMarketCapUsd: number;
   athMultiplier: number;
   currentMultiplier: number;
@@ -14,6 +14,6 @@ export interface CalloutFeedEntry {
   caller: {
     username: string;
     displayName: string;
-    certificationStatus: "unqualified" | "eligible" | "certified" | "revoked";
+    certificationStatus: CertificationStatus;
   } | null;
 }

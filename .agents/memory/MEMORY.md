@@ -2,3 +2,4 @@
 - [Manual payout announcements](manual-payout-announcements.md) — Send a private earnings card only after a finalized treasury transfer reaches a saved caller wallet.
 - [Private caller buying workflow](private-caller-buying-workflow.md) — Keep the manual caller-buying process out of public commands and announcements.
 - [Orval response schema names](orval-response-schema-naming.md) — Avoid response component names derived from operation IDs; Orval can generate duplicate Zod exports.
+- [Public GitHub preview scope](public-github-preview-scope.md) — Keep public code previews limited to selected UI components; never expose bot, server, admin, or payment internals by default.

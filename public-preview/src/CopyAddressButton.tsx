@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Check, Copy } from "lucide-react";
 
 type CopyAddressButtonProps = {
@@ -19,34 +19,54 @@ export default function CopyAddressButton({
   dataTestId,
 }: CopyAddressButtonProps) {
   const [status, setStatus] = useState<"idle" | "copied" | "failed">("idle");
+  const resetTimer = useRef<number | null>(null);
+
+  useEffect(
+    () => () => {
+      if (resetTimer.current !== null) {
+        window.clearTimeout(resetTimer.current);
+      }
+    },
+    [],
+  );
+
+  function showTemporaryStatus(nextStatus: "copied" | "failed") {
+    setStatus(nextStatus);
+    if (resetTimer.current !== null) {
+      window.clearTimeout(resetTimer.current);
+    }
+    resetTimer.current = window.setTimeout(() => setStatus("idle"), 1600);
+  }
 
   async function copyAddress() {
     try {
       if (navigator.clipboard?.writeText) {
         try {
           await navigator.clipboard.writeText(address);
-          setStatus("copied");
-          window.setTimeout(() => setStatus("idle"), 1600);
+          showTemporaryStatus("copied");
           return;
         } catch {
           // Fall back to selection-based copying when clipboard access is denied.
         }
       }
-      const input = document.createElement("textarea");
-      input.value = address;
-      input.setAttribute("readonly", "");
-      input.style.position = "fixed";
-      input.style.opacity = "0";
-      document.body.appendChild(input);
-      input.select();
-      const copied = document.execCommand("copy");
-      input.remove();
+      const textarea = document.createElement("textarea");
+      textarea.value = address;
+      textarea.setAttribute("readonly", "");
+      textarea.style.position = "fixed";
+      textarea.style.opacity = "0";
+      document.body.appendChild(textarea);
+      let copied = false;
+      try {
+        textarea.select();
+        copied = document.execCommand("copy");
+      } finally {
+        textarea.remove();
+      }
       if (!copied) throw new Error("Clipboard copy failed");
-      setStatus("copied");
+      showTemporaryStatus("copied");
     } catch {
-      setStatus("failed");
+      showTemporaryStatus("failed");
     }
-    window.setTimeout(() => setStatus("idle"), 1600);
   }
 
   return (
@@ -74,7 +94,11 @@ export default function CopyAddressButton({
       )}
       {compact && (
         <span className="sr-only">
-          {status === "copied" ? "Copied" : status === "failed" ? "Copy failed" : label}
+          {status === "copied"
+            ? "Copied"
+            : status === "failed"
+              ? "Copy failed"
+              : label}
         </span>
       )}
     </button>

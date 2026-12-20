@@ -36,6 +36,7 @@ Install dependencies and compile the TypeScript components:
 ```sh
 pnpm install
 pnpm build
+pnpm test
 ```
 
-The build compiles the published source components. This preview does not simulate callers or transactions.
+The build compiles the published source components, and the tests cover the shared formatting logic. This preview does not simulate callers or transactions.
