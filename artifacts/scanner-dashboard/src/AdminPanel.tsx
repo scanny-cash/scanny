@@ -454,7 +454,7 @@ export default function AdminPanel() {
               <span className="block font-mono text-cyan-300">admin / access</span>
             </h2>
             <p className="mt-4 max-w-lg text-sm leading-6 text-slate-400">
-              Review caller qualification, token-call outcomes, payout records, and certification history.
+              Review caller qualification, token-call outcomes, and certification history.
               Access is granted only when the server confirms the connected wallet is allowlisted.
             </p>
             {authError && (
@@ -798,7 +798,7 @@ export default function AdminPanel() {
                               <td className="px-3 py-3 font-mono text-slate-300">{usd(call.currentPriceUsd)}<span className="block text-[9px] text-slate-600">{call.currentMultiplier.toFixed(2)}×</span></td>
                               <td className="px-3 py-3 font-mono text-cyan-200">{usd(call.athPriceUsd)}<span className="block text-[9px] text-cyan-500/70">{call.athMultiplier.toFixed(2)}×</span></td>
                               <td className={`px-3 py-3 font-mono ${(call.netReturnPct ?? 0) >= 0 ? "text-emerald-300" : "text-rose-300"}`}>{pct(call.netReturnPct)}</td>
-                              <td className="px-3 py-3 text-slate-500">{call.triggeredVaultBuy ? "Vault buy" : "Tracked"}</td>
+                              <td className="px-3 py-3 text-slate-500">Tracked</td>
                             </tr>
                           ))}
                         </tbody>
@@ -844,19 +844,6 @@ export default function AdminPanel() {
                   </div>
 
                   <div className="space-y-4">
-                    <div className={`${panel} p-4 sm:p-5`}>
-                      <SectionHeading eyebrow="Settlement / ledger" title="Caller payouts" count={data.payouts.length} />
-                      {data.payouts.length ? (
-                        <div className="space-y-2">
-                          {data.payouts.map((payout) => (
-                            <div key={payout.id} data-testid={`row-admin-payout-${payout.id}`} className="flex items-center justify-between gap-3 rounded-lg border border-slate-800 bg-slate-950/40 px-3 py-2.5">
-                              <div className="min-w-0"><div className="flex items-center gap-2"><Coins className="h-3.5 w-3.5 text-amber-300" /><span className="text-[11px] font-medium text-slate-200">Position #{payout.positionId}</span><span className="rounded bg-slate-800 px-1.5 py-0.5 text-[9px] uppercase text-slate-400">{payout.status}</span></div><p className="mt-1 truncate font-mono text-[9px] text-slate-500">{short(payout.payoutWallet)} · {formatDate(payout.createdAt)}</p></div>
-                              <div className="shrink-0 text-right"><b className="font-mono text-xs text-emerald-300">{sol(payout.payoutLamports)}</b><p className="mt-1 text-[9px] text-slate-500">{(payout.shareBps / 100).toFixed(2)}% share</p></div>
-                            </div>
-                          ))}
-                        </div>
-                      ) : <p className="rounded-lg border border-dashed border-slate-800 p-5 text-center text-xs text-slate-500">No payouts on record.</p>}
-                    </div>
                     <div className={`${panel} p-4 sm:p-5`}>
                       <SectionHeading eyebrow="Manual payment" title="Send a payment card" />
                       <p className="mb-4 text-[11px] leading-5 text-slate-400">

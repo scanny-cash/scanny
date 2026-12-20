@@ -116,7 +116,7 @@ export const GetAdminCallersResponse = zod.object({
 
 
 /**
- * @summary Read caller calls, scan snapshots, payouts, and audit history
+ * @summary Read caller calls, scan snapshots, and audit history
  */
 export const GetAdminCallerDetailsParams = zod.object({
   "id": zod.coerce.number().int()
@@ -171,7 +171,6 @@ export const GetAdminCallerDetailsResponse = zod.object({
   "athMultiplier": zod.number(),
   "netReturnPct": zod.number(),
   "isFirstCall": zod.boolean(),
-  "triggeredVaultBuy": zod.boolean(),
   "calledAt": zod.coerce.date(),
   "lastUpdatedAt": zod.coerce.date()
 })),
@@ -197,18 +196,6 @@ export const GetAdminCallerDetailsResponse = zod.object({
   "pairCreatedAt": zod.coerce.date().nullable(),
   "scannedAt": zod.coerce.date()
 })),
-  "payouts": zod.array(zod.object({
-  "id": zod.int(),
-  "callerId": zod.int(),
-  "vaultId": zod.int(),
-  "positionId": zod.int(),
-  "realizedNetProfitLamports": zod.int(),
-  "payoutLamports": zod.int(),
-  "shareBps": zod.int(),
-  "status": zod.string(),
-  "payoutWallet": zod.string().nullable(),
-  "createdAt": zod.coerce.date()
-})),
   "auditLog": zod.array(zod.object({
   "id": zod.int(),
   "callerId": zod.int(),
@@ -223,7 +210,7 @@ export const GetAdminCallerDetailsResponse = zod.object({
 
 
 /**
- * @summary Read caller details, calls, payouts, and audit history
+ * @summary Read caller details, calls, and audit history
  */
 export const GetCallerDetailsParams = zod.object({
   "id": zod.coerce.number().int()
@@ -278,7 +265,6 @@ export const GetCallerDetailsResponse = zod.object({
   "athMultiplier": zod.number(),
   "netReturnPct": zod.number(),
   "isFirstCall": zod.boolean(),
-  "triggeredVaultBuy": zod.boolean(),
   "calledAt": zod.coerce.date(),
   "lastUpdatedAt": zod.coerce.date()
 })),
@@ -303,18 +289,6 @@ export const GetCallerDetailsResponse = zod.object({
   "isPumpFun": zod.boolean(),
   "pairCreatedAt": zod.coerce.date().nullable(),
   "scannedAt": zod.coerce.date()
-})),
-  "payouts": zod.array(zod.object({
-  "id": zod.int(),
-  "callerId": zod.int(),
-  "vaultId": zod.int(),
-  "positionId": zod.int(),
-  "realizedNetProfitLamports": zod.int(),
-  "payoutLamports": zod.int(),
-  "shareBps": zod.int(),
-  "status": zod.string(),
-  "payoutWallet": zod.string().nullable(),
-  "createdAt": zod.coerce.date()
 })),
   "auditLog": zod.array(zod.object({
   "id": zod.int(),
@@ -374,30 +348,6 @@ export const SendManualPayoutCardResponse = zod.object({
   "privateSent": zod.boolean(),
   "serverSent": zod.boolean(),
   "message": zod.string()
-})
-
-
-/**
- * @summary Remove a scan and its caller event within the dismissal window
- */
-export const DismissScannerEventParams = zod.object({
-  "scanId": zod.coerce.number().int()
-})
-
-export const dismissScannerEventBodyCallIdMin = 1;
-
-export const dismissScannerEventBodyDismissTokenMin = 64;
-export const dismissScannerEventBodyDismissTokenMax = 64;
-
-
-
-export const DismissScannerEventBody = zod.object({
-  "callId": zod.int().min(dismissScannerEventBodyCallIdMin),
-  "dismissToken": zod.string().min(dismissScannerEventBodyDismissTokenMin).max(dismissScannerEventBodyDismissTokenMax)
-})
-
-export const DismissScannerEventResponse = zod.object({
-  "dismissed": zod.boolean()
 })
 
 

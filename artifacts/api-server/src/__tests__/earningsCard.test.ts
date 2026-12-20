@@ -17,7 +17,6 @@ describe("earnings PnL card", () => {
     const totalImage = await generateEarningsCardImage({
       amountUsd: 9876.54,
       isTotal: true,
-      payoutCount: 3,
     });
     expect(totalImage.subarray(0, 8)).toEqual(
       Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),

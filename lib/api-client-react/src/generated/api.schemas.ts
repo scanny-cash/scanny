@@ -13,20 +13,6 @@ export interface ErrorResponse {
   error: string;
 }
 
-export interface ScannerEventDismissInput {
-  /** @minimum 1 */
-  callId: number;
-  /**
-     * @minLength 64
-     * @maxLength 64
-     */
-  dismissToken: string;
-}
-
-export interface ScannerEventDismissResponse {
-  dismissed: boolean;
-}
-
 export interface AdminChallengeRequest {
   walletAddress: string;
 }
@@ -204,7 +190,6 @@ export interface AdminCall {
   athMultiplier: number;
   netReturnPct: number;
   isFirstCall: boolean;
-  triggeredVaultBuy: boolean;
   calledAt: string;
   lastUpdatedAt: string;
 }
@@ -239,20 +224,6 @@ export interface AdminScanSnapshot {
   scannedAt: string;
 }
 
-export interface AdminCallerPayout {
-  id: number;
-  callerId: number;
-  vaultId: number;
-  positionId: number;
-  realizedNetProfitLamports: number;
-  payoutLamports: number;
-  shareBps: number;
-  status: string;
-  /** @nullable */
-  payoutWallet: string | null;
-  createdAt: string;
-}
-
 /**
  * @nullable
  */
@@ -276,7 +247,6 @@ export interface AdminCallerDetailsResponse {
   evaluation: AdminCallerEvaluation;
   calls: AdminCall[];
   scans: AdminScanSnapshot[];
-  payouts: AdminCallerPayout[];
   auditLog: AdminCertificationAudit[];
 }
 

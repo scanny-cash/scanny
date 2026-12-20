@@ -1,6 +1,5 @@
 import app from "./app";
 import { logger } from "./lib/logger";
-import { ensureSeededTreasuryAndDemoData } from "./services/treasuryVaultEngine";
 import { startDiscordBotIfConfigured } from "./services/discordBot";
 import { startTelegramBotIfConfigured } from "./services/telegramBot";
 
@@ -25,13 +24,10 @@ app.listen(port, (err) => {
   }
 
   logger.info({ port }, "Server listening");
-  void ensureSeededTreasuryAndDemoData()
-    .then(async () => {
-      await Promise.all([
-        startDiscordBotIfConfigured(),
-        startTelegramBotIfConfigured(),
-      ]);
-    })
+  void Promise.all([
+    startDiscordBotIfConfigured(),
+    startTelegramBotIfConfigured(),
+  ])
     .catch((bootErr) => {
       logger.error({ err: bootErr }, "Background bootstrap error");
     });

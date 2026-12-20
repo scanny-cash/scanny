@@ -316,7 +316,7 @@ describe("Solana admin wallet authentication", () => {
       };
       expect(callerList.entries).toBeInstanceOf(Array);
 
-      const protectedDetail = await fetch(`${baseUrl}/callers/1`, {
+      const protectedDetail = await fetch(`${baseUrl}/callers/${testGroupProfile.id}`, {
         headers: { cookie: cookie! },
       });
       expect(protectedDetail.status).toBe(200);

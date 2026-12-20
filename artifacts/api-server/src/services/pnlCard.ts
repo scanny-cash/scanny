@@ -31,7 +31,6 @@ export interface EarningsCardData {
   amountUsd: number;
   paidAt?: Date | string;
   isTotal?: boolean;
-  payoutCount?: number;
 }
 
 const CARD_WIDTH = 1200;
@@ -648,11 +647,6 @@ function buildEarningsCardSvg(
   const headline = data.isTotal
     ? "TOTAL EARNED"
     : `ON ${formatEarningsDate(data.paidAt)}, YOU EARNED`;
-  const payoutCount =
-    data.isTotal && Number.isFinite(data.payoutCount) && (data.payoutCount ?? 0) > 0
-      ? `${data.payoutCount} MANUAL PAYOUT${data.payoutCount === 1 ? "" : "S"}`
-      : "";
-
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${CARD_WIDTH}" height="${CARD_HEIGHT}" viewBox="0 0 ${CARD_WIDTH} ${CARD_HEIGHT}">
   <defs>
     <linearGradient id="earningsRightShade" x1="0" y1="0" x2="1" y2="0">
@@ -671,7 +665,6 @@ function buildEarningsCardSvg(
   <rect x="330" y="0" width="870" height="${CARD_HEIGHT}" fill="url(#earningsRightShade)" />
   <text x="1140" y="217" text-anchor="end" fill="#f2f4f7" font-size="34" letter-spacing="1" class="outlined">${escapeXml(headline)}</text>
   <text x="1140" y="390" text-anchor="end" fill="#57f08a" font-size="${amountFontSize}" letter-spacing="-2" class="earnedAmount">${escapeXml(amount)}</text>
-  ${payoutCount ? `<text x="1140" y="450" text-anchor="end" fill="#f2f4f7" font-size="25" letter-spacing="1" class="outlined">${escapeXml(payoutCount)}</text>` : ""}
   <g transform="translate(812 600) scale(.9)" fill="#f2f4f7">
     <path d="M18.901 1.153h3.68l-8.04 9.19 9.46 12.504h-7.406l-5.8-7.584-6.634 7.584H.48l8.6-9.83L.004 1.153H7.6l5.243 6.932zm-1.29 19.49h2.04L6.27 3.24H4.08z" />
   </g>

@@ -148,7 +148,7 @@ paths:
     get:
       operationId: getAdminCallerDetails
       tags: [admin]
-      summary: Read caller calls, scan snapshots, payouts, and audit history
+      summary: Read caller calls, scan snapshots, and audit history
       security:
         - adminCookie: []
       parameters:
@@ -180,7 +180,7 @@ paths:
     get:
       operationId: getCallerDetails
       tags: [admin]
-      summary: Read caller details, calls, payouts, and audit history
+      summary: Read caller details, calls, and audit history
       security:
         - adminCookie: []
       parameters:
@@ -296,59 +296,6 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
-  /scanner/scans/{scanId}/dismiss:
-    post:
-      operationId: dismissScannerEvent
-      summary: Remove a scan and its caller event within the dismissal window
-      parameters:
-        - name: scanId
-          in: path
-          required: true
-          schema:
-            type: integer
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/ScannerEventDismissInput"
-      responses:
-        "200":
-          description: Scan and caller event removed
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ScannerEventDismissResponse"
-        "400":
-          description: Invalid dismissal request
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-        "404":
-          description: Scan or caller not found
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-        "403":
-          description: Dismissal token is invalid
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-        "409":
-          description: Scan or caller event changed before dismissal
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-        "410":
-          description: Dismissal window has expired
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
 components:
   securitySchemes:
     adminCookie:
@@ -369,23 +316,6 @@ components:
         error:
           type: string
       required: [error]
-    ScannerEventDismissInput:
-      type: object
-      properties:
-        callId:
-          type: integer
-          minimum: 1
-        dismissToken:
-          type: string
-          minLength: 64
-          maxLength: 64
-      required: [callId, dismissToken]
-    ScannerEventDismissResponse:
-      type: object
-      properties:
-        dismissed:
-          type: boolean
-      required: [dismissed]
     AdminChallengeRequest:
       type: object
       properties:
@@ -653,8 +583,6 @@ components:
           type: number
         isFirstCall:
           type: boolean
-        triggeredVaultBuy:
-          type: boolean
         calledAt:
           type: string
           format: date-time
@@ -680,7 +608,6 @@ components:
         - athMultiplier
         - netReturnPct
         - isFirstCall
-        - triggeredVaultBuy
         - calledAt
         - lastUpdatedAt
     AdminScanSnapshot:
@@ -751,41 +678,6 @@ components:
         - isPumpFun
         - pairCreatedAt
         - scannedAt
-    AdminCallerPayout:
-      type: object
-      properties:
-        id:
-          type: integer
-        callerId:
-          type: integer
-        vaultId:
-          type: integer
-        positionId:
-          type: integer
-        realizedNetProfitLamports:
-          type: integer
-        payoutLamports:
-          type: integer
-        shareBps:
-          type: integer
-        status:
-          type: string
-        payoutWallet:
-          type: [string, "null"]
-        createdAt:
-          type: string
-          format: date-time
-      required:
-        - id
-        - callerId
-        - vaultId
-        - positionId
-        - realizedNetProfitLamports
-        - payoutLamports
-        - shareBps
-        - status
-        - payoutWallet
-        - createdAt
     AdminCertificationAudit:
       type: object
       properties:
@@ -831,13 +723,9 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/AdminScanSnapshot"
-        payouts:
-          type: array
-          items:
-            $ref: "#/components/schemas/AdminCallerPayout"
         auditLog:
           type: array
           items:
             $ref: "#/components/schemas/AdminCertificationAudit"
-      required: [caller, evaluation, calls, scans, payouts, auditLog]
+      required: [caller, evaluation, calls, scans, auditLog]
 

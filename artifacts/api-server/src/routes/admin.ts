@@ -4,10 +4,8 @@ import { db } from "@workspace/db";
 import {
   adminAuthChallengesTable,
   callsTable,
-  callerPayoutsTable,
   certificationAuditLogTable,
   tokenScansTable,
-  vaultPositionsTable,
 } from "@workspace/db/schema";
 import { getGroupCallerByProfileId } from "../services/callerGroupService";
 import {
@@ -231,10 +229,9 @@ router.get(
       return;
     }
 
-    const effectivePayoutGuildId = sql<string | null>`coalesce(${callerPayoutsTable.guildId}, ${callsTable.guildId})`;
     const scanGuildIdExpr = sql<string | null>`coalesce(${tokenScansTable.guildId}, ${tokenScansTable.rawSnapshot}->'_botContext'->>'guildId', ${tokenScansTable.rawSnapshot}->'_botAttribution'->>'guildId')`;
 
-    const [calls, payoutRows, auditLog] = await Promise.all([
+    const [calls, auditLog] = await Promise.all([
       db
         .select()
         .from(callsTable)
@@ -245,21 +242,6 @@ router.get(
           ),
         )
         .orderBy(desc(callsTable.calledAt)),
-      db
-        .select({ payout: callerPayoutsTable })
-        .from(callerPayoutsTable)
-        .leftJoin(
-          vaultPositionsTable,
-          eq(callerPayoutsTable.positionId, vaultPositionsTable.id),
-        )
-        .leftJoin(callsTable, eq(vaultPositionsTable.callId, callsTable.id))
-        .where(
-          and(
-            eq(callerPayoutsTable.callerId, caller.callerId),
-            sql`${effectivePayoutGuildId} = ${caller.guildId}`,
-          ),
-        )
-        .orderBy(desc(callerPayoutsTable.createdAt)),
       db
         .select()
         .from(certificationAuditLogTable)
@@ -274,8 +256,10 @@ router.get(
         )
         .orderBy(desc(certificationAuditLogTable.createdAt)),
     ]);
-    const payouts = payoutRows.map((row) => row.payout);
 
+    const safeCalls = calls.map(
+      ({ triggeredVaultBuy: _legacyBuyFlag, ...call }) => call,
+    );
     const mints = [...new Set(calls.map((call) => call.mint))];
     const scans = mints.length
       ? await db
@@ -314,9 +298,8 @@ router.get(
     res.json({
       caller,
       evaluation: evaluateCallerCertification(calls),
-      calls,
+      calls: safeCalls,
       scans,
-      payouts,
       auditLog,
     });
   },

@@ -45,11 +45,6 @@ import {
   getFullLeaderboard,
   syncCallerEligibility,
 } from "./certificationEngine";
-import {
-  getCallerEarningsLeaderboard,
-  getTreasuryOverview,
-  lamportsToSol,
-} from "./treasuryVaultEngine";
 import { logger } from "../lib/logger";
 import { generatePnlCardImage } from "./pnlCard";
 import {
@@ -930,7 +925,6 @@ export async function recordLiveScanAndCall(params: {
       athMultiplier: 1,
       netReturnPct: 0,
       isFirstCall: existingForMint.length === 0,
-      triggeredVaultBuy: false,
     })
     .returning();
 
@@ -1384,34 +1378,7 @@ export async function executeDiscordCommand(
             inline: false,
           },
         ],
-        footerText: "Certified caller payouts are recorded from the simulated Solana vault.",
-        timestamp: new Date().toISOString(),
-      },
-      data: { timeframe: tf, guildId, count: entries.length },
-    };
-  }
-
-  if (cmd === "earners") {
-    const guildId = resolveGroupId(ctx);
-    const tf =
-      arg1 === "7d" || arg1 === "30d" || arg1 === "all" ? arg1 : "30d";
-    const entries = await getCallerEarningsLeaderboard({ timeframe: tf, guildId });
-    const lines = entries.map(
-      (entry) =>
-        `**#${entry.rank} @${entry.username}** — **${entry.payoutSol.toFixed(4)} SOL** · ${entry.payoutCount} recorded payouts`,
-    );
-    return {
-      command: "earners",
-      embed: {
-        title: `Top Caller Earners (${tf.toUpperCase()})`,
-        url: "https://solscan.io",
-        description:
-          lines.length > 0
-            ? lines.join("\n")
-            : "No recorded caller payouts for this group and timeframe.",
-        color: 0xf59e0b,
-        fields: [],
-        footerText: "Totals are from simulated payout records; no SOL has been sent.",
+        footerText: "",
         timestamp: new Date().toISOString(),
       },
       data: { timeframe: tf, guildId, count: entries.length },
@@ -1510,31 +1477,6 @@ export async function executeDiscordCommand(
     };
   }
 
-  if (cmd === "vaults") {
-    const overview = await getTreasuryOverview();
-    return {
-      command: "vaults",
-      embed: {
-        title: "Single Solana Trading Vault",
-        url: "https://solscan.io",
-        description: "Current vault metrics.",
-        color: 0x8b5cf6,
-        fields: overview.vaults.map((v) => ({
-          name: `${v.name} (${v.slug})`,
-          value: [
-            `Available: **${lamportsToSol(v.balanceLamports)} SOL**`,
-            `In Positions: **${lamportsToSol(v.allocatedLamports)} SOL**`,
-            `Realized PnL: **${lamportsToSol(v.realizedPnlLamports)} SOL**`,
-            `Caller Payouts: **${lamportsToSol(v.totalCallerPayoutsLamports)} SOL**`,
-          ].join("\n"),
-          inline: true,
-        })),
-        footerText: "",
-        timestamp: new Date().toISOString(),
-      },
-    };
-  }
-
   if (cmd === "treasury") {
     return {
       command: "treasury",
@@ -1553,10 +1495,10 @@ export async function executeDiscordCommand(
   return {
     command: cmd === "commands" ? "commands" : "help",
     embed: {
-      title: "Solana Memecoin Scanner & Vault Bot — Commands",
+      title: "Scanny Solana Scanner — Commands",
       url: "https://dexscreener.com/solana",
       description:
-        "Live Solana scanning and caller analytics through one simulated vault.",
+        "Live Solana scanning and caller analytics.",
       color: 0x06b6d4,
       fields: [
         {
@@ -1568,13 +1510,13 @@ export async function executeDiscordCommand(
         {
           name: "Caller Analytics, PnL & Certification",
           value:
-            "`/call <mint>` — Same scan and caller tracking as `/scan`\n📝 Add thesis on a call — Submit or update your coin thesis\n`/pnl [mint]` — Live coin PnL; mint lookups use the first caller's entry and attribution\n`/status` — Check your caller status, hit rate, and certification progress\n`/lb [7d|30d|all]` — Top callers by hit rate and return\n`/earners [7d|30d|all]` — Top recorded caller payouts\n`/profile [user]` — Check a caller's certification gate progress\n`/wallet [address]` — Privately set or check your payout wallet",
+            "`/call <mint>` — Same scan and caller tracking as `/scan`\n📝 Add thesis on a call — Submit or update your coin thesis\n`/pnl [mint]` — Live coin PnL; mint lookups use the first caller's entry and attribution\n`/status` — Check your caller status, hit rate, and certification progress\n`/lb [7d|30d|all]` — Top callers by hit rate and return\n`/profile [user]` — Check a caller's certification gate progress\n`/wallet [address]` — Privately set or check your payout wallet",
           inline: false,
         },
         {
-          name: "Single-Vault Treasury",
+          name: "Fee Collection",
           value:
-            "`/vaults` — Available balance, positions, realized PnL, and caller payouts\n`/treasury` — Open the fee-collection account on Solscan",
+            "`/treasury` — Open the fee-collection account on Solscan",
           inline: false,
         },
         {
@@ -1583,7 +1525,7 @@ export async function executeDiscordCommand(
           inline: false,
         },
       ],
-      footerText: "Simulation Mode Active • Real Mainnet Trades Disabled",
+      footerText: "",
       timestamp: new Date().toISOString(),
     },
   };
@@ -1711,19 +1653,6 @@ export const SLASH_COMMANDS = [
     .setName("status")
     .setDescription("Check your caller status, hit rate, and certification progress"),
   new SlashCommandBuilder()
-    .setName("earners")
-    .setDescription("Show callers with the highest recorded payouts")
-    .addStringOption((opt) =>
-      opt
-        .setName("timeframe")
-        .setDescription("Timeframe")
-        .addChoices(
-          { name: "7 Days", value: "7d" },
-          { name: "30 Days", value: "30d" },
-          { name: "All Time", value: "all" },
-        ),
-    ),
-  new SlashCommandBuilder()
     .setName("profile")
     .setDescription("Check caller stats and certification gate progress")
     .addStringOption((opt) =>
@@ -1735,9 +1664,6 @@ export const SLASH_COMMANDS = [
     .addStringOption((opt) =>
       opt.setName("address").setDescription("Solana wallet address"),
     ),
-  new SlashCommandBuilder()
-    .setName("vaults")
-    .setDescription("View the Solana vault balance, positions, PnL, and recorded payouts"),
   new SlashCommandBuilder()
     .setName("treasury")
     .setDescription("Open the fee-collection account on Solscan"),
@@ -1751,13 +1677,13 @@ export const SLASH_COMMANDS = [
 
 let botStatus: {
   connected: boolean;
-  mode: "live_discord" | "simulator_ready";
+  mode: "live_discord" | "offline";
   botTag: string | null;
   guildCount: number;
   lastError: string | null;
 } = {
   connected: false,
-  mode: "simulator_ready",
+  mode: "offline",
   botTag: null,
   guildCount: 0,
   lastError: null,
@@ -1864,14 +1790,12 @@ export async function startDiscordBotIfConfigured(): Promise<void> {
     activeDiscordClient = null;
     botStatus = {
       connected: false,
-      mode: "simulator_ready",
+      mode: "offline",
       botTag: null,
       guildCount: 0,
       lastError: null,
     };
-    logger.info(
-      "DISCORD_BOT_TOKEN not set; Discord bot running in API/Dashboard Simulator mode.",
-    );
+    logger.info("DISCORD_BOT_TOKEN not set; Discord bot is offline.");
     return;
   }
 
@@ -2013,12 +1937,12 @@ export async function startDiscordBotIfConfigured(): Promise<void> {
   } catch (err) {
     botStatus = {
       connected: false,
-      mode: "simulator_ready",
+      mode: "offline",
       botTag: null,
       guildCount: 0,
       lastError: err instanceof Error ? err.message : String(err),
     };
-    logger.error({ err }, "Discord bot failed to connect; continuing in simulator mode");
+    logger.error({ err }, "Discord bot failed to connect and is offline.");
   }
 }
 

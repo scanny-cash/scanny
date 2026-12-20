@@ -26,7 +26,6 @@ export interface AdminCall {
   athMultiplier: number;
   netReturnPct: number;
   isFirstCall: boolean;
-  triggeredVaultBuy: boolean;
   calledAt: Date;
   lastUpdatedAt: Date;
 }

@@ -46,13 +46,6 @@ import {
   evaluateCallerCertification,
 } from "../services/certificationEngine";
 import {
-  computeSingleVaultFeeSplit,
-  computeSimulatedCloseAndPayout,
-  computeSimulatedEntry,
-  rankCallerEarnings,
-  LAMPORTS_PER_SOL,
-} from "../services/treasuryVaultEngine";
-import {
   buildPnlCandlestickChartMarkup,
   generatePnlCardImage,
   normalizeTokenImageUrl,
@@ -162,37 +155,7 @@ describe("M1: Live Solana Scanner & Discord Formatting", () => {
   }, 15_000);
 });
 
-describe("M1: Caller Stats, Earners, and Private Payout Wallet Commands", () => {
-  it("ranks caller earnings by recorded payout lamports", () => {
-    const ranked = rankCallerEarnings([
-      {
-        callerId: 1,
-        username: "smaller",
-        displayName: "Smaller",
-        payoutLamports: 150_000_000,
-        payoutCount: 2,
-      },
-      {
-        callerId: 2,
-        username: "top",
-        displayName: "Top",
-        payoutLamports: 900_000_000,
-        payoutCount: 3,
-      },
-      {
-        callerId: 3,
-        username: "none",
-        displayName: "None",
-        payoutLamports: 0,
-        payoutCount: 0,
-      },
-    ]);
-
-    expect(ranked.map((entry) => entry.username)).toEqual(["top", "smaller"]);
-    expect(ranked[0]?.rank).toBe(1);
-    expect(ranked[0]?.payoutSol).toBe(0.9);
-  });
-
+describe("M1: Caller Stats and Private Payout Wallet Commands", () => {
   it("keeps wallet setup private, validates addresses, and only confirms a masked wallet", async () => {
     const discordUserId = `wallet-test-${Date.now()}`;
     const ctx = {
@@ -243,10 +206,6 @@ describe("M1: Caller Stats, Earners, and Private Payout Wallet Commands", () => 
       expect(status.embed?.fields.some((field) => field.name === "Hit Rate")).toBe(
         true,
       );
-
-      const earners = await executeDiscordCommand("/earners 30d", ctx);
-      expect(earners.embed?.title).toContain("Top Caller Earners");
-      expect(earners.embed?.footerText).toContain("no SOL has been sent");
 
       expect(isPrivateSlashCommand("wallet")).toBe(true);
       expect(isPrivateSlashCommand("status")).toBe(false);
@@ -413,6 +372,8 @@ describe("Discord commands list", () => {
     expect(listedCommands).toContain("/status");
     expect(listedCommands).not.toContain("/hitrate");
     expect(listedCommands).toContain("/commands");
+    expect(listedCommands).not.toContain("/earners");
+    expect(listedCommands).not.toContain("/vaults");
     expect(listedCommands).not.toContain("25%");
     expect(listedCommands).not.toContain("net-profit share");
     expect(listedCommands).not.toContain("/theses");
@@ -423,27 +384,19 @@ describe("Discord commands list", () => {
     expect(registeredNames).toContain("pnl");
     expect(registeredNames).not.toContain("holders");
     expect(registeredNames).not.toContain("x");
+    expect(registeredNames).not.toContain("earners");
+    expect(registeredNames).not.toContain("vaults");
     expect(invalidPnl.content).toContain("Usage: `/pnl [solana_mint_address]`");
   });
 
-  it("shows only the four vault metrics and links the fee collector on Solscan", async () => {
+  it("keeps the real fee-collection Solscan link", async () => {
     const ctx = {
-      discordUserId: "vault-command-test",
-      username: "vault_test",
-      displayName: "Vault Test",
+      discordUserId: "treasury-command-test",
+      username: "treasury_test",
+      displayName: "Treasury Test",
     };
-    const vaults = await executeDiscordCommand("/vaults", ctx);
     const treasury = await executeDiscordCommand("/treasury", ctx);
-    const vaultField = vaults.embed?.fields[0];
 
-    expect(vaults.embed?.fields).toHaveLength(1);
-    expect(vaultField?.value).toContain("Available:");
-    expect(vaultField?.value).toContain("In Positions:");
-    expect(vaultField?.value).toContain("Realized PnL:");
-    expect(vaultField?.value).toContain("Caller Payouts:");
-    expect(vaultField?.value).not.toContain("%");
-    expect(vaultField?.value).not.toContain("Deposited");
-    expect(vaults.embed?.footerText).toBe("");
     expect(treasury.embed?.description).not.toContain("%");
     expect(treasury.embed?.url).toBe(
       "https://solscan.io/account/J4M4qoNc6DdacdWfjoYqJSBznJTr38S1QD6Kd55XNtDF",
@@ -1601,91 +1554,5 @@ describe("M2: Caller Certification Gate & Leaderboards", () => {
       },
     ]);
     expect(defaultTimeframe[0]!.totalCalls).toBe(160);
-  });
-});
-
-describe("M3: Single-Vault Fee Allocation & 25% Realized Net-Profit Payout Accounting", () => {
-  it("allocates every incoming lamport to the one vault without a remainder", () => {
-    const split = computeSingleVaultFeeSplit(1_000_000_001);
-    expect(split.perVaultLamports).toBe(1_000_000_001);
-    expect(split.totalDistributedLamports).toBe(1_000_000_001);
-    expect(split.carryOutRemainderLamports).toBe(0);
-    expect(split.perVaultLamports + split.carryOutRemainderLamports).toBe(
-      split.grossAmountLamports,
-    );
-    expect(() => computeSingleVaultFeeSplit(0)).toThrow(
-      "grossAmountLamports must be a positive integer in lamports",
-    );
-  });
-
-  it("calculates exact 25% caller payout strictly on realized net profit after allocated trading costs", () => {
-    const entry = computeSimulatedEntry({
-      availableBalanceLamports: 20 * LAMPORTS_PER_SOL,
-      allocationPerTradeBps: 500, // 5% = 1 SOL gross
-      entryPriceUsd: 0.01,
-      solPriceUsd: 180,
-      slippageBps: 75,
-      dexFeeBps: 25,
-      networkFeeLamports: 150_000,
-    });
-
-    expect(entry.totalDebitLamports).toBe(1 * LAMPORTS_PER_SOL);
-    expect(entry.entryFeeLamports).toBe(10_150_000); // 1% of 1 SOL + 150,000 lamports
-    expect(entry.costBasisLamports).toBe(989_850_000);
-
-    // Profitable close at 2x price
-    const profitClose = computeSimulatedCloseAndPayout({
-      costBasisLamports: entry.costBasisLamports,
-      entryFeeLamports: entry.entryFeeLamports,
-      tokensAcquired: entry.tokensAcquired,
-      exitPriceUsd: 0.02,
-      solPriceUsd: 180,
-      slippageBps: 75,
-      dexFeeBps: 25,
-      networkFeeLamports: 150_000,
-      callerProfitShareBps: 2500,
-    });
-
-    expect(profitClose.realizedNetProfitLamports).toBeGreaterThan(0);
-    expect(profitClose.callerPayoutLamports).toBe(
-      Math.floor((profitClose.realizedNetProfitLamports * 2500) / 10_000),
-    );
-    // Exact cash-flow conservation to the single lamport:
-    expect(
-      profitClose.vaultCreditLamports + profitClose.callerPayoutLamports,
-    ).toBe(profitClose.grossProceedsLamports - profitClose.exitFeeLamports);
-    expect(
-      profitClose.callerPayoutLamports + profitClose.vaultRetainedProfitLamports,
-    ).toBe(profitClose.realizedNetProfitLamports);
-
-    // Losing close at 0.5x price -> 0 caller payout
-    const lossClose = computeSimulatedCloseAndPayout({
-      costBasisLamports: entry.costBasisLamports,
-      entryFeeLamports: entry.entryFeeLamports,
-      tokensAcquired: entry.tokensAcquired,
-      exitPriceUsd: 0.005,
-      solPriceUsd: 180,
-      slippageBps: 75,
-      dexFeeBps: 25,
-      networkFeeLamports: 150_000,
-      callerProfitShareBps: 2500,
-    });
-    expect(lossClose.realizedNetProfitLamports).toBeLessThan(0);
-    expect(lossClose.callerPayoutLamports).toBe(0);
-
-    // Tiny gross gain (+1%) wiped out by 2% round-trip slippage+DEX+network fees -> realized net profit <= 0 -> 0 caller payout
-    const feeWipedClose = computeSimulatedCloseAndPayout({
-      costBasisLamports: entry.costBasisLamports,
-      entryFeeLamports: entry.entryFeeLamports,
-      tokensAcquired: entry.tokensAcquired,
-      exitPriceUsd: 0.0101,
-      solPriceUsd: 180,
-      slippageBps: 75,
-      dexFeeBps: 25,
-      networkFeeLamports: 150_000,
-      callerProfitShareBps: 2500,
-    });
-    expect(feeWipedClose.realizedNetProfitLamports).toBeLessThanOrEqual(0);
-    expect(feeWipedClose.callerPayoutLamports).toBe(0);
   });
 });

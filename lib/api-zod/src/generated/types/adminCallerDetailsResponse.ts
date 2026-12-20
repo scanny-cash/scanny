@@ -8,7 +8,6 @@
 import type { AdminCall } from './adminCall';
 import type { AdminCaller } from './adminCaller';
 import type { AdminCallerEvaluation } from './adminCallerEvaluation';
-import type { AdminCallerPayout } from './adminCallerPayout';
 import type { AdminCertificationAudit } from './adminCertificationAudit';
 import type { AdminScanSnapshot } from './adminScanSnapshot';
 
@@ -17,6 +16,5 @@ export interface AdminCallerDetailsResponse {
   evaluation: AdminCallerEvaluation;
   calls: AdminCall[];
   scans: AdminScanSnapshot[];
-  payouts: AdminCallerPayout[];
   auditLog: AdminCertificationAudit[];
 }
