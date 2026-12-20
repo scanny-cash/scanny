@@ -590,6 +590,23 @@ export async function startTelegramBotIfConfigured(): Promise<void> {
   try {
     const me = await telegramApi<TelegramUser>(token, "getMe");
     telegramBotUserId = me.id;
+    try {
+      const botToBotEnabled = await telegramApi<boolean>(
+        token,
+        "setMySettings",
+        { can_communicate_with_bots: true },
+      );
+      if (botToBotEnabled) {
+        logger.info("Telegram bot-to-bot communication enabled for Scanny");
+      } else {
+        logger.warn("Telegram did not enable bot-to-bot communication for Scanny");
+      }
+    } catch (err) {
+      logger.warn(
+        { error: getSafeTelegramError(err, token) },
+        "Could not enable Telegram bot-to-bot communication for Scanny",
+      );
+    }
     telegramBotStatus = {
       connected: true,
       botTag: me.username ?? null,
