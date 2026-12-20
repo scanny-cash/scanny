@@ -141,11 +141,12 @@ async function fetchJsonWithTimeout<T>(
   options: RequestInit = {},
   timeoutMs = 5500,
   signalId?: "dexScreener" | "rugCheck",
+  fetchImpl: typeof fetch = fetch,
 ): Promise<T | null> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const res = await fetch(url, {
+    const res = await fetchImpl(url, {
       ...options,
       signal: controller.signal,
       headers: {
@@ -264,11 +265,12 @@ function finiteNumber(value: unknown): number | null {
 async function fetchSolanaTrackerJson<T>(
   url: string,
   apiKey: string,
+  fetchImpl: typeof fetch = fetch,
 ): Promise<ProviderFetchResult<T>> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 6500);
   try {
-    const response = await fetch(url, {
+    const response = await fetchImpl(url, {
       signal: controller.signal,
       headers: {
         Accept: "application/json",
@@ -360,24 +362,29 @@ function buildSolanaTrackerMetrics(
 function fetchSolanaTrackerScanData(
   mint: string,
   apiKey: string,
+  fetchImpl: typeof fetch = fetch,
 ): Promise<SolanaTrackerScanResult> {
-  const cached = solanaTrackerCache.get(mint);
+  const useSharedCache = fetchImpl === fetch;
+  const cached = useSharedCache ? solanaTrackerCache.get(mint) : undefined;
   if (cached && cached.expiresAt > Date.now()) return cached.result;
 
   const baseUrl = `https://data.solanatracker.io/tokens/${encodeURIComponent(mint)}`;
   const result = Promise.all([
-    fetchSolanaTrackerJson<SolanaTrackerTokenResponse>(baseUrl, apiKey),
+    fetchSolanaTrackerJson<SolanaTrackerTokenResponse>(baseUrl, apiKey, fetchImpl),
     fetchSolanaTrackerJson<SolanaTrackerHoldersResponse>(
       `${baseUrl}/holders?enrich=age`,
       apiKey,
+      fetchImpl,
     ),
   ]).then(([token, holders]) => ({ token, holders }));
 
-  solanaTrackerCache.set(mint, {
-    expiresAt: Date.now() + SOLANA_TRACKER_CACHE_TTL_MS,
-    result,
-  });
-  if (solanaTrackerCache.size > SOLANA_TRACKER_CACHE_MAX_ENTRIES) {
+  if (useSharedCache) {
+    solanaTrackerCache.set(mint, {
+      expiresAt: Date.now() + SOLANA_TRACKER_CACHE_TTL_MS,
+      result,
+    });
+  }
+  if (useSharedCache && solanaTrackerCache.size > SOLANA_TRACKER_CACHE_MAX_ENTRIES) {
     const now = Date.now();
     for (const [cachedMint, entry] of solanaTrackerCache) {
       if (entry.expiresAt <= now) solanaTrackerCache.delete(cachedMint);
@@ -391,9 +398,11 @@ function fetchSolanaTrackerScanData(
   return result;
 }
 
-async function fetchTop10HolderPctFromRpc(mint: string): Promise<number | null> {
-  const rpcUrl =
-    process.env["SOLANA_RPC_URL"] || "https://api.mainnet-beta.solana.com";
+async function fetchTop10HolderPctFromRpc(
+  mint: string,
+  rpcUrl: string,
+  fetchImpl: typeof fetch,
+): Promise<number | null> {
   const [supplyRes, largestRes] = await Promise.all([
     fetchJsonWithTimeout<{ result?: { value?: { uiAmount?: number } } }>(
       rpcUrl,
@@ -408,6 +417,8 @@ async function fetchTop10HolderPctFromRpc(mint: string): Promise<number | null> 
         }),
       },
       4000,
+      undefined,
+      fetchImpl,
     ),
     fetchJsonWithTimeout<{
       result?: { value?: Array<{ uiAmount?: number | null }> };
@@ -424,6 +435,8 @@ async function fetchTop10HolderPctFromRpc(mint: string): Promise<number | null> 
         }),
       },
       4000,
+      undefined,
+      fetchImpl,
     ),
   ]);
 
@@ -463,8 +476,15 @@ function deriveRiskLevel(
   return "low";
 }
 
+export interface LiveScanOptions {
+  rpcUrl?: string;
+  solanaTrackerApiKey?: string;
+  fetchImpl?: typeof fetch;
+}
+
 export async function scanSolanaTokenLive(
   rawMint: string,
+  options: LiveScanOptions = {},
 ): Promise<LiveTokenAnalytics> {
   const mint = rawMint.trim();
   if (!isValidSolanaAddress(mint)) {
@@ -472,9 +492,17 @@ export async function scanSolanaTokenLive(
   }
 
   const dataSources: string[] = [];
-  const solanaTrackerKey = process.env["SOLANA_TRACKER_API_KEY"]?.trim() ?? "";
+  const fetchImpl = options.fetchImpl ?? fetch;
+  const solanaTrackerKey =
+    options.solanaTrackerApiKey === undefined
+      ? (process.env["SOLANA_TRACKER_API_KEY"]?.trim() ?? "")
+      : options.solanaTrackerApiKey.trim();
+  const rpcUrl =
+    options.rpcUrl?.trim() ||
+    process.env["SOLANA_RPC_URL"] ||
+    "https://api.mainnet-beta.solana.com";
   const trackerRequests = solanaTrackerKey
-    ? fetchSolanaTrackerScanData(mint, solanaTrackerKey)
+    ? fetchSolanaTrackerScanData(mint, solanaTrackerKey, fetchImpl)
     : (recordOperationSignal(
         "solanaTracker",
         false,
@@ -496,14 +524,16 @@ export async function scanSolanaTokenLive(
       {},
       6000,
       "dexScreener",
+      fetchImpl,
     ),
     fetchJsonWithTimeout<RugCheckSummary>(
       `https://api.rugcheck.xyz/v1/tokens/${encodeURIComponent(mint)}/report/summary`,
       {},
       4500,
       "rugCheck",
+      fetchImpl,
     ),
-    fetchTop10HolderPctFromRpc(mint),
+    fetchTop10HolderPctFromRpc(mint, rpcUrl, fetchImpl),
     trackerRequests,
   ]);
 
