@@ -160,7 +160,7 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<TabId>("scanner");
   const [overview, setOverview] = useState<OverviewResponse | null>(null);
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
-  const [timeframe, setTimeframe] = useState<"7d" | "30d" | "all">("30d");
+  const [timeframe, setTimeframe] = useState<"7d" | "30d" | "all">("all");
   const [sortBy, setSortBy] = useState<
     "hitRate" | "aggregateReturn" | "avgAth" | "calls"
   >("hitRate");
@@ -180,7 +180,7 @@ export default function App() {
   const [dismissibleScans, setDismissibleScans] = useState<DismissibleScan[]>([]);
   const [dismissNow, setDismissNow] = useState(Date.now());
   const [dismissingScanId, setDismissingScanId] = useState<number | null>(null);
-  const [botCommandInput, setBotCommandInput] = useState("/lb 30d");
+  const [botCommandInput, setBotCommandInput] = useState("/lb all");
   const [botReplyText, setBotReplyText] = useState<string | null>(null);
 
   // Treasury fee split form
@@ -683,7 +683,7 @@ export default function App() {
 
                 <div className="mt-3 flex flex-wrap gap-1.5">
                   {[
-                    "/lb 30d",
+                    "/lb all",
                     "/vaults",
                     "/treasury",
                     "/profile sol_sniper",
@@ -825,7 +825,7 @@ export default function App() {
                   }
                   className="rounded-md border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs text-slate-200"
                 >
-                  <option value="hitRate">Sort: Range Hit Rate</option>
+                  <option value="hitRate">Sort: Hit Rate</option>
                   <option value="aggregateReturn">Sort: Aggregate Return</option>
                   <option value="avgAth">Sort: Avg ATH</option>
                   <option value="calls">Sort: Total Calls</option>
@@ -840,8 +840,8 @@ export default function App() {
                     <th className="px-4 py-3">Rank</th>
                     <th className="px-4 py-3">Caller</th>
                     <th className="px-4 py-3">Status</th>
-                    <th className="px-4 py-3">All-Time Calls</th>
-                    <th className="px-4 py-3">All-Time Hit Rate</th>
+                    <th className="px-4 py-3">Calls ({timeframe.toUpperCase()})</th>
+                    <th className="px-4 py-3">Hit Rate ({timeframe.toUpperCase()})</th>
                     <th className="px-4 py-3">Aggregate Return</th>
                     <th className="px-4 py-3">Best ATH</th>
                     <th className="px-4 py-3">Manual Review</th>
@@ -849,7 +849,6 @@ export default function App() {
                 </thead>
                 <tbody className="divide-y divide-slate-800/70">
                   {leaderboard.map((entry) => {
-                    const c = entry.certification;
                     return (
                       <tr key={entry.caller.id} className="hover:bg-slate-800/30">
                         <td className="px-4 py-3 font-mono font-bold text-slate-300">
@@ -866,22 +865,18 @@ export default function App() {
                         <td className="px-4 py-3">
                           <StatusBadge status={entry.caller.certificationStatus} />
                         </td>
-                        <td className="px-4 py-3 font-mono">
-                          <span
-                            className={
-                              c.meetsCallCount ? "text-emerald-400" : "text-slate-300"
-                            }
-                          >
-                            {c.totalCallsCount} / 10
-                          </span>
+                        <td className="px-4 py-3 font-mono text-slate-200">
+                          {entry.totalCalls}
                         </td>
                         <td className="px-4 py-3 font-mono">
                           <span
                             className={
-                              c.meetsHitRate ? "text-emerald-400" : "text-rose-400"
+                              entry.hitRatePct >= 60
+                                ? "text-emerald-400"
+                                : "text-slate-300"
                             }
                           >
-                            {c.hitRatePct.toFixed(1)}%
+                            {entry.hitRatePct.toFixed(2)}%
                           </span>
                         </td>
                         <td className="px-4 py-3 font-mono">

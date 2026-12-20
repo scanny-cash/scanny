@@ -1569,6 +1569,38 @@ describe("M2: Caller Certification Gate & Leaderboards", () => {
     expect(lb[0]!.rank).toBe(1);
     expect(lb[0]!.hitRatePct).toBe(80);
     expect(lb[1]!.caller.username).toBe("low_hit");
+
+    const efficiencyRanked = buildLeaderboard(
+      [
+        {
+          caller: makeCaller(3, "more_calls", "unqualified"),
+          calls: toDbCalls(3, makeCalls(160, { winCount: 12 })),
+        },
+        {
+          caller: makeCaller(4, "fewer_calls", "unqualified"),
+          calls: toDbCalls(4, makeCalls(159, { winCount: 12 })),
+        },
+      ],
+      { timeframe: "all", sortBy: "hitRate", now },
+    );
+    expect(efficiencyRanked[0]!.caller.username).toBe("fewer_calls");
+    expect(efficiencyRanked[0]!.hitRatePct).toBe(7.55);
+    expect(efficiencyRanked[1]!.hitRatePct).toBe(7.5);
+
+    const olderCalls = toDbCalls(
+      5,
+      makeCalls(160, { ageHours: 24, winCount: 12 }),
+    ).map((call) => ({
+      ...call,
+      calledAt: new Date(now.getTime() - 45 * dayMs),
+    }));
+    const defaultTimeframe = buildLeaderboard([
+      {
+        caller: makeCaller(5, "all_time_default", "unqualified"),
+        calls: olderCalls,
+      },
+    ]);
+    expect(defaultTimeframe[0]!.totalCalls).toBe(160);
   });
 });
 

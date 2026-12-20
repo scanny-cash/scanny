@@ -156,7 +156,7 @@ export function buildLeaderboard(
   } = {},
 ): LeaderboardEntry[] {
   const now = options.now ?? new Date();
-  const timeframe = options.timeframe ?? "30d";
+  const timeframe = options.timeframe ?? "all";
   const sortBy = options.sortBy ?? "hitRate";
 
   const cutoffMs =
@@ -166,6 +166,7 @@ export function buildLeaderboard(
         ? now.getTime() - 30 * 24 * 60 * 60 * 1000
         : 0;
 
+  const positiveCallsByCaller = new Map<number, number>();
   const entries: LeaderboardEntry[] = callersWithCalls
     .filter(
       ({ caller }) =>
@@ -180,6 +181,7 @@ export function buildLeaderboard(
 
       const totalCalls = scopedCalls.length;
       const positive = scopedCalls.filter((c) => c.netReturnPct > 0).length;
+      positiveCallsByCaller.set(caller.id, positive);
       const hitRatePct =
         totalCalls > 0
           ? Number(((positive / totalCalls) * 100).toFixed(2))
@@ -236,10 +238,13 @@ export function buildLeaderboard(
     if (sortBy === "calls") {
       return b.totalCalls - a.totalCalls || b.hitRatePct - a.hitRatePct;
     }
+    const hitRateOrder =
+      (positiveCallsByCaller.get(b.caller.id) ?? 0) * a.totalCalls -
+      (positiveCallsByCaller.get(a.caller.id) ?? 0) * b.totalCalls;
     return (
-      b.hitRatePct - a.hitRatePct ||
-      b.aggregateReturnPct - a.aggregateReturnPct ||
-      b.totalCalls - a.totalCalls
+      hitRateOrder ||
+      b.totalCalls - a.totalCalls ||
+      b.aggregateReturnPct - a.aggregateReturnPct
     );
   });
 

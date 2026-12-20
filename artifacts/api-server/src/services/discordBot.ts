@@ -1356,7 +1356,7 @@ export async function executeDiscordCommand(
   if (cmd === "lb" || cmd === "top") {
     const guildId = resolveGroupId(ctx);
     const tf =
-      arg1 === "7d" || arg1 === "30d" || arg1 === "all" ? arg1 : "30d";
+      arg1 === "7d" || arg1 === "30d" || arg1 === "all" ? arg1 : "all";
     const entries = await getFullLeaderboard({ timeframe: tf, guildId });
     const lines = entries.slice(0, 10).map((e) => {
       const badge =
@@ -1365,7 +1365,7 @@ export async function executeDiscordCommand(
           : e.caller.certificationStatus === "eligible"
             ? "[ELIGIBLE]"
             : "";
-      return `**#${e.rank}** @${e.caller.username} ${badge} — Hit: **${e.hitRatePct}%** | Ret: **${formatPct(e.aggregateReturnPct)}** | Calls: **${e.totalCalls}** | Best ATH: **${e.bestAthMultiplier}x**`;
+      return `**#${e.rank}** @${e.caller.username} ${badge} — Hit Rate: **${e.hitRatePct}%** | Ret: **${formatPct(e.aggregateReturnPct)}** | Calls: **${e.totalCalls}** | Best ATH: **${e.bestAthMultiplier}x**`;
     });
 
     return {

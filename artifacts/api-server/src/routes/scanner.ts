@@ -107,7 +107,7 @@ router.get("/overview", async (_req, res, next) => {
     const [treasury, leaderboard, recentScans, recentCalls, openPositions] =
       await Promise.all([
         getTreasuryOverview(),
-        getFullLeaderboard({ timeframe: "30d" }),
+        getFullLeaderboard({ timeframe: "all" }),
         db
           .select()
           .from(tokenScansTable)
@@ -452,7 +452,7 @@ router.get("/callers/leaderboard", async (req, res, next) => {
       req.query["timeframe"] === "30d" ||
       req.query["timeframe"] === "all"
         ? (req.query["timeframe"] as "7d" | "30d" | "all")
-        : "30d";
+        : "all";
     const sortBy =
       req.query["sortBy"] === "aggregateReturn" ||
       req.query["sortBy"] === "avgAth" ||
