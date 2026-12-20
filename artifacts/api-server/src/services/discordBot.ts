@@ -57,6 +57,7 @@ import {
 } from "./callThesisService";
 import { FEE_COLLECTION_SOLSCAN_URL } from "./treasuryConstants";
 import { getAttributedTelegramAvatarDataUri } from "./telegramAvatar";
+import { createXIntentUrl, formatPnlShareText } from "./earningsCardShare";
 
 export interface BotCommandContext {
   discordUserId: string;
@@ -75,7 +76,20 @@ export interface BotCommandResult {
   embed?: ScannerEmbedPayload;
   scan?: LiveTokenAnalytics;
   imageAttachment?: { fileName: string; data: Buffer };
+  xShareUrl?: string;
   data?: Record<string, unknown>;
+}
+
+export function createPnlShareActionRow(
+  shareUrl?: string,
+): ActionRowBuilder<ButtonBuilder> | undefined {
+  if (!shareUrl) return undefined;
+  return new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder()
+      .setLabel("Share on X")
+      .setStyle(ButtonStyle.Link)
+      .setURL(shareUrl),
+  );
 }
 
 let activeDiscordClient: Client | null = null;
@@ -1229,6 +1243,18 @@ export async function executeDiscordCommand(
     } catch (err) {
       logger.warn({ err, mint: selectedMint }, "PnL card image generation failed");
     }
+    const xShareUrl = imageAttachment
+      ? createXIntentUrl(
+          formatPnlShareText({
+            symbol: scan.symbol,
+            action: call || chatCaWasFirst ? "called" : "scanned",
+            entryMarketCap: formatCompactUsd(entryMarketCapUsd),
+            currentMarketCap: formatCompactUsd(scan.marketCapUsd),
+            currentMultiplier: currentMarketCapMultiplier,
+            returnPct: formatPct(marketCapReturnPct),
+          }),
+        )
+      : undefined;
     return {
       command: "pnl",
       content: imageAttachment
@@ -1238,6 +1264,7 @@ export async function executeDiscordCommand(
         : `📈 **${scan.symbol} PnL** — ${peakMarketCapMultiplier.toFixed(2)}x ${peakLabel.toLowerCase()}`,
       scan,
       ...(imageAttachment ? { imageAttachment } : {}),
+      ...(xShareUrl ? { xShareUrl } : {}),
       embed: {
         title: `${scan.symbol} — ${peakMarketCapMultiplier.toFixed(2)}x ${peakLabel.toLowerCase()}`,
         url: scan.links.dexscreener,
@@ -1899,12 +1926,14 @@ async function handleSlashInteraction(
     });
 
     if (res.command === "pnl" && res.imageAttachment) {
+      const shareButton = createPnlShareActionRow(res.xShareUrl);
       await interaction.editReply({
         files: [
           new AttachmentBuilder(res.imageAttachment.data, {
             name: res.imageAttachment.fileName,
           }),
         ],
+        ...(shareButton ? { components: [shareButton] } : {}),
       });
     } else if (res.embed) {
       const callId =

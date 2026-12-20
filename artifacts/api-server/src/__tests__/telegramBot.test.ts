@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  createPnlShareMarkup,
   deliverTelegramScanResult,
   formatTelegramScanResult,
   isGroupPayoutWalletCommand,
@@ -123,6 +124,16 @@ describe("Telegram scan formatting", () => {
     expect(result.replyMarkup.inline_keyboard[2]).toEqual([
       { text: "❌", callback_data: "dismiss:25:42" },
     ]);
+  });
+});
+
+describe("Telegram PnL share action", () => {
+  it("adds only a Share on X inline button", () => {
+    const url = "https://x.com/intent/tweet?text=sample";
+    expect(createPnlShareMarkup(url)).toEqual({
+      inline_keyboard: [[{ text: "Share on X", url }]],
+    });
+    expect(createPnlShareMarkup()).toBeUndefined();
   });
 });
 

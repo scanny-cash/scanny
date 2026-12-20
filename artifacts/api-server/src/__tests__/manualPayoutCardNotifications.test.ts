@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  createXIntentUrl,
   createEarningsShareUrl,
   formatEarningsShareText,
+  formatPnlShareText,
 } from "../services/earningsCardShare";
 import { formatManualPayoutCardMessage } from "../services/manualPayoutCardNotifications";
 
@@ -32,5 +34,36 @@ describe("manual payment card message", () => {
     expect(intent.origin + intent.pathname).toBe("https://x.com/intent/tweet");
     expect(intent.searchParams.get("text")).toBe(expectedText);
     expect(intent.searchParams.get("url")).toBe(previewUrl);
+  });
+
+  it("creates a concise PnL draft without adding an image URL", () => {
+    const text = formatPnlShareText({
+      symbol: "BONK",
+      action: "called",
+      entryMarketCap: "$3.80M",
+      currentMarketCap: "$5.00M",
+      currentMultiplier: 1.32,
+      returnPct: "+31.6%",
+    });
+    const intent = new URL(createXIntentUrl(text));
+
+    expect(text).toBe(
+      "I just called $BONK at $3.80M MC. Now $5.00M MC (1.32x from entry, +31.6%).",
+    );
+    expect(intent.searchParams.get("text")).toBe(text);
+    expect(intent.searchParams.has("url")).toBe(false);
+  });
+
+  it("sanitizes the ticker before putting it in an X draft", () => {
+    expect(
+      formatPnlShareText({
+        symbol: "BONK <b>",
+        action: "scanned",
+        entryMarketCap: "$3.80M",
+        currentMarketCap: "$5.00M",
+        currentMultiplier: 1.32,
+        returnPct: "+31.6%",
+      }),
+    ).toContain("$BONKb at");
   });
 });

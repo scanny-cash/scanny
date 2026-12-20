@@ -15,6 +15,7 @@ import type { GroupCaller } from "../services/callerGroupService";
 import {
   canDismissScan,
   calculateCallPnl,
+  createPnlShareActionRow,
   deleteDismissedScanHistoryEntry,
   executeDiscordCommand,
   formatCallAge,
@@ -720,6 +721,12 @@ describe("Discord commands list", () => {
       expect(result.data?.currentMultiplier).toBeCloseTo(4_700 / 6_900);
       expect(result.data?.athMultiplier).toBeCloseTo(8_900 / 6_900);
       expect(result.data?.netReturnPct).toBeLessThan(0);
+      expect(result.xShareUrl).toBeDefined();
+      const scanShareDraft = new URL(result.xShareUrl!);
+      expect(scanShareDraft.searchParams.get("text")).toBe(
+        "I just scanned $TEST at $6.90K MC. Now $4.70K MC (0.68x from entry, -31.9%).",
+      );
+      expect(scanShareDraft.searchParams.has("url")).toBe(false);
       expect(result.data?.priceCurrentMultiplier).toBeCloseTo(1.08);
       expect(result.data?.firstCallerUsername).toBe("scan_only_test");
       expect(result.embed?.description).toContain("First scanned at");
@@ -805,6 +812,9 @@ describe("Discord commands list", () => {
       });
 
       expect(sharedResult.data?.source).toBe("call");
+      expect(new URL(sharedResult.xShareUrl!).searchParams.get("text")).toMatch(
+        /^I just called \$TEST at /,
+      );
       expect(sharedResult.data?.firstCallerUsername).toBe(firstCallerUsername);
       expect(sharedResult.embed?.description).toContain(
         `by @${firstCallerUsername}`,
@@ -1136,6 +1146,19 @@ describe("Discord commands list", () => {
 });
 
 describe("shareable PnL cards", () => {
+  it("builds a Discord X share button without changing the card content", () => {
+    const url = "https://x.com/intent/tweet?text=sample";
+    const row = createPnlShareActionRow(url);
+    expect(row?.toJSON().components).toEqual([
+      expect.objectContaining({
+        label: "Share on X",
+        style: 5,
+        url,
+      }),
+    ]);
+    expect(createPnlShareActionRow()).toBeUndefined();
+  });
+
   it("uses the highest chart candle across the full scan-to-card interval", () => {
     const peak = getPeakMarketCapWithinInterval(
       [

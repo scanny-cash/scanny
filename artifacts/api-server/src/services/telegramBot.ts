@@ -182,6 +182,15 @@ type TelegramInlineKeyboard = {
   >;
 };
 
+export function createPnlShareMarkup(
+  shareUrl?: string,
+): TelegramInlineKeyboard | undefined {
+  if (!shareUrl) return undefined;
+  return {
+    inline_keyboard: [[{ text: "Share on X", url: shareUrl }]],
+  };
+}
+
 export interface TelegramScanMessage {
   text: string;
   imageUrl: string | null;
@@ -716,10 +725,16 @@ async function pollTelegramUpdates(token: string): Promise<void> {
           if (result.imageAttachment) {
             let photoSent = false;
             try {
+              const replyMarkup =
+                result.command === "pnl"
+                  ? createPnlShareMarkup(result.xShareUrl)
+                  : undefined;
               await telegramSendPhoto(
                 token,
                 message.chat.id,
                 result.imageAttachment,
+                undefined,
+                replyMarkup ? { replyMarkup } : undefined,
               );
               photoSent = true;
             } catch (err) {

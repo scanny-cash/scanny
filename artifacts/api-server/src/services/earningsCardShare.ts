@@ -7,6 +7,15 @@ export interface EarningsCardSharePayload {
   paidAt: string;
 }
 
+export interface PnlShareDetails {
+  symbol: string;
+  action: "called" | "scanned";
+  entryMarketCap: string;
+  currentMarketCap: string;
+  currentMultiplier: number;
+  returnPct: string;
+}
+
 interface SignedEarningsCardSharePayload extends EarningsCardSharePayload {
   version: 1;
   nonce: string;
@@ -131,13 +140,37 @@ export function formatEarningsShareText(
   return `I just earned $${amount} calling coins on ${platform} via @ScannyBot!`;
 }
 
+export function formatPnlShareText(details: PnlShareDetails): string {
+  const symbol =
+    details.symbol.replace(/[^A-Za-z0-9._-]/g, "").slice(0, 20) || "coin";
+  const entryMarketCap =
+    details.entryMarketCap.replace(/[^$0-9.,KMB]/gi, "").slice(0, 24) || "N/A";
+  const currentMarketCap =
+    details.currentMarketCap.replace(/[^$0-9.,KMB]/gi, "").slice(0, 24) ||
+    "N/A";
+  const returnPct =
+    details.returnPct.replace(/[^0-9.+%-]/g, "").slice(0, 16) || "N/A";
+  const multiplier = Number.isFinite(details.currentMultiplier)
+    ? `${details.currentMultiplier.toFixed(2)}x`
+    : "N/A";
+
+  return `I just ${details.action} $${symbol} at ${entryMarketCap} MC. Now ${currentMarketCap} MC (${multiplier} from entry, ${returnPct}).`;
+}
+
+export function createXIntentUrl(text: string, previewUrl?: string): string {
+  const url = new URL("https://x.com/intent/tweet");
+  url.searchParams.set("text", text);
+  if (previewUrl) url.searchParams.set("url", previewUrl);
+  return url.toString();
+}
+
 export function createEarningsShareUrl(
   amountUsd: number,
   platform: EarningsSharePlatform,
   previewUrl: string,
 ): string {
-  const url = new URL("https://x.com/intent/tweet");
-  url.searchParams.set("text", formatEarningsShareText(amountUsd, platform));
-  url.searchParams.set("url", previewUrl);
-  return url.toString();
+  return createXIntentUrl(
+    formatEarningsShareText(amountUsd, platform),
+    previewUrl,
+  );
 }
