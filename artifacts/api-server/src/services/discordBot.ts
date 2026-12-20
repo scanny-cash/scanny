@@ -42,7 +42,6 @@ import {
   type ScannerEmbedPayload,
 } from "./solanaScanner";
 import {
-  getFullLeaderboard,
   syncCallerEligibility,
 } from "./certificationEngine";
 import { logger } from "../lib/logger";
@@ -977,7 +976,7 @@ export async function executeDiscordCommand(
 
   const cmd = rawCmd.replace(/^[/!]/, "");
 
-  if (cmd === "scan" || cmd === "dp" || cmd === "call") {
+  if (cmd === "scan" || cmd === "dp") {
     if (!arg1 || !isValidSolanaAddress(arg1)) {
       return {
         command: cmd,
@@ -1037,7 +1036,7 @@ export async function executeDiscordCommand(
       if (!latestCall && !latestScan) {
         return {
           command: "pnl",
-          content: "You have no scanned coins or calls in this group yet. Use `/scan <mint>` or `/call <mint>` to start tracking one.",
+          content: "You have no scanned coins or calls in this group yet. Use `/scan <mint>` to start tracking one.",
         };
       }
       selectedMint =
@@ -1067,7 +1066,7 @@ export async function executeDiscordCommand(
     if (!call && !scanTracking) {
       return {
         command: "pnl",
-        content: `No scan or call is saved for that mint in this group. Use \`/scan ${selectedMint}\` or \`/call ${selectedMint}\` first.`,
+        content: `No scan or call is saved for that mint in this group. Use \`/scan ${selectedMint}\` first.`,
       };
     }
 
@@ -1352,90 +1351,12 @@ export async function executeDiscordCommand(
     };
   }
 
-  if (cmd === "lb" || cmd === "top") {
-    const guildId = resolveGroupId(ctx);
-    const tf =
-      arg1 === "7d" || arg1 === "30d" || arg1 === "all" ? arg1 : "all";
-    const entries = await getFullLeaderboard({ timeframe: tf, guildId });
-    const lines = entries.slice(0, 10).map((e) => {
-      const badge =
-        e.caller.certificationStatus === "certified"
-          ? "[CERTIFIED]"
-          : e.caller.certificationStatus === "eligible"
-            ? "[ELIGIBLE]"
-            : "";
-      return `**#${e.rank}** @${e.caller.username} ${badge} — Hit Rate: **${e.hitRatePct}%** | Ret: **${formatPct(e.aggregateReturnPct)}** | Calls: **${e.totalCalls}** | Best ATH: **${e.bestAthMultiplier}x**`;
-    });
-
-    return {
-      command: "lb",
-      embed: {
-        title: `Caller Leaderboard (${tf.toUpperCase()})`,
-        url: "https://dexscreener.com/solana",
-        description:
-          lines.length > 0 ? lines.join("\n") : "No calls recorded in this group yet.",
-        color: 0x3b82f6,
-        fields: [
-          {
-            name: "Certification Gate",
-            value:
-              "≥10 all-time calls • ≥60% net-positive hit rate • Manual admin review",
-            inline: false,
-          },
-        ],
-        footerText: "",
-        timestamp: new Date().toISOString(),
-      },
-      data: { timeframe: tf, guildId, count: entries.length },
-    };
-  }
-
-  if (cmd === "profile" || cmd === "calls" || cmd === "status") {
-    const guildId = resolveGroupId(ctx);
-    const targetUsername =
-      cmd === "status" ? undefined : arg1?.replace(/^@/, "");
-    let caller: GroupCaller | undefined;
-    if (targetUsername) {
-      const [identity] = await db
-        .select()
-        .from(callersTable)
-        .where(eq(callersTable.username, targetUsername))
-        .limit(1);
-      if (identity) {
-        const [existingProfile] = await db
-          .select({ id: callerGroupProfilesTable.id })
-          .from(callerGroupProfilesTable)
-          .where(
-            and(
-              eq(callerGroupProfilesTable.callerId, identity.id),
-              eq(callerGroupProfilesTable.guildId, guildId),
-            ),
-          )
-          .limit(1);
-        const [existingCall] = existingProfile
-          ? [existingProfile]
-          : await db
-              .select({ id: callsTable.id })
-              .from(callsTable)
-              .where(
-                and(
-                  eq(callsTable.callerId, identity.id),
-                  eq(callsTable.guildId, guildId),
-                ),
-              )
-              .limit(1);
-        if (existingCall) {
-          caller = await getOrCreateCallerGroupProfile(identity, guildId);
-        }
-      }
-    } else {
-      caller = await getOrCreateCaller(ctx);
-    }
-
+  if (cmd === "status") {
+    let caller = await getOrCreateCaller(ctx);
     if (!caller) {
       return {
-        command: cmd === "status" ? "status" : "profile",
-        content: `Caller @${targetUsername} not found in this group.`,
+        command: "status",
+        content: "Caller status is unavailable right now.",
       };
     }
 
@@ -1444,13 +1365,10 @@ export async function executeDiscordCommand(
     caller = refreshedCaller;
 
     return {
-      command: cmd === "status" ? "status" : "profile",
+      command: "status",
       embed: {
-        title:
-          cmd === "status"
-            ? `Caller Status — ${caller.displayName} (@${caller.username})`
-            : `Caller Profile — ${caller.displayName} (@${caller.username})`,
-        url: "https://solscan.io",
+        title: `Caller Status — ${caller.displayName} (@${caller.username})`,
+        url: "",
         description: `Status: **${caller.certificationStatus.toUpperCase()}**`,
         color:
           caller.certificationStatus === "certified"
@@ -1461,17 +1379,17 @@ export async function executeDiscordCommand(
         fields: [
           {
             name: "All-Time Calls",
-            value: `**${evalRes.totalCallsCount} / 10** (${evalRes.meetsCallCount ? "PASS" : "NEED MORE"})`,
+            value: `**${evalRes.totalCallsCount} / 10**`,
             inline: true,
           },
           {
             name: "Hit Rate",
-            value: `**${evalRes.hitRatePct}%** (≥60% ${evalRes.meetsHitRate ? "PASS" : "FAIL"})`,
+            value: `**${evalRes.hitRatePct}%**`,
             inline: true,
           },
           {
             name: "Net-Positive Calls",
-            value: `**${evalRes.positiveCallsCount} / ${evalRes.totalCallsCount}**`,
+            value: `**${evalRes.positiveCallsCount} / ${evalRes.totalCallsCount}** (≥1.5x market-cap peak)`,
             inline: true,
           },
         ],
@@ -1486,13 +1404,13 @@ export async function executeDiscordCommand(
     return {
       command: "treasury",
       embed: {
-        title: "Fee Collection on Solscan",
+        title: "Open treasury on Solscan",
         url: FEE_COLLECTION_SOLSCAN_URL,
-        description: `[Open the fee-collection account on Solscan](${FEE_COLLECTION_SOLSCAN_URL})`,
+        description: "",
         color: 0x8b5cf6,
         fields: [],
         footerText: "",
-        timestamp: new Date().toISOString(),
+        timestamp: "",
       },
     };
   }
@@ -1500,8 +1418,8 @@ export async function executeDiscordCommand(
   return {
     command: cmd === "commands" ? "commands" : "help",
     embed: {
-      title: "Scanny Solana Scanner — Commands",
-      url: "https://dexscreener.com/solana",
+      title: "Scanny Commands",
+      url: "",
       description:
         "Live Solana scanning and caller analytics.",
       color: 0x06b6d4,
@@ -1515,13 +1433,12 @@ export async function executeDiscordCommand(
         {
           name: "Caller Analytics, PnL & Certification",
           value:
-            "`/call <mint>` — Same scan and caller tracking as `/scan`\n📝 Add thesis on a call — Submit or update your coin thesis\n`/pnl [mint]` — Live coin PnL; mint lookups use the first caller's entry and attribution\n`/status` — Check your caller status, hit rate, and certification progress\n`/lb [7d|30d|all]` — Top callers by hit rate and return\n`/profile [user]` — Check a caller's certification gate progress\n`/wallet [address]` — Privately set or check your payout wallet",
+            "📝 Add thesis on a call — Submit or update your coin thesis\n`/pnl [mint]` — Live coin PnL; mint lookups use the first caller's entry and attribution\n`/status` — Check caller status; a hit requires a 1.5x market-cap peak\n`/wallet [address]` — Privately set or check your payout wallet",
           inline: false,
         },
         {
           name: "Fee Collection",
-          value:
-            "`/treasury` — Open the fee-collection account on Solscan",
+          value: "`/treasury` — Open treasury on Solscan",
           inline: false,
         },
         {
@@ -1541,9 +1458,11 @@ function toDiscordJsEmbed(
   imageAttachment?: BotCommandResult["imageAttachment"],
 ): EmbedBuilder {
   const builder = new EmbedBuilder()
-    .setDescription(payload.description)
     .setColor(payload.color);
 
+  if (payload.description) {
+    builder.setDescription(payload.description);
+  }
   if (payload.title) {
     builder.setTitle(payload.title);
     if (payload.url) builder.setURL(payload.url);
@@ -1627,12 +1546,6 @@ export const SLASH_COMMANDS = [
       opt.setName("mint").setDescription("Solana token mint address").setRequired(true),
     ),
   new SlashCommandBuilder()
-    .setName("call")
-    .setDescription("Scan a token and record it as caller activity")
-    .addStringOption((opt) =>
-      opt.setName("mint").setDescription("Solana token mint address").setRequired(true),
-    ),
-  new SlashCommandBuilder()
     .setName("pnl")
     .setDescription("Show live coin PnL attributed to the first caller")
     .addStringOption((opt) =>
@@ -1642,27 +1555,8 @@ export const SLASH_COMMANDS = [
         .setRequired(false),
     ),
   new SlashCommandBuilder()
-    .setName("lb")
-    .setDescription("Caller hit-rate and return leaderboard")
-    .addStringOption((opt) =>
-      opt
-        .setName("timeframe")
-        .setDescription("Timeframe")
-        .addChoices(
-          { name: "7 Days", value: "7d" },
-          { name: "30 Days", value: "30d" },
-          { name: "All Time", value: "all" },
-        ),
-    ),
-  new SlashCommandBuilder()
     .setName("status")
-    .setDescription("Check your caller status, hit rate, and certification progress"),
-  new SlashCommandBuilder()
-    .setName("profile")
-    .setDescription("Check caller stats and certification gate progress")
-    .addStringOption((opt) =>
-      opt.setName("username").setDescription("Caller username"),
-    ),
+    .setDescription("Check caller status; hits require a 1.5x peak"),
   new SlashCommandBuilder()
     .setName("wallet")
     .setDescription("Privately set or check your payout wallet")
@@ -1671,7 +1565,7 @@ export const SLASH_COMMANDS = [
     ),
   new SlashCommandBuilder()
     .setName("treasury")
-    .setDescription("Open the fee-collection account on Solscan"),
+    .setDescription("Open treasury on Solscan"),
   new SlashCommandBuilder()
     .setName("help")
     .setDescription("Show all available bot commands"),
@@ -1753,6 +1647,7 @@ export async function sendDiscordManualPayoutCard(
   discordUserId: string,
   image: Buffer,
   message: string,
+  shareUrl: string,
   isPublic: boolean,
   guildId?: string,
   channelId?: string,
@@ -1763,6 +1658,12 @@ export async function sendDiscordManualPayoutCard(
   const attachment = new AttachmentBuilder(image, {
     name: "scanny-payment-card.png",
   });
+  const shareButton = new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder()
+      .setLabel("Share on X")
+      .setStyle(ButtonStyle.Link)
+      .setURL(shareUrl),
+  );
 
   if (!isPublic) {
     const user = await activeDiscordClient.users.fetch(discordUserId);
@@ -1770,6 +1671,7 @@ export async function sendDiscordManualPayoutCard(
       content: message,
       allowedMentions: { users: [discordUserId], parse: [] },
       files: [attachment],
+      components: [shareButton],
     });
     return;
   }
@@ -1786,6 +1688,7 @@ export async function sendDiscordManualPayoutCard(
     content: message,
     files: [attachment],
     allowedMentions: { users: [discordUserId], parse: [] },
+    components: [shareButton],
   });
 }
 

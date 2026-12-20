@@ -367,7 +367,7 @@ export default function App() {
               <div>
                 <h2 className="text-sm font-semibold text-white">Caller performance</h2>
                 <p className="mt-1 text-xs text-slate-400">
-                  Ranking and performance are based on recorded caller activity.
+                  Hit rate counts calls whose recorded market-cap peak reaches 1.5× the entry market cap.
                 </p>
               </div>
               <div className="flex flex-wrap gap-2">
@@ -400,7 +400,7 @@ export default function App() {
               <table className="w-full text-left text-xs">
                 <thead className="border-b border-slate-800 bg-slate-950/60 uppercase tracking-wider text-slate-400">
                   <tr>
-                    {["Rank", "Caller", "Status", `Calls (${timeframe})`, `Hit Rate (${timeframe})`, "Aggregate Return", "Best ATH", "Review"].map((heading) => (
+                    {["Rank", "Caller", "Status", `Calls (${timeframe})`, `Hit Rate ≥1.5× (${timeframe})`, "Aggregate Return", "Best ATH", "Review"].map((heading) => (
                       <th key={heading} className="px-4 py-3">{heading}</th>
                     ))}
                   </tr>

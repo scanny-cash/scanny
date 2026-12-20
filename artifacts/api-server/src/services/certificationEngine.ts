@@ -16,6 +16,7 @@ import {
 export const CERTIFICATION_RULES = {
   MIN_QUALIFYING_CALLS: 10,
   MIN_HIT_RATE_PCT: 60,
+  MIN_NET_POSITIVE_MULTIPLIER: 1.5,
 } as const;
 
 const ONE_TIME_EXCEPTION_TARGET = {
@@ -39,6 +40,33 @@ export interface CallMetricInput {
   netReturnPct: number;
   currentMultiplier: number;
   athMultiplier: number;
+  entryMarketCapUsd?: number | null;
+  athMarketCapUsd?: number | null;
+}
+
+function isNetPositiveCall(
+  call: Pick<
+    CallMetricInput,
+    | "athMultiplier"
+    | "entryMarketCapUsd"
+    | "athMarketCapUsd"
+  >,
+): boolean {
+  const entryMarketCapUsd = call.entryMarketCapUsd;
+  const athMarketCapUsd = call.athMarketCapUsd;
+  const peakMultiplier =
+    typeof entryMarketCapUsd === "number" &&
+    Number.isFinite(entryMarketCapUsd) &&
+    entryMarketCapUsd > 0 &&
+    typeof athMarketCapUsd === "number" &&
+    Number.isFinite(athMarketCapUsd)
+      ? athMarketCapUsd / entryMarketCapUsd
+      : call.athMultiplier;
+
+  return (
+    Number.isFinite(peakMultiplier) &&
+    peakMultiplier >= CERTIFICATION_RULES.MIN_NET_POSITIVE_MULTIPLIER
+  );
 }
 
 export interface CallerCertificationEvaluation {
@@ -60,7 +88,7 @@ export function evaluateCallerCertification(
   calls: CallMetricInput[],
 ): CallerCertificationEvaluation {
   const totalCallsCount = calls.length;
-  const positiveCallsCount = calls.filter((c) => c.netReturnPct > 0).length;
+  const positiveCallsCount = calls.filter(isNetPositiveCall).length;
 
   const hitRatePct =
     totalCallsCount > 0
@@ -113,7 +141,7 @@ export function evaluateCallerCertification(
   }
   if (!meetsHitRate) {
     failureReasons.push(
-      `Needs >=${CERTIFICATION_RULES.MIN_HIT_RATE_PCT}% net-positive hit rate (has ${hitRatePct}%)`,
+      `Needs >=${CERTIFICATION_RULES.MIN_HIT_RATE_PCT}% net-positive hit rate; each call must reach >=${CERTIFICATION_RULES.MIN_NET_POSITIVE_MULTIPLIER}x market-cap peak (has ${hitRatePct}%)`,
     );
   }
 
@@ -180,7 +208,7 @@ export function buildLeaderboard(
           : calls;
 
       const totalCalls = scopedCalls.length;
-      const positive = scopedCalls.filter((c) => c.netReturnPct > 0).length;
+      const positive = scopedCalls.filter(isNetPositiveCall).length;
       positiveCallsByCaller.set(caller.id, positive);
       const hitRatePct =
         totalCalls > 0

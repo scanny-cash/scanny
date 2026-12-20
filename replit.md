@@ -1,6 +1,6 @@
 # Scanny Solana Caller Feed
 
-A Solana Discord and Telegram scanner bot with a live caller feed, caller performance analytics, an all-time 10-call / 60% net-positive eligibility gate, manual certification review, monetization welcome cards, private payout-wallet instructions, and manual payment-card delivery. The app does not execute buys or use simulated vault accounting.
+A Solana Discord and Telegram scanner bot with a live caller feed, caller performance analytics, an all-time 10-call / 60% eligibility gate where a hit requires a 1.5x market-cap peak from entry, manual certification review, monetization welcome cards, private payout-wallet instructions, and manual payment-card delivery. The app does not execute buys or use simulated vault accounting.
 
 ## User-facing copy
 
@@ -19,10 +19,10 @@ A Solana Discord and Telegram scanner bot with a live caller feed, caller perfor
 
 - `lib/db/src/schema/index.ts` — PostgreSQL tables for callers, scans, calls, theses, certification, legacy vault accounting, and idempotent treasury-payment notifications. Legacy vault tables remain unused; no destructive schema drop was applied.
 - `artifacts/api-server/src/services/solanaScanner.ts` — Live Solana scanner (DexScreener, RugCheck, Solana RPC, Solana Tracker) and Discord embed builder
-- `artifacts/api-server/src/services/certificationEngine.ts` — all-time 10-call / ≥60% net-positive hit-rate gate, leaderboards, and manual admin approval
+- `artifacts/api-server/src/services/certificationEngine.ts` — all-time 10-call / ≥60% hit-rate gate; each hit requires a ≥1.5x market-cap peak from entry
 - `artifacts/api-server/src/services/monetizationCard.ts` and `certificationNotifications.ts` — monetization welcome card and private Discord/Telegram delivery after admin approval
 - `artifacts/api-server/src/services/treasuryPaymentWatcher.ts` — finalized treasury SOL/USDC/USDT transfer monitoring, payout-wallet matching, and retry-safe private earnings-card delivery
-- `artifacts/api-server/src/services/discordBot.ts` — Live `discord.js` bot commands (`/scan`, `/call`, `/pnl`, `/status`, `/lb`, `/profile`, `/wallet`, `/treasury`, `/help`, `/commands`), auto-CA detection, thesis submission buttons, and private payout-wallet replies; scans and calls count as caller events and can be removed by their author within 15 seconds
+- `artifacts/api-server/src/services/discordBot.ts` — Live `discord.js` bot commands (`/scan`, `/pnl`, `/status`, `/wallet`, `/treasury`, `/help`, `/commands`), auto-CA detection, thesis submission buttons, and private payout-wallet replies; scans create caller events and can be removed by their author within 15 seconds
 - `artifacts/api-server/src/routes/admin.ts` — One-time Solana sign-in challenges, caller review data, scan snapshots, and certification history
 - `artifacts/api-server/src/services/adminWalletAuth.ts` — allowlisted wallet verification, origin checks, and HttpOnly admin sessions
 - `artifacts/api-server/src/routes/scanner.ts` — Express 5 REST API for the live callout feed, overview, caller leaderboard, protected caller review and certification, and manual payment-card delivery

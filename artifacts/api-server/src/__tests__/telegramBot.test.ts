@@ -216,7 +216,7 @@ describe("Telegram scan delivery", () => {
 });
 
 describe("Telegram command normalization", () => {
-  it.each(["/scan", "/call"] as const)(
+  it.each(["/scan"] as const)(
     "normalizes %s while retaining its contract address",
     (command) => {
       const contract = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";

@@ -656,7 +656,7 @@ export default function AdminPanel() {
             count={recommendations.data?.monetizationCandidates.length ?? 0}
           />
           <p className="mb-4 text-[11px] leading-5 text-slate-500">
-            Only callers meeting the existing 10-call and 60% hit-rate rules appear here.
+            A hit requires a recorded market-cap peak at least 1.5× the entry market cap. Callers need 10 all-time calls and a 60% hit rate to qualify.
             You still review and approve each person.
           </p>
           {recommendations.isLoading ? (
@@ -696,7 +696,7 @@ export default function AdminPanel() {
                       @{entry.caller.username} · {entry.allTimeCalls} calls · {pct(entry.certification.hitRatePct)} hit rate
                     </p>
                     <p className="mt-1 text-[10px] text-slate-500">
-                      {entry.certification.positiveCallsCount} positive calls · {pct(entry.certification.aggregateReturnPct)} total return
+                      {entry.certification.positiveCallsCount} calls reached 1.5× market cap · {pct(entry.certification.aggregateReturnPct)} total return
                     </p>
                   </div>
                   <button
@@ -966,8 +966,8 @@ export default function AdminPanel() {
                     </div>
                   </div>
                   <div className="mt-4 grid grid-cols-2 gap-y-4 border-t border-slate-800 pt-4 sm:grid-cols-4">
-                    <Metric label="Call count" value={String(evaluation?.totalCallsCount ?? 0)} detail={`${evaluation?.positiveCallsCount ?? 0} positive`} />
-                    <Metric label="Hit rate" value={pct(evaluation?.hitRatePct)} detail="all-time" accent="text-emerald-300" />
+                    <Metric label="Call count" value={String(evaluation?.totalCallsCount ?? 0)} detail={`${evaluation?.positiveCallsCount ?? 0} reached 1.5×`} />
+                    <Metric label="Hit rate" value={pct(evaluation?.hitRatePct)} detail="1.5× peak, all-time" accent="text-emerald-300" />
                     <Metric label="Aggregate return" value={pct(evaluation?.aggregateReturnPct)} detail={`avg ${pct(evaluation?.avgReturnPct)}`} accent={(evaluation?.aggregateReturnPct ?? 0) >= 0 ? "text-emerald-300" : "text-rose-300"} />
                     <Metric label="Average / peak ATH" value={`${evaluation?.avgAthMultiplier.toFixed(2) ?? "—"}× / ${evaluation?.bestAthMultiplier.toFixed(2) ?? "—"}×`} detail={`avg entry ${evaluation?.avgMultiplier.toFixed(2) ?? "—"}×`} accent="text-cyan-200" />
                   </div>

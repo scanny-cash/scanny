@@ -6,6 +6,7 @@ import { sendTelegramManualPayoutCard } from "./telegramBot";
 import { generateEarningsCardImage } from "./pnlCard";
 import { getTelegramAvatarDataUri } from "./telegramAvatar";
 import { recordOperationSignal } from "./operationsHealth";
+import { createEarningsShareUrl } from "./earningsCardShare";
 
 export type ManualPayoutCardDelivery = {
   status: "sent" | "partial" | "failed";
@@ -50,6 +51,10 @@ export async function sendManualPayoutCard(input: {
     isDiscord ? `<@${caller.discordUserId}>` : `@${caller.username}`,
     amountUsd,
   );
+  const shareUrl = createEarningsShareUrl(
+    amountUsd,
+    isTelegram ? "Telegram" : "Discord",
+  );
   let destination = null;
   if (sendServer) {
     destination = await getCallerServerDestination(
@@ -67,12 +72,18 @@ export async function sendManualPayoutCard(input: {
   if (sendPrivate) {
     try {
       if (isTelegram) {
-        await sendTelegramManualPayoutCard(caller.discordUserId, image, cardCaption);
+        await sendTelegramManualPayoutCard(
+          caller.discordUserId,
+          image,
+          cardCaption,
+          shareUrl,
+        );
       } else {
         await sendDiscordManualPayoutCard(
           caller.discordUserId,
           image,
           cardCaption,
+          shareUrl,
           false,
         );
       }
@@ -96,12 +107,14 @@ export async function sendManualPayoutCard(input: {
           destination.channelId,
           image,
           cardCaption,
+          shareUrl,
         );
       } else {
         await sendDiscordManualPayoutCard(
           caller.discordUserId,
           image,
           cardCaption,
+          shareUrl,
           true,
           destination.guildId,
           destination.channelId,

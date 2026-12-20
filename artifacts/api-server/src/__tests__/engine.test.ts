@@ -206,6 +206,13 @@ describe("M1: Caller Stats and Private Payout Wallet Commands", () => {
       expect(status.embed?.fields.some((field) => field.name === "Hit Rate")).toBe(
         true,
       );
+      expect(status.embed?.url).toBe("");
+      const statusFields = Object.fromEntries(
+        (status.embed?.fields ?? []).map((field) => [field.name, field.value]),
+      );
+      expect(statusFields["All-Time Calls"]).toBe("**0 / 10**");
+      expect(statusFields["Hit Rate"]).toBe("**0%**");
+      expect(JSON.stringify(statusFields)).not.toMatch(/NEED MORE|PASS|FAIL/);
 
       expect(isPrivateSlashCommand("wallet")).toBe(true);
       expect(isPrivateSlashCommand("status")).toBe(false);
@@ -356,14 +363,25 @@ describe("Discord commands list", () => {
     };
     const result = await executeDiscordCommand("/commands", ctx);
     const invalidPnl = await executeDiscordCommand("/pnl not-a-mint", ctx);
+    const removedLeaderboard = await executeDiscordCommand("/lb", ctx);
+    const removedTopAlias = await executeDiscordCommand("/top", ctx);
+    const removedProfile = await executeDiscordCommand("/profile", ctx);
+    const removedCall = await executeDiscordCommand(
+      "/call DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263",
+      ctx,
+    );
     const listedCommands =
       result.embed?.fields.map((field) => field.value).join("\n") ?? "";
     const registeredNames = SLASH_COMMANDS.map((command) => command.toJSON().name);
 
     expect(result.command).toBe("commands");
+    expect(result.embed?.title).toBe("Scanny Commands");
+    expect(result.embed?.url).toBe("");
     expect(listedCommands).toContain("/scan");
     expect(listedCommands).toContain("within 15 seconds");
-    expect(listedCommands).toContain("Same scan and caller tracking");
+    expect(listedCommands).not.toContain("/call");
+    expect(listedCommands).not.toContain("/profile");
+    expect(listedCommands).not.toContain("/lb");
     expect(listedCommands.toLowerCase()).not.toContain("buy");
     expect(listedCommands).not.toContain("/holders");
     expect(listedCommands).not.toContain("/x");
@@ -379,6 +397,9 @@ describe("Discord commands list", () => {
     expect(listedCommands).not.toContain("/theses");
     expect(registeredNames).toContain("commands");
     expect(registeredNames).toContain("status");
+    expect(registeredNames).not.toContain("call");
+    expect(registeredNames).not.toContain("profile");
+    expect(registeredNames).not.toContain("lb");
     expect(registeredNames).not.toContain("hitrate");
     expect(registeredNames).not.toContain("theses");
     expect(registeredNames).toContain("pnl");
@@ -387,6 +408,11 @@ describe("Discord commands list", () => {
     expect(registeredNames).not.toContain("earners");
     expect(registeredNames).not.toContain("vaults");
     expect(invalidPnl.content).toContain("Usage: `/pnl [solana_mint_address]`");
+    expect(removedCall.command).toBe("help");
+    expect(removedCall.data?.callId).toBeUndefined();
+    expect(removedProfile.command).toBe("help");
+    expect(removedLeaderboard.command).toBe("help");
+    expect(removedTopAlias.command).toBe("help");
   });
 
   it("keeps the real fee-collection Solscan link", async () => {
@@ -398,10 +424,12 @@ describe("Discord commands list", () => {
     const treasury = await executeDiscordCommand("/treasury", ctx);
 
     expect(treasury.embed?.description).not.toContain("%");
+    expect(treasury.embed?.title).toBe("Open treasury on Solscan");
     expect(treasury.embed?.url).toBe(
       "https://solscan.io/account/J4M4qoNc6DdacdWfjoYqJSBznJTr38S1QD6Kd55XNtDF",
     );
-    expect(treasury.embed?.description).toContain("[Open the fee-collection account");
+    expect(treasury.embed?.description).toBe("");
+    expect(treasury.embed?.timestamp).toBe("");
   });
 
   it("saves one editable thesis per member and lists it within its server", async () => {
@@ -867,6 +895,8 @@ describe("Discord commands list", () => {
     const sharedUserDiscordId = `multi-group-user-${suffix}`;
     const sharedUsername = `multi_user_${suffix}`;
     const viewerDiscordId = `multi-group-viewer-${suffix}`;
+    const autoCaDiscordId = `multi-group-auto-ca-${suffix}`;
+    const autoCaChannelId = `auto-ca-channel-${suffix}`;
     const groupA = `group-a-${suffix}`;
     const groupB = `group-b-${suffix}`;
     const groupC = `group-c-${suffix}`;
@@ -935,9 +965,44 @@ describe("Discord commands list", () => {
       });
       expect(scanResult.data?.callId).toBeTypeOf("number");
 
+      // A CA posted as ordinary chat text is also recorded until its author dismisses it.
+      scanSpy.mockResolvedValueOnce(makeLiveScan(0.012, 12_000));
+      const autoCaResult = await executeDiscordCommand(`Check ${mint}`, {
+        discordUserId: autoCaDiscordId,
+        username: "auto_ca_user",
+        displayName: "Auto CA User",
+        guildId: groupA,
+        channelId: autoCaChannelId,
+      });
+      expect(autoCaResult.command).toBe("auto_scan");
+      expect(autoCaResult.data?.callId).toBeTypeOf("number");
+      expect(autoCaResult.data?.scanId).toBeTypeOf("number");
+
+      const autoCallId = Number(autoCaResult.data?.callId);
+      const autoScanId = Number(autoCaResult.data?.scanId);
+      const [autoCall] = await db
+        .select()
+        .from(callsTable)
+        .where(eq(callsTable.id, autoCallId));
+      const [autoScan] = await db
+        .select()
+        .from(tokenScansTable)
+        .where(eq(tokenScansTable.id, autoScanId));
+      expect(autoCall?.channelId).toBe(autoCaChannelId);
+      expect(autoScan?.scannedByDiscordId).toBe(autoCaDiscordId);
+      expect(
+        await deleteDismissedScanHistoryEntry({
+          scanId: autoScanId,
+          mint,
+          discordUserId: autoCaDiscordId,
+          channelId: autoCaChannelId,
+          callId: autoCallId,
+        }),
+      ).toBe(true);
+
       // Same user calls coin X at $15k MC in Group B
       scanSpy.mockResolvedValueOnce(makeLiveScan(0.015, 15_000));
-      await executeDiscordCommand(`/call ${mint}`, {
+      await executeDiscordCommand(`/scan ${mint}`, {
         discordUserId: sharedUserDiscordId,
         username: sharedUsername,
         displayName: "Multi User",
@@ -1041,9 +1106,13 @@ describe("Discord commands list", () => {
       await db
         .delete(tokenScansTable)
         .where(eq(tokenScansTable.mint, mint));
+      await db.delete(callsTable).where(eq(callsTable.mint, mint));
       await db
         .delete(callersTable)
         .where(eq(callersTable.discordUserId, sharedUserDiscordId));
+      await db
+        .delete(callersTable)
+        .where(eq(callersTable.discordUserId, autoCaDiscordId));
       await db
         .delete(callersTable)
         .where(eq(callersTable.discordUserId, viewerDiscordId));
@@ -1462,11 +1531,15 @@ describe("M2: Caller Certification Gate & Leaderboards", () => {
         netReturnPct: ret,
         currentMultiplier: mult,
         athMultiplier: isWin ? Number((mult + 0.5).toFixed(2)) : 1.05,
+        entryMarketCapUsd: 10_000,
+        athMarketCapUsd: isWin
+          ? 10_000 * Number((mult + 0.5).toFixed(2))
+          : 10_500,
       };
     });
   }
 
-  it("passes with 10 all-time calls and exactly 60% net-positive", () => {
+  it("passes with 10 all-time calls and exactly 60% reaching a 1.5x peak", () => {
     const calls = makeCalls(10, { ageHours: 12, winCount: 6, winRet: 40, lossRet: -20 });
     const res = evaluateCallerCertification(calls);
     expect(res.totalCallsCount).toBe(10);
@@ -1495,6 +1568,28 @@ describe("M2: Caller Certification Gate & Leaderboards", () => {
     const lowHit = evaluateCallerCertification(makeCalls(10, { winCount: 5 }));
     expect(lowHit.meetsHitRate).toBe(false);
     expect(lowHit.meetsAllAutomatedCriteria).toBe(false);
+  });
+
+  it("counts a hit only when the call's peak reaches at least 1.5x", () => {
+    const res = evaluateCallerCertification([
+      {
+        netReturnPct: 49,
+        currentMultiplier: 1.49,
+        athMultiplier: 2,
+        entryMarketCapUsd: 10_000,
+        athMarketCapUsd: 14_900,
+      },
+      {
+        netReturnPct: -20,
+        currentMultiplier: 0.8,
+        athMultiplier: 1.2,
+        entryMarketCapUsd: 10_000,
+        athMarketCapUsd: 15_000,
+      },
+    ]);
+
+    expect(res.positiveCallsCount).toBe(1);
+    expect(res.hitRatePct).toBe(50);
   });
 
   it("does not require positive aggregate returns if hit rate passes", () => {

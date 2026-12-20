@@ -268,7 +268,7 @@ export default function LiveDesk({
                   </div>
                   <div className="mt-2 flex items-center justify-between border-t border-slate-800/80 pt-2 text-[10px]">
                     <span className="text-slate-400">{entry.allTimeCalls} calls</span>
-                    <span className="font-mono text-emerald-300">{entry.certification.hitRatePct.toFixed(1)}% hit rate</span>
+                    <span className="font-mono text-emerald-300">{entry.certification.hitRatePct.toFixed(1)}% hit rate (1.5×+)</span>
                   </div>
                 </article>
               ))
@@ -334,7 +334,7 @@ export default function LiveDesk({
                         <span className="ml-1.5 font-normal text-slate-500">{item.name}</span>
                       </p>
                       <p className="mt-1 truncate text-[10px] text-slate-400">
-                        {item.caller.displayName || item.caller.username} · {item.caller.hitRatePct.toFixed(1)}% hits
+                        {item.caller.displayName || item.caller.username} · {item.caller.hitRatePct.toFixed(1)}% hits (1.5×+)
                       </p>
                     </div>
                     <time className="shrink-0 text-[9px] text-slate-500" title={new Date(item.calledAt).toLocaleString()}>
