@@ -12,6 +12,17 @@ export type ManualPayoutCardDelivery = {
   message: string;
 };
 
+export function formatManualPayoutCardMessage(
+  recipient: string,
+  amountUsd: number,
+): string {
+  const amount = amountUsd.toLocaleString("en-US", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+  return `🎉 Congratulations ${recipient}! Your payment of $${amount} has been sent. Your earnings card is attached.`;
+}
+
 export async function sendManualPayoutCard(input: {
   caller: GroupCaller;
   amountUsd: number;
@@ -29,6 +40,10 @@ export async function sendManualPayoutCard(input: {
     amountUsd,
     paidAt: new Date(),
   });
+  const cardCaption = formatManualPayoutCardMessage(
+    isDiscord ? `<@${caller.discordUserId}>` : `@${caller.username}`,
+    amountUsd,
+  );
   let destination = null;
   if (sendServer) {
     destination = await getCallerServerDestination(
@@ -46,9 +61,14 @@ export async function sendManualPayoutCard(input: {
   if (sendPrivate) {
     try {
       if (isTelegram) {
-        await sendTelegramManualPayoutCard(caller.discordUserId, image, false);
+        await sendTelegramManualPayoutCard(caller.discordUserId, image, cardCaption);
       } else {
-        await sendDiscordManualPayoutCard(caller.discordUserId, image, false);
+        await sendDiscordManualPayoutCard(
+          caller.discordUserId,
+          image,
+          cardCaption,
+          false,
+        );
       }
       privateSent = true;
     } catch (error) {
@@ -69,13 +89,13 @@ export async function sendManualPayoutCard(input: {
         await sendTelegramManualPayoutCard(
           destination.channelId,
           image,
-          true,
-          caller.username,
+          cardCaption,
         );
       } else {
         await sendDiscordManualPayoutCard(
           caller.discordUserId,
           image,
+          cardCaption,
           true,
           destination.guildId,
           destination.channelId,

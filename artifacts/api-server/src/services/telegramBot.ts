@@ -553,8 +553,7 @@ export async function startTelegramBotIfConfigured(): Promise<void> {
 export async function sendTelegramManualPayoutCard(
   rawChatId: string,
   image: Buffer,
-  isPublic: boolean,
-  username?: string,
+  message: string,
 ): Promise<void> {
   const token = process.env["TELEGRAM_BOT_TOKEN"];
   if (!token) throw new Error("Telegram bot is not configured.");
@@ -566,9 +565,7 @@ export async function sendTelegramManualPayoutCard(
     token,
     chatId,
     { fileName: "scanny-payment-card.png", data: image },
-    isPublic && username
-      ? `Payment card for @${username}.`
-      : "Your payment card is attached.",
+    message,
   );
 }
 

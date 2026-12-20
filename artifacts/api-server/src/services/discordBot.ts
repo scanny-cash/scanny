@@ -1821,6 +1821,7 @@ export async function sendDiscordMonetizationAnnouncement(
 export async function sendDiscordManualPayoutCard(
   discordUserId: string,
   image: Buffer,
+  message: string,
   isPublic: boolean,
   guildId?: string,
   channelId?: string,
@@ -1835,7 +1836,8 @@ export async function sendDiscordManualPayoutCard(
   if (!isPublic) {
     const user = await activeDiscordClient.users.fetch(discordUserId);
     await user.send({
-      content: "Your payment card is attached.",
+      content: message,
+      allowedMentions: { users: [discordUserId], parse: [] },
       files: [attachment],
     });
     return;
@@ -1850,7 +1852,7 @@ export async function sendDiscordManualPayoutCard(
     throw new Error("The caller's original call channel cannot receive messages.");
   }
   await channel.send({
-    content: `Payment card for <@${discordUserId}>.`,
+    content: message,
     files: [attachment],
     allowedMentions: { users: [discordUserId], parse: [] },
   });
