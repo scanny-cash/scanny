@@ -18,9 +18,7 @@ import {
 import {
   AlertTriangle,
   ArrowDownRight,
-  Check,
   CheckCircle2,
-  Clipboard,
   Clock3,
   Coins,
   ExternalLink,
@@ -35,6 +33,7 @@ import {
   Wallet,
   X,
 } from "lucide-react";
+import CopyAddressButton from "./CopyAddressButton";
 
 type SolanaProvider = {
   isPhantom?: boolean;
@@ -161,7 +160,6 @@ export default function AdminPanel() {
     message: string;
   } | null>(null);
   const [signingIn, setSigningIn] = useState(false);
-  const [copied, setCopied] = useState(false);
   const [manualPayoutAmount, setManualPayoutAmount] = useState("");
   const [manualPayoutConfirmed, setManualPayoutConfirmed] = useState(false);
   const [sendPayoutPrivate, setSendPayoutPrivate] = useState(true);
@@ -413,16 +411,6 @@ export default function AdminPanel() {
     }
   }
 
-  async function copyWallet(value: string) {
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1400);
-    } catch {
-      setCopied(false);
-    }
-  }
-
   if (session.isLoading) {
     return (
       <div className={`${panel} mt-6 p-6`} data-testid="admin-session-loading">
@@ -543,9 +531,18 @@ export default function AdminPanel() {
               <span className="text-[10px] uppercase tracking-[0.18em] text-emerald-300">Admin session confirmed</span>
               <span className="h-1 w-1 rounded-full bg-emerald-400" />
             </div>
-            <p className="mt-1 font-mono text-xs text-slate-400" data-testid="text-admin-wallet">
-              {short(session.data?.walletAddress, 12)}
-            </p>
+            <div className="mt-1 flex items-center gap-2">
+              <p className="font-mono text-xs text-slate-400" data-testid="text-admin-wallet">
+                {short(session.data?.walletAddress, 12)}
+              </p>
+              {session.data?.walletAddress && (
+                <CopyAddressButton
+                  address={session.data.walletAddress}
+                  label="Copy admin wallet address"
+                  compact
+                />
+              )}
+            </div>
           </div>
         </div>
         <button
@@ -882,15 +879,19 @@ export default function AdminPanel() {
                       </div>
                     </div>
                     <div className="flex flex-wrap gap-2">
-                      <button
-                        data-testid="button-copy-payout-wallet"
-                        disabled={!data.caller.payoutWallet}
-                        onClick={() => data.caller.payoutWallet && void copyWallet(data.caller.payoutWallet)}
-                        className="inline-flex items-center gap-2 rounded-lg border border-slate-700 px-3 py-2 text-xs text-slate-300 hover:bg-slate-800 disabled:opacity-50"
-                      >
-                        {copied ? <Check className="h-3.5 w-3.5 text-emerald-300" /> : <Clipboard className="h-3.5 w-3.5" />}
-                        {copied ? "Copied" : "Copy payout wallet"}
-                      </button>
+                      {data.caller.payoutWallet ? (
+                        <CopyAddressButton
+                          address={data.caller.payoutWallet}
+                          label="Copy payout wallet address"
+                          buttonText="Copy payout wallet"
+                          className="rounded-lg px-3 py-2 text-xs"
+                          dataTestId="button-copy-payout-wallet"
+                        />
+                      ) : (
+                        <span className="rounded-lg border border-slate-800 px-3 py-2 text-xs text-slate-500">
+                          Payout wallet not configured
+                        </span>
+                      )}
                       <a
                         href={data.caller.payoutWallet ? `https://solscan.io/account/${encodeURIComponent(data.caller.payoutWallet)}` : undefined}
                         target="_blank"
@@ -941,11 +942,26 @@ export default function AdminPanel() {
                     </div>
                   ) : null}
                   <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-800 pt-3">
-                    <p className="text-[10px] leading-5 text-slate-500">
-                      Wallet: <span className="font-mono text-slate-400" data-testid="text-caller-payout-wallet">{data.caller.payoutWallet ?? "Not configured"}</span>
-                      <span className="mx-2 text-slate-700">·</span>
-                      Since {formatDate(data.caller.createdAt)}
-                    </p>
+                    <div className="min-w-0 text-[10px] leading-5 text-slate-500">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span>Wallet:</span>
+                        {data.caller.payoutWallet ? (
+                          <>
+                            <code className="break-all font-mono text-slate-300" data-testid="text-caller-payout-wallet">
+                              {data.caller.payoutWallet}
+                            </code>
+                            <CopyAddressButton
+                              address={data.caller.payoutWallet}
+                              label="Copy payout wallet address"
+                              compact
+                            />
+                          </>
+                        ) : (
+                          <span data-testid="text-caller-payout-wallet">Not configured</span>
+                        )}
+                      </div>
+                      <p className="mt-1">Since {formatDate(data.caller.createdAt)}</p>
+                    </div>
                     <div className="flex gap-2">
                       <button data-testid="button-revoke-caller" disabled={certify.isPending || data.caller.certificationStatus !== "certified"} onClick={() => void updateCertification("revoke")} className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/25 px-3 py-2 text-xs text-rose-200 hover:bg-rose-500/10 disabled:cursor-not-allowed disabled:opacity-40">
                         <X className="h-3.5 w-3.5" /> Revoke
@@ -986,7 +1002,10 @@ export default function AdminPanel() {
                             <tr key={call.id} data-testid={`row-admin-call-${call.id}`} className="border-b border-slate-800/70 last:border-0">
                               <td className="px-3 py-3">
                                 <b className="text-slate-200">{call.symbol}</b><span className="ml-2 text-slate-500">{call.name}</span>
-                                <span className="mt-1 block font-mono text-[9px] text-slate-600">{short(call.mint, 8)}</span>
+                                <span className="mt-1 flex items-center gap-1.5 font-mono text-[9px] text-slate-600">
+                                  {short(call.mint, 8)}
+                                  <CopyAddressButton address={call.mint} label="Copy contract address" compact />
+                                </span>
                               </td>
                               <td className="whitespace-nowrap px-3 py-3 text-slate-400">{formatDate(call.calledAt)}</td>
                               <td className="px-3 py-3 font-mono text-slate-300">{usd(call.entryPriceUsd)}<span className="block text-[9px] text-slate-600">{usd(call.entryMarketCapUsd)} cap</span></td>
@@ -1012,7 +1031,7 @@ export default function AdminPanel() {
                           return (
                             <article key={scan.id} data-testid={`card-admin-scan-${scan.id}`} className="rounded-lg border border-slate-800 bg-slate-950/40 p-3">
                               <div className="flex flex-wrap items-start justify-between gap-2">
-                                <div><b className="text-xs text-slate-200">{scan.symbol}</b><span className="ml-2 text-[10px] text-slate-500">{scan.name}</span><p className="mt-1 font-mono text-[9px] text-slate-600">{short(scan.mint, 8)}</p></div>
+                                <div><b className="text-xs text-slate-200">{scan.symbol}</b><span className="ml-2 text-[10px] text-slate-500">{scan.name}</span><p className="mt-1 flex items-center gap-1.5 font-mono text-[9px] text-slate-600">{short(scan.mint, 8)}<CopyAddressButton address={scan.mint} label="Copy contract address" compact /></p></div>
                                 <div className="text-right"><span className={`font-mono text-[10px] font-semibold uppercase ${riskTone}`}>{scan.riskLevel} risk</span><p className="mt-1 text-[9px] text-slate-600">{formatDate(scan.scannedAt)}</p></div>
                               </div>
                               <div className="mt-3 grid grid-cols-3 gap-2 font-mono text-[10px]">

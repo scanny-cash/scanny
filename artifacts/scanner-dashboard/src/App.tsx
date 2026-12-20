@@ -11,13 +11,15 @@ import {
   Users,
 } from "lucide-react";
 import AdminPanel from "./AdminPanel";
+import CopyAddressButton from "./CopyAddressButton";
+import LiveDesk from "./LiveDesk";
 import type {
   CalloutFeedEntry,
   LeaderboardEntry,
   OverviewResponse,
 } from "./types";
 
-type TabId = "feed" | "leaderboard" | "admin";
+type TabId = "desk" | "feed" | "leaderboard" | "admin";
 type Timeframe = "7d" | "30d" | "all";
 type SortBy = "hitRate" | "aggregateReturn" | "avgAth" | "calls";
 
@@ -115,7 +117,14 @@ function CalloutCard({ callout }: { callout: CalloutFeedEntry }) {
       </div>
 
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-        <p className="truncate font-mono text-[10px] text-slate-600">{callout.mint}</p>
+        <div className="flex min-w-0 items-center gap-2">
+          <p className="truncate font-mono text-[10px] text-slate-500">{callout.mint}</p>
+          <CopyAddressButton
+            address={callout.mint}
+            label="Copy contract address"
+            buttonText="Copy CA"
+          />
+        </div>
         <a
           href={`https://dexscreener.com/solana/${encodeURIComponent(callout.mint)}`}
           target="_blank"
@@ -130,7 +139,7 @@ function CalloutCard({ callout }: { callout: CalloutFeedEntry }) {
 }
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState<TabId>("feed");
+  const [activeTab, setActiveTab] = useState<TabId>("desk");
   const [overview, setOverview] = useState<OverviewResponse | null>(null);
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
   const [callouts, setCallouts] = useState<CalloutFeedEntry[]>([]);
@@ -139,6 +148,7 @@ export default function App() {
   const [certifiedOnly, setCertifiedOnly] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [lastUpdatedAt, setLastUpdatedAt] = useState<Date | null>(null);
 
   const loadAll = useCallback(async () => {
     setRefreshing(true);
@@ -163,6 +173,7 @@ export default function App() {
       setOverview(overviewData);
       setLeaderboard(leaderboardData.entries ?? []);
       setCallouts(callsData.calls ?? []);
+      setLastUpdatedAt(new Date());
     } catch (error) {
       setLoadError(
         error instanceof Error ? error.message : "Could not load the live caller data.",
@@ -274,6 +285,7 @@ export default function App() {
 
         <nav className="mt-6 flex flex-wrap gap-2 border-b border-slate-800 pb-3">
           {[
+            { id: "desk", label: "Live Desk", icon: Activity },
             { id: "feed", label: "Callout Feed", icon: Activity },
             { id: "leaderboard", label: "Caller Leaderboard", icon: Users },
             { id: "admin", label: "Caller Admin", icon: ShieldCheck },
@@ -296,6 +308,17 @@ export default function App() {
             );
           })}
         </nav>
+
+        {activeTab === "desk" && (
+          <LiveDesk
+            callouts={callouts}
+            certifiedOnly={certifiedOnly}
+            onCertifiedOnlyChange={setCertifiedOnly}
+            onOpenAdmin={() => setActiveTab("admin")}
+            lastUpdatedAt={lastUpdatedAt}
+            refreshing={refreshing}
+          />
+        )}
 
         {activeTab === "feed" && (
           <section className="mt-6 space-y-4">
