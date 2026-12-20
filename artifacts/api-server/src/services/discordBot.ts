@@ -943,7 +943,7 @@ export async function executeDiscordCommand(
 
   const cmd = rawCmd.replace(/^[/!]/, "");
 
-  if (cmd === "scan" || cmd === "dp" || cmd === "holders") {
+  if (cmd === "scan" || cmd === "dp") {
     if (!arg1 || !isValidSolanaAddress(arg1)) {
       return {
         command: cmd,
@@ -955,42 +955,6 @@ export async function executeDiscordCommand(
       ctx,
       logAsCall: false,
     });
-    if (cmd === "holders") {
-      return {
-        command: "holders",
-        content: buildDiscordScanHeading(result.scan),
-        scan: result.scan,
-        data: { scanId: result.scanHistoryId },
-        embed: {
-          title: `Holder & Security Audit — ${result.scan.name} ($${result.scan.symbol})`,
-          url: result.scan.links.rugcheck,
-          description: `Mint: \`${result.scan.mint}\``,
-          color: result.embed.color,
-          fields: [
-            {
-              name: "Holder Distribution",
-              value: `Top 10 Holders: **${result.scan.top10HolderPct !== null ? `${result.scan.top10HolderPct}%` : "N/A"}**`,
-              inline: true,
-            },
-            {
-              name: "Authorities",
-              value: `Mint Auth: **${result.scan.mintAuthorityRevoked === false ? "Active" : "Revoked"}**\nFreeze Auth: **${result.scan.freezeAuthorityRevoked === false ? "Active" : "Revoked"}**`,
-              inline: true,
-            },
-            {
-              name: "Risk Flags",
-              value:
-                result.scan.riskFlags.length > 0
-                  ? result.scan.riskFlags.map((f) => `• ${f}`).join("\n")
-                  : "No active risk flags detected.",
-              inline: false,
-            },
-          ],
-          footerText: `Sources: ${result.scan.dataSources.join(", ")}`,
-          timestamp: result.scan.fetchedAt,
-        },
-      };
-    }
     return {
       command: cmd,
       content: buildDiscordScanHeading(result.scan),
@@ -1586,7 +1550,7 @@ export async function executeDiscordCommand(
         {
           name: "Scanning (Live Solana Data)",
           value:
-            "`/scan <mint>` — Full token scan\n`/holders <mint>` — Top 10 holders & RugCheck audit\n*Or paste any Solana CA directly in chat*",
+            "`/scan <mint>` — Full token scan, including holder and security information\n*Or paste any Solana CA directly in chat*",
           inline: false,
         },
         {
@@ -1700,12 +1664,6 @@ export const SLASH_COMMANDS = [
   new SlashCommandBuilder()
     .setName("scan")
     .setDescription("Full live Solana token scan")
-    .addStringOption((opt) =>
-      opt.setName("mint").setDescription("Solana token mint address").setRequired(true),
-    ),
-  new SlashCommandBuilder()
-    .setName("holders")
-    .setDescription("Holder concentration & RugCheck authority audit")
     .addStringOption((opt) =>
       opt.setName("mint").setDescription("Solana token mint address").setRequired(true),
     ),

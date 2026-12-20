@@ -347,6 +347,7 @@ describe("Discord commands list", () => {
 
     expect(result.command).toBe("commands");
     expect(listedCommands).toContain("/scan");
+    expect(listedCommands).not.toContain("/holders");
     expect(listedCommands).not.toContain("/x");
     expect(listedCommands).toContain("/pnl");
     expect(listedCommands).toContain("/wallet");
@@ -361,6 +362,7 @@ describe("Discord commands list", () => {
     expect(registeredNames).not.toContain("hitrate");
     expect(registeredNames).not.toContain("theses");
     expect(registeredNames).toContain("pnl");
+    expect(registeredNames).not.toContain("holders");
     expect(registeredNames).not.toContain("x");
     expect(invalidPnl.content).toContain("Usage: `/pnl [solana_mint_address]`");
   });
