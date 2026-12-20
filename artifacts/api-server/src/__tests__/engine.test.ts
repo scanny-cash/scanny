@@ -238,9 +238,9 @@ describe("M1: Caller Stats, Earners, and Private Payout Wallet Commands", () => 
         );
       expect(groupProfile?.payoutWallet).toBe(wallet);
 
-      const hitRate = await executeDiscordCommand("/hitrate", ctx);
-      expect(hitRate.embed?.title).toContain("Hit Rate");
-      expect(hitRate.embed?.fields.some((field) => field.name === "Hit Rate")).toBe(
+      const status = await executeDiscordCommand("/status", ctx);
+      expect(status.embed?.title).toContain("Caller Status");
+      expect(status.embed?.fields.some((field) => field.name === "Hit Rate")).toBe(
         true,
       );
 
@@ -249,7 +249,7 @@ describe("M1: Caller Stats, Earners, and Private Payout Wallet Commands", () => 
       expect(earners.embed?.footerText).toContain("no SOL has been sent");
 
       expect(isPrivateSlashCommand("wallet")).toBe(true);
-      expect(isPrivateSlashCommand("hitrate")).toBe(false);
+      expect(isPrivateSlashCommand("status")).toBe(false);
     } finally {
       await db
         .delete(callersTable)
@@ -348,9 +348,13 @@ describe("Discord commands list", () => {
     expect(listedCommands).toContain("/scan");
     expect(listedCommands).toContain("/pnl");
     expect(listedCommands).toContain("/wallet");
+    expect(listedCommands).toContain("/status");
+    expect(listedCommands).not.toContain("/hitrate");
     expect(listedCommands).toContain("/commands");
     expect(listedCommands).toContain("/theses");
     expect(registeredNames).toContain("commands");
+    expect(registeredNames).toContain("status");
+    expect(registeredNames).not.toContain("hitrate");
     expect(registeredNames).toContain("theses");
     expect(registeredNames).toContain("pnl");
     expect(invalidPnl.content).toContain("Usage: `/pnl [solana_mint_address]`");
@@ -971,13 +975,13 @@ describe("Discord commands list", () => {
         })),
       );
 
-      const hitRateA = await executeDiscordCommand("/hitrate", {
+      const hitRateA = await executeDiscordCommand("/status", {
         discordUserId: sharedUserDiscordId,
         username: sharedUsername,
         displayName: "Multi User",
         guildId: groupA,
       });
-      const hitRateB = await executeDiscordCommand("/hitrate", {
+      const hitRateB = await executeDiscordCommand("/status", {
         discordUserId: sharedUserDiscordId,
         username: sharedUsername,
         displayName: "Multi User",

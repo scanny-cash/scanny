@@ -1442,10 +1442,10 @@ export async function executeDiscordCommand(
     };
   }
 
-  if (cmd === "profile" || cmd === "calls" || cmd === "hitrate") {
+  if (cmd === "profile" || cmd === "calls" || cmd === "status") {
     const guildId = resolveGroupId(ctx);
     const targetUsername =
-      cmd === "hitrate" ? undefined : arg1?.replace(/^@/, "");
+      cmd === "status" ? undefined : arg1?.replace(/^@/, "");
     let caller: GroupCaller | undefined;
     if (targetUsername) {
       const [identity] = await db
@@ -1486,7 +1486,7 @@ export async function executeDiscordCommand(
 
     if (!caller) {
       return {
-        command: cmd === "hitrate" ? "hitrate" : "profile",
+        command: cmd === "status" ? "status" : "profile",
         content: `Caller @${targetUsername} not found in this group.`,
       };
     }
@@ -1496,11 +1496,11 @@ export async function executeDiscordCommand(
     caller = refreshedCaller;
 
     return {
-      command: cmd === "hitrate" ? "hitrate" : "profile",
+      command: cmd === "status" ? "status" : "profile",
       embed: {
         title:
-          cmd === "hitrate"
-            ? `Hit Rate — ${caller.displayName} (@${caller.username})`
+          cmd === "status"
+            ? `Caller Status — ${caller.displayName} (@${caller.username})`
             : `Caller Profile — ${caller.displayName} (@${caller.username})`,
         url: "https://solscan.io",
         description: `Status: **${caller.certificationStatus.toUpperCase()}**`,
@@ -1581,7 +1581,7 @@ export async function executeDiscordCommand(
         {
           name: "Caller Analytics, PnL & Certification",
           value:
-            "`/call <mint>` — Log a call (triggers a single-vault buy if certified)\n📝 Add thesis on a call — Submit or update your coin thesis\n`/pnl [mint]` — Live coin PnL; mint lookups use the first caller's entry and attribution\n`/hitrate` — Check your 30-day hit rate\n`/lb [7d|30d|all]` — Top callers by hit rate and return\n`/earners [7d|30d|all]` — Top recorded caller payouts\n`/profile [user]` — Check certification gate progress\n`/wallet [address]` — Privately set or check your payout wallet\n`/theses [mint]` — Admin-only thesis review",
+            "`/call <mint>` — Log a call (triggers a single-vault buy if certified)\n📝 Add thesis on a call — Submit or update your coin thesis\n`/pnl [mint]` — Live coin PnL; mint lookups use the first caller's entry and attribution\n`/status` — Check your caller status, hit rate, and certification progress\n`/lb [7d|30d|all]` — Top callers by hit rate and return\n`/earners [7d|30d|all]` — Top recorded caller payouts\n`/profile [user]` — Check a caller's certification gate progress\n`/wallet [address]` — Privately set or check your payout wallet\n`/theses [mint]` — Admin-only thesis review",
           inline: false,
         },
         {
@@ -1733,8 +1733,8 @@ export const SLASH_COMMANDS = [
         ),
     ),
   new SlashCommandBuilder()
-    .setName("hitrate")
-    .setDescription("Check your personal hit rate and recent call performance"),
+    .setName("status")
+    .setDescription("Check your caller status, hit rate, and certification progress"),
   new SlashCommandBuilder()
     .setName("earners")
     .setDescription("Show callers with the highest recorded payouts")
