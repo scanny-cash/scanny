@@ -943,7 +943,7 @@ export async function executeDiscordCommand(
 
   const cmd = rawCmd.replace(/^[/!]/, "");
 
-  if (cmd === "scan" || cmd === "x" || cmd === "dp" || cmd === "holders") {
+  if (cmd === "scan" || cmd === "dp" || cmd === "holders") {
     if (!arg1 || !isValidSolanaAddress(arg1)) {
       return {
         command: cmd,
@@ -1586,7 +1586,7 @@ export async function executeDiscordCommand(
         {
           name: "Scanning (Live Solana Data)",
           value:
-            "`/scan <mint>` — Full token scan\n`/x <mint>` — Quick token lookup\n`/holders <mint>` — Top 10 holders & RugCheck audit\n*Or paste any Solana CA directly in chat*",
+            "`/scan <mint>` — Full token scan\n`/holders <mint>` — Top 10 holders & RugCheck audit\n*Or paste any Solana CA directly in chat*",
           inline: false,
         },
         {
@@ -1700,12 +1700,6 @@ export const SLASH_COMMANDS = [
   new SlashCommandBuilder()
     .setName("scan")
     .setDescription("Full live Solana token scan")
-    .addStringOption((opt) =>
-      opt.setName("mint").setDescription("Solana token mint address").setRequired(true),
-    ),
-  new SlashCommandBuilder()
-    .setName("x")
-    .setDescription("Quick Solana token scan")
     .addStringOption((opt) =>
       opt.setName("mint").setDescription("Solana token mint address").setRequired(true),
     ),
