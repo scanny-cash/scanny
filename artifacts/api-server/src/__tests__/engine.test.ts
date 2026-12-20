@@ -41,6 +41,7 @@ import {
 } from "../services/solanaScanner";
 import * as solanaScanner from "../services/solanaScanner";
 import {
+  isOneTimeCertificationExceptionTarget,
   buildLeaderboard,
   evaluateCallerCertification,
 } from "../services/certificationEngine";
@@ -364,6 +365,26 @@ describe("scan dismissal", () => {
         .delete(callersTable)
         .where(eq(callersTable.discordUserId, discordUserId));
     }
+  });
+});
+
+describe("one-time certification exception target", () => {
+  it("only matches the requested caller profile in its server", () => {
+    const target = {
+      id: 134,
+      username: "coupsol",
+      guildId: "1584028290581012674",
+    };
+    expect(isOneTimeCertificationExceptionTarget(target)).toBe(true);
+    expect(
+      isOneTimeCertificationExceptionTarget({ ...target, id: 135 }),
+    ).toBe(false);
+    expect(
+      isOneTimeCertificationExceptionTarget({ ...target, guildId: "other" }),
+    ).toBe(false);
+    expect(
+      isOneTimeCertificationExceptionTarget({ ...target, username: "someone-else" }),
+    ).toBe(false);
   });
 });
 

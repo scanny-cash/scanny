@@ -11,5 +11,6 @@ export type CertifyCallerRequestAction = typeof CertifyCallerRequestAction[keyof
 
 export const CertifyCallerRequestAction = {
   approve: 'approve',
+  approve_exception: 'approve_exception',
   revoke: 'revoke',
 } as const;

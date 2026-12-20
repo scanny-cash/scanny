@@ -829,7 +829,7 @@ export const getCertifyCallerUrl = (id: number,) => {
 }
 
 /**
- * @summary Approve or revoke caller certification
+ * @summary Approve, revoke, or apply the targeted one-time exception
  */
 export const certifyCaller = async (id: number,
     certifyCallerRequest: CertifyCallerRequest, options?: Parameters<typeof customFetch>[1]): Promise<AdminCertificationResult> => {
@@ -881,7 +881,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type CertifyCallerMutationError = ErrorType<ErrorResponse>
     export type CertifyCallerMutationVariables = {id: number;data: BodyType<CertifyCallerRequest>}
 
-    /** @summary Approve or revoke caller certification */
+    /** @summary Approve, revoke, or apply the targeted one-time exception */
 export const useCertifyCaller = <TError = ErrorType<ErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof certifyCaller>>, TError,CertifyCallerMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient): UseMutationResult<

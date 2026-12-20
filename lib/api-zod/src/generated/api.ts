@@ -330,14 +330,14 @@ export const GetCallerDetailsResponse = zod.object({
 
 
 /**
- * @summary Approve or revoke caller certification
+ * @summary Approve, revoke, or apply the targeted one-time exception
  */
 export const CertifyCallerParams = zod.object({
   "id": zod.coerce.number().int()
 })
 
 export const CertifyCallerBody = zod.object({
-  "action": zod.enum(['approve', 'revoke']),
+  "action": zod.enum(['approve', 'approve_exception', 'revoke']),
   "reason": zod.string().optional()
 })
 

@@ -214,6 +214,15 @@ describe("Solana admin wallet authentication", () => {
         },
       );
       expect(unauthorizedCertification.status).toBe(401);
+      const unauthorizedExceptionCertification = await fetch(
+        `${baseUrl}/callers/1/certify`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json", origin },
+          body: JSON.stringify({ action: "approve_exception" }),
+        },
+      );
+      expect(unauthorizedExceptionCertification.status).toBe(401);
 
       const rejectedOrigin = await fetch(
         `${baseUrl}/admin/auth/challenge`,
@@ -322,6 +331,19 @@ describe("Solana admin wallet authentication", () => {
       expect(approvalBody.changed).toBe(true);
       expect(approvalBody.notification.status).toBe("skipped");
       expect(approvalBody.notification.platform).toBe("unknown");
+      const exceptionForOtherCaller = await fetch(
+        `${baseUrl}/callers/${testGroupProfile.id}/certify`,
+        {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            origin,
+            cookie: cookie!,
+          },
+          body: JSON.stringify({ action: "approve_exception" }),
+        },
+      );
+      expect(exceptionForOtherCaller.status).toBe(400);
       const [persistedCaller] = await db
         .select()
         .from(callerGroupProfilesTable)

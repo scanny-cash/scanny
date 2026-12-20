@@ -212,7 +212,7 @@ paths:
     post:
       operationId: certifyCaller
       tags: [admin]
-      summary: Approve or revoke caller certification
+      summary: Approve, revoke, or apply the targeted one-time exception
       security:
         - adminCookie: []
       parameters:
@@ -380,7 +380,7 @@ components:
       properties:
         action:
           type: string
-          enum: [approve, revoke]
+          enum: [approve, approve_exception, revoke]
         reason:
           type: string
       required: [action]

@@ -35,6 +35,7 @@ import {
 } from "../services/adminWalletAuth";
 import {
   approveCallerCertification,
+  approveOneTimeCertificationException,
   evaluateCallerCertification,
   getFullLeaderboard,
   revokeCallerCertification,
@@ -545,11 +546,17 @@ router.post(
       }
 
       const { action, reason } = req.body as {
-        action?: "approve" | "revoke";
+        action?: "approve" | "approve_exception" | "revoke";
         reason?: string | null;
       };
-      if (action !== "approve" && action !== "revoke") {
-        res.status(400).json({ error: "action must be 'approve' or 'revoke'" });
+      if (
+        action !== "approve" &&
+        action !== "approve_exception" &&
+        action !== "revoke"
+      ) {
+        res.status(400).json({
+          error: "action must be 'approve', 'approve_exception', or 'revoke'",
+        });
         return;
       }
       if (reason !== undefined && reason !== null && typeof reason !== "string") {
@@ -570,9 +577,11 @@ router.post(
       const result =
         action === "approve"
           ? await approveCallerCertification(id, actor, reason ?? undefined)
-          : await revokeCallerCertification(id, actor, reason ?? undefined);
+          : action === "approve_exception"
+            ? await approveOneTimeCertificationException(id, actor)
+            : await revokeCallerCertification(id, actor, reason ?? undefined);
       const notification =
-        action === "approve"
+        action !== "revoke"
           ? await notifyCallerMonetized(result.caller)
           : null;
 

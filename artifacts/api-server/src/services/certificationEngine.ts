@@ -18,6 +18,22 @@ export const CERTIFICATION_RULES = {
   MIN_HIT_RATE_PCT: 60,
 } as const;
 
+const ONE_TIME_EXCEPTION_TARGET = {
+  profileId: 134,
+  username: "coupsol",
+  guildId: "1584028290581012674",
+} as const;
+
+export function isOneTimeCertificationExceptionTarget(
+  caller: Pick<GroupCaller, "id" | "username" | "guildId">,
+): boolean {
+  return (
+    caller.id === ONE_TIME_EXCEPTION_TARGET.profileId &&
+    caller.username === ONE_TIME_EXCEPTION_TARGET.username &&
+    caller.guildId === ONE_TIME_EXCEPTION_TARGET.guildId
+  );
+}
+
 export interface CallMetricInput {
   id?: number;
   netReturnPct: number;
@@ -343,6 +359,79 @@ export async function approveCallerCertification(
     evaluation,
     changed: true,
   };
+}
+
+export async function approveOneTimeCertificationException(
+  groupProfileId: number,
+  actor: string,
+): Promise<{
+  caller: GroupCaller;
+  evaluation: CallerCertificationEvaluation;
+  changed: boolean;
+}> {
+  const caller = await getGroupCallerByProfileId(groupProfileId);
+  if (!caller || !isOneTimeCertificationExceptionTarget(caller)) {
+    throw new Error("This one-time exception is not available for that caller.");
+  }
+  if (caller.certificationStatus !== "unqualified") {
+    throw new Error("This one-time exception is no longer available.");
+  }
+
+  const calls = await db
+    .select()
+    .from(callsTable)
+    .where(
+      and(
+        eq(callsTable.callerId, caller.callerId),
+        eq(callsTable.guildId, caller.guildId),
+      ),
+    );
+  const evaluation = evaluateCallerCertification(calls);
+  const approvedAt = new Date();
+  const reason = "One-time exception explicitly approved by the workspace owner";
+
+  await db.transaction(async (tx) => {
+    const [updated] = await tx
+      .update(callerGroupProfilesTable)
+      .set({
+        certificationStatus: "certified",
+        certifiedAt: approvedAt,
+        certifiedBy: actor,
+        certificationNotes: reason,
+        updatedAt: approvedAt,
+      })
+      .where(
+        and(
+          eq(callerGroupProfilesTable.id, groupProfileId),
+          eq(callerGroupProfilesTable.certificationStatus, "unqualified"),
+        ),
+      )
+      .returning();
+
+    if (!updated) {
+      throw new Error("This one-time exception is no longer available.");
+    }
+
+    await tx.insert(certificationAuditLogTable).values({
+      callerId: caller.callerId,
+      guildId: caller.guildId,
+      previousStatus: caller.certificationStatus,
+      newStatus: "certified",
+      actor,
+      reason,
+      metricsSnapshot: {
+        ...evaluation,
+        exception: "one_time_owner_approval",
+      },
+    });
+  });
+
+  const updatedCaller = await getGroupCallerByProfileId(groupProfileId);
+  if (!updatedCaller) {
+    throw new Error("Caller profile disappeared after certification.");
+  }
+
+  return { caller: updatedCaller, evaluation, changed: true };
 }
 
 export async function revokeCallerCertification(
