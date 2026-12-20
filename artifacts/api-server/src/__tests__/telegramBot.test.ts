@@ -1,15 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
-import { buildPhanesDiscordScanCommand } from "../services/discordBot";
 import {
   deliverTelegramScanResult,
-  formatDiscordRelayPayload,
-  formatTelegramRelayIdReply,
   formatTelegramScanResult,
-  isTelegramRelayIdCommand,
   isGroupPayoutWalletCommand,
-  isTelegramRelaySourceChat,
   normalizeTelegramCommand,
-  parseTelegramRelayTargetChatId,
   routePrivateTelegramWalletReply,
 } from "../services/telegramBot";
 import type { LiveTokenAnalytics } from "../services/solanaScanner";
@@ -234,62 +228,4 @@ describe("Telegram command normalization", () => {
         .toBe(`${command} ${contract}`);
     },
   );
-});
-
-describe("Telegram relay test setup", () => {
-  it("formats the Phanes Discord handoff as a scan command", () => {
-    expect(buildPhanesDiscordScanCommand("HGB9ZmkrzbasajLaXjEbCYuAqemZbcifFXa8YYK5pump"))
-      .toBe("/scan HGB9ZmkrzbasajLaXjEbCYuAqemZbcifFXa8YYK5pump");
-  });
-
-  it("parses safe Telegram chat IDs for runtime group validation", () => {
-    expect(parseTelegramRelayTargetChatId("-1001234567890")).toBe(
-      -1001234567890,
-    );
-    expect(parseTelegramRelayTargetChatId("5325149486")).toBe(5325149486);
-    expect(parseTelegramRelayTargetChatId("0")).toBeNull();
-    expect(parseTelegramRelayTargetChatId("not-a-chat-id")).toBeNull();
-    expect(parseTelegramRelayTargetChatId(undefined)).toBeNull();
-  });
-
-  it("only relays messages from the configured Telegram source group", () => {
-    expect(isTelegramRelaySourceChat(5580305742, "group", "5580305742")).toBe(
-      true,
-    );
-    expect(
-      isTelegramRelaySourceChat(5580305742, "supergroup", "5580305742"),
-    ).toBe(true);
-    expect(isTelegramRelaySourceChat(123456, "group", "5580305742")).toBe(
-      false,
-    );
-    expect(
-      isTelegramRelaySourceChat(5580305742, "private", "5580305742"),
-    ).toBe(false);
-  });
-
-  it("returns chat and user IDs for one-time relay setup", () => {
-    expect(formatTelegramRelayIdReply(-1001234567890, 54321)).toBe(
-      "Chat ID: -1001234567890\nYour Telegram ID: 54321",
-    );
-    expect(isTelegramRelayIdCommand("/relayid@scannybot")).toBe(true);
-  });
-
-  it("formats a Phanes Discord reply for Telegram", () => {
-    expect(
-      formatDiscordRelayPayload({
-        content: "Scan complete",
-        embeds: [
-          {
-            title: "Token result",
-            description: "Liquidity is healthy",
-            fields: [{ name: "Market cap", value: "$125K" }],
-            url: "https://example.com/token",
-          },
-        ],
-        attachmentUrls: ["https://example.com/chart.png"],
-      }),
-    ).toBe(
-      "Scan complete\n\nToken result\nLiquidity is healthy\nMarket cap\n$125K\nhttps://example.com/token\n\nhttps://example.com/chart.png",
-    );
-  });
 });

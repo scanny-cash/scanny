@@ -3,3 +3,4 @@
 - [Private caller buying workflow](private-caller-buying-workflow.md) — Keep the manual caller-buying process out of public commands and announcements.
 - [Orval response schema names](orval-response-schema-naming.md) — Avoid response component names derived from operation IDs; Orval can generate duplicate Zod exports.
 - [Telegram bot relay requirements](telegram-bot-relay.md) — Bot-to-bot relays need Telegram's opt-in mode and actual group membership; invite links are not Bot API chat IDs.
+- [Discord slash-command invocation](discord-slash-command-invocation.md) — A bot cannot invoke another Discord app's slash command by sending command-looking message text.

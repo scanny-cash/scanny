@@ -8,8 +8,6 @@ import {
   deleteDismissedScanHistoryEntry,
   executeDiscordCommand,
   SCAN_DISMISS_WINDOW_MS,
-  sendPhanesDiscordRelay,
-  type DiscordRelayPayload,
 } from "./discordBot";
 import { getOrCreateCallerGroupProfile } from "./callerGroupService";
 import { syncCallerEligibility } from "./certificationEngine";
@@ -38,11 +36,6 @@ interface TelegramMessage {
   message_id?: number;
   from?: TelegramUser;
   chat: { id: number; type: string };
-}
-
-interface TelegramChatInfo {
-  id: number;
-  type: string;
 }
 
 interface TelegramCallbackQuery {
@@ -129,37 +122,6 @@ export function normalizeTelegramCommand(input: string): string {
     /^\/([a-z0-9_]+)(?:@[a-z0-9_]+)?/i,
     (_match, command: string) => `/${command}`,
   );
-}
-
-export function parseTelegramRelayTargetChatId(
-  value: string | undefined,
-): number | null {
-  if (!value?.trim()) return null;
-  const chatId = Number(value.trim());
-  return Number.isSafeInteger(chatId) && chatId !== 0 ? chatId : null;
-}
-
-export function isTelegramRelaySourceChat(
-  chatId: number,
-  chatType: string,
-  configuredChatId = process.env["TELEGRAM_RELAY_SOURCE_CHAT_ID"],
-): boolean {
-  if (chatType !== "group" && chatType !== "supergroup") return false;
-  return parseTelegramRelayTargetChatId(configuredChatId) === chatId;
-}
-
-export function isTelegramRelayIdCommand(input: string): boolean {
-  return normalizeTelegramCommand(input.trim()).toLowerCase() === "/relayid";
-}
-
-export function formatTelegramRelayIdReply(
-  chatId: number,
-  userId: number | undefined,
-): string {
-  return [
-    `Chat ID: ${chatId}`,
-    ...(userId ? [`Your Telegram ID: ${userId}`] : []),
-  ].join("\n");
 }
 
 export function isGroupPayoutWalletCommand(
@@ -570,11 +532,6 @@ export async function startTelegramBotIfConfigured(): Promise<void> {
         "Could not enable Telegram bot-to-bot communication for Scanny",
       );
     }
-    await validateConfiguredRelayChat(
-      token,
-      "source",
-      process.env["TELEGRAM_RELAY_SOURCE_CHAT_ID"],
-    );
     telegramBotStatus = {
       connected: true,
       botTag: me.username ?? null,
@@ -618,132 +575,6 @@ function getSafeTelegramError(err: unknown, token: string): string {
   return message
     .replaceAll(token, "[redacted]")
     .replace(/https:\/\/api\.telegram\.org\/bot[^/\s]+/g, "[Telegram API URL]");
-}
-
-async function validateConfiguredRelayChat(
-  token: string,
-  role: "source" | "Phanes target",
-  rawChatId: string | undefined,
-): Promise<void> {
-  const chatId = parseTelegramRelayTargetChatId(rawChatId);
-  if (!chatId) {
-    logger.warn(
-      { relayRole: role },
-      "Telegram relay chat ID is missing or invalid",
-    );
-    return;
-  }
-
-  try {
-    const chat = await telegramApi<TelegramChatInfo>(token, "getChat", {
-      chat_id: chatId,
-    });
-    const isGroup = chat.type === "group" || chat.type === "supergroup";
-    logger.info(
-      { relayRole: role, chatType: chat.type, isGroup },
-      isGroup
-        ? "Telegram relay group resolved"
-        : "Telegram relay chat is not a group",
-    );
-  } catch (err) {
-    logger.warn(
-      {
-        relayRole: role,
-        error: getSafeTelegramError(err, token),
-      },
-      "Telegram relay chat could not be resolved",
-    );
-  }
-}
-
-export function formatDiscordRelayPayload(reply: DiscordRelayPayload): string {
-  const sections: string[] = [];
-  if (reply.content.trim()) sections.push(reply.content.trim());
-
-  for (const embed of reply.embeds) {
-    const lines: string[] = [];
-    if (embed.author) lines.push(embed.author);
-    if (embed.title) lines.push(embed.title);
-    if (embed.description) lines.push(embed.description);
-    for (const field of embed.fields) {
-      lines.push(`${field.name}\n${field.value}`);
-    }
-    if (embed.url) lines.push(embed.url);
-    if (embed.imageUrl) lines.push(`Image: ${embed.imageUrl}`);
-    if (embed.thumbnailUrl) lines.push(`Thumbnail: ${embed.thumbnailUrl}`);
-    if (embed.footer) lines.push(embed.footer);
-    if (lines.length > 0) sections.push(lines.join("\n"));
-  }
-
-  if (reply.attachmentUrls.length > 0) {
-    sections.push(...reply.attachmentUrls);
-  }
-
-  const formatted = sections.filter(Boolean).join("\n\n").trim();
-  if (!formatted) return "Phanes replied, but the Discord message had no readable text.";
-  return formatted.length > 3900
-    ? `${formatted.slice(0, 3897)}…`
-    : formatted;
-}
-
-async function beginDiscordPhanesRelay(
-  token: string,
-  sourceChatId: number,
-  sourceMessageId: number,
-  mint: string,
-): Promise<void> {
-  const channelId = process.env["PHANES_DISCORD_CHANNEL_ID"]?.trim();
-  const phanesBotId = process.env["PHANES_DISCORD_BOT_ID"]?.trim();
-  if (!channelId || !/^\d{17,20}$/.test(channelId)) {
-    await telegramApi(token, "sendMessage", {
-      chat_id: sourceChatId,
-      text: "The Phanes Discord channel isn't configured for relaying yet.",
-      reply_parameters: { message_id: sourceMessageId },
-    });
-    return;
-  }
-  if (!phanesBotId || !/^\d{17,20}$/.test(phanesBotId)) {
-    await telegramApi(token, "sendMessage", {
-      chat_id: sourceChatId,
-      text: "The Phanes Discord bot ID isn't configured correctly.",
-      reply_parameters: { message_id: sourceMessageId },
-    });
-    return;
-  }
-
-  await sendPhanesDiscordRelay({
-    channelId,
-    phanesBotId,
-    mint,
-    onReply: async (reply) => {
-      await telegramApi(token, "sendMessage", {
-        chat_id: sourceChatId,
-        text: formatDiscordRelayPayload(reply),
-        reply_parameters: { message_id: sourceMessageId },
-      });
-    },
-    onTimeout: async () => {
-      await telegramApi(token, "sendMessage", {
-        chat_id: sourceChatId,
-        text: "Phanes did not reply in Discord within 45 seconds.",
-        reply_parameters: { message_id: sourceMessageId },
-      });
-    },
-  });
-
-  logger.info("CA forwarded to Phanes in Discord");
-  try {
-    await telegramApi(token, "sendMessage", {
-      chat_id: sourceChatId,
-      text: "CA sent to Phanes in Discord. I’ll send its reply back here.",
-      reply_parameters: { message_id: sourceMessageId },
-    });
-  } catch (err) {
-    logger.warn(
-      { error: getSafeTelegramError(err, token) },
-      "Could not confirm Discord relay in the Telegram source group",
-    );
-  }
 }
 
 async function handleTelegramScanDismiss(
@@ -871,55 +702,6 @@ async function pollTelegramUpdates(token: string): Promise<void> {
         if (!message) continue;
         if (message.from?.is_bot) continue;
         if (!message.text || !message.from) continue;
-
-        if (isTelegramRelayIdCommand(message.text)) {
-          await telegramApi(token, "sendMessage", {
-            chat_id: message.chat.id,
-            text: formatTelegramRelayIdReply(
-              message.chat.id,
-              message.chat.type === "private" ? message.from.id : undefined,
-            ),
-          });
-          continue;
-        }
-
-        const addresses = extractSolanaAddresses(message.text);
-        const isRelaySource = isTelegramRelaySourceChat(
-          message.chat.id,
-          message.chat.type,
-        );
-        if (addresses.length > 0 && message.chat.type !== "private") {
-          logger.info(
-            { chatType: message.chat.type, relaySourceMatched: isRelaySource },
-            "Telegram group CA received",
-          );
-        }
-
-        if (isRelaySource) {
-          const mint = addresses[0];
-          if (mint && message.message_id) {
-            try {
-              await beginDiscordPhanesRelay(
-                token,
-                message.chat.id,
-                message.message_id,
-                mint,
-              );
-            } catch (err) {
-              const errorMessage = getSafeTelegramError(err, token);
-              logger.warn(
-                { error: errorMessage },
-                "Could not start Telegram group relay",
-              );
-              await telegramApi(token, "sendMessage", {
-                chat_id: message.chat.id,
-                text: `Could not send the CA to Phanes: ${errorMessage}`,
-                reply_parameters: { message_id: message.message_id },
-              });
-            }
-            continue;
-          }
-        }
 
         const input = routePrivateTelegramWalletReply(
           message.text,
