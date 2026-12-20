@@ -17,6 +17,7 @@ import {
   SlashCommandBuilder,
   type ButtonInteraction,
   type ChatInputCommandInteraction,
+  type Message,
   type ModalSubmitInteraction,
 } from "discord.js";
 import { db } from "@workspace/db";
@@ -83,6 +84,145 @@ export interface BotCommandResult {
 
 let activeDiscordClient: Client | null = null;
 export const SCAN_DISMISS_WINDOW_MS = 15_000;
+
+export interface DiscordRelayPayload {
+  content: string;
+  embeds: Array<{
+    author?: string;
+    title?: string;
+    description?: string;
+    url?: string;
+    fields: Array<{ name: string; value: string }>;
+    footer?: string;
+    imageUrl?: string;
+    thumbnailUrl?: string;
+  }>;
+  attachmentUrls: string[];
+}
+
+interface PendingPhanesDiscordRelay {
+  phanesBotId: string;
+  onReply: (reply: DiscordRelayPayload) => Promise<void>;
+  onTimeout: () => Promise<void>;
+  timeout: ReturnType<typeof setTimeout>;
+}
+
+const pendingPhanesDiscordRelays = new Map<string, PendingPhanesDiscordRelay>();
+
+const PHANES_DISCORD_RELAY_TIMEOUT_MS = 45_000;
+
+export async function sendPhanesDiscordRelay(options: {
+  channelId: string;
+  phanesBotId: string;
+  mint: string;
+  onReply: (reply: DiscordRelayPayload) => Promise<void>;
+  onTimeout: () => Promise<void>;
+}): Promise<void> {
+  const client = activeDiscordClient;
+  if (!client?.isReady()) {
+    throw new Error("Scanny's Discord bot is not connected.");
+  }
+
+  const channel = await client.channels.fetch(options.channelId);
+  if (!channel || !channel.isTextBased() || !("send" in channel)) {
+    throw new Error("The configured Phanes Discord channel cannot receive messages.");
+  }
+  if (pendingPhanesDiscordRelays.has(options.channelId)) {
+    throw new Error("A Phanes Discord relay is already waiting for a reply.");
+  }
+
+  const pending: PendingPhanesDiscordRelay = {
+    phanesBotId: options.phanesBotId,
+    onReply: options.onReply,
+    onTimeout: options.onTimeout,
+    timeout: setTimeout(() => {
+      if (pendingPhanesDiscordRelays.get(options.channelId) !== pending) return;
+      pendingPhanesDiscordRelays.delete(options.channelId);
+      logger.warn("Phanes did not reply to the Discord relay within the timeout");
+      void pending.onTimeout().catch((err: unknown) => {
+        logger.warn({ err }, "Could not send the Discord relay timeout notice");
+      });
+    }, PHANES_DISCORD_RELAY_TIMEOUT_MS),
+  };
+  pendingPhanesDiscordRelays.set(options.channelId, pending);
+
+  try {
+    const sendable = channel as unknown as {
+      send: (content: string) => Promise<Message>;
+    };
+    await sendable.send(options.mint);
+    logger.info("CA forwarded to Phanes in Discord");
+  } catch (err) {
+    clearTimeout(pending.timeout);
+    pendingPhanesDiscordRelays.delete(options.channelId);
+    throw err;
+  }
+}
+
+async function handlePhanesDiscordRelayReply(message: Message): Promise<void> {
+  const pending = pendingPhanesDiscordRelays.get(message.channelId);
+  if (!pending || message.author.id !== pending.phanesBotId) return;
+
+  clearTimeout(pending.timeout);
+  pendingPhanesDiscordRelays.delete(message.channelId);
+
+  const reply: DiscordRelayPayload = {
+    content: message.content,
+    embeds: message.embeds.map((embed) => ({
+      ...(embed.author?.name ? { author: embed.author.name } : {}),
+      ...(embed.title ? { title: embed.title } : {}),
+      ...(embed.description ? { description: embed.description } : {}),
+      ...(embed.url ? { url: embed.url } : {}),
+      fields: embed.fields.map((field) => ({
+        name: field.name,
+        value: field.value,
+      })),
+      ...(embed.footer?.text ? { footer: embed.footer.text } : {}),
+      ...(embed.image?.url ? { imageUrl: embed.image.url } : {}),
+      ...(embed.thumbnail?.url
+        ? { thumbnailUrl: embed.thumbnail.url }
+        : {}),
+    })),
+    attachmentUrls: [...message.attachments.values()].map(
+      (attachment) => attachment.url,
+    ),
+  };
+
+  logger.info("Phanes replied to the Discord relay");
+  try {
+    await pending.onReply(reply);
+  } catch (err) {
+    logger.error({ err }, "Could not return Phanes's Discord reply to Telegram");
+  }
+}
+
+async function validateConfiguredPhanesDiscordChannel(
+  client: Client,
+): Promise<void> {
+  const channelId = process.env["PHANES_DISCORD_CHANNEL_ID"]?.trim();
+  const phanesBotId = process.env["PHANES_DISCORD_BOT_ID"]?.trim();
+  if (!channelId || !/^\d{17,20}$/.test(channelId)) {
+    logger.warn("Phanes Discord relay channel ID is missing or invalid");
+    return;
+  }
+  if (!phanesBotId || !/^\d{17,20}$/.test(phanesBotId)) {
+    logger.warn("Phanes Discord bot ID is missing or invalid");
+  }
+
+  try {
+    const channel = await client.channels.fetch(channelId);
+    if (!channel || !channel.isTextBased() || !("send" in channel)) {
+      logger.warn("Phanes Discord relay target is not a sendable text channel");
+      return;
+    }
+    logger.info(
+      { phanesBotIdConfigured: Boolean(phanesBotId) },
+      "Phanes Discord relay channel resolved",
+    );
+  } catch (err) {
+    logger.warn({ err }, "Could not resolve Phanes Discord relay channel");
+  }
+}
 
 export function canDismissScan(
   messageCreatedAt: number,
@@ -1829,6 +1969,7 @@ export async function startDiscordBotIfConfigured(): Promise<void> {
         { botTag: readyClient.user.tag, guilds: readyClient.guilds.cache.size },
         "Discord bot connected",
       );
+      await validateConfiguredPhanesDiscordChannel(readyClient);
 
       try {
         const rest = new REST({ version: "10" }).setToken(token);
@@ -1870,7 +2011,10 @@ export async function startDiscordBotIfConfigured(): Promise<void> {
     });
 
     client.on("messageCreate", async (message) => {
-      if (message.author.bot) return;
+      if (message.author.bot) {
+        await handlePhanesDiscordRelayReply(message);
+        return;
+      }
       if (message.channel.isDMBased()) {
         const input = message.content.trim();
         const requestsWallet = /^\/wallet(?:\s|$)/i.test(input);

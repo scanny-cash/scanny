@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   deliverTelegramScanResult,
+  formatDiscordRelayPayload,
   formatTelegramRelayIdReply,
   formatTelegramScanResult,
   isTelegramRelayIdCommand,
@@ -265,5 +266,24 @@ describe("Telegram relay test setup", () => {
       "Chat ID: -1001234567890\nYour Telegram ID: 54321",
     );
     expect(isTelegramRelayIdCommand("/relayid@scannybot")).toBe(true);
+  });
+
+  it("formats a Phanes Discord reply for Telegram", () => {
+    expect(
+      formatDiscordRelayPayload({
+        content: "Scan complete",
+        embeds: [
+          {
+            title: "Token result",
+            description: "Liquidity is healthy",
+            fields: [{ name: "Market cap", value: "$125K" }],
+            url: "https://example.com/token",
+          },
+        ],
+        attachmentUrls: ["https://example.com/chart.png"],
+      }),
+    ).toBe(
+      "Scan complete\n\nToken result\nLiquidity is healthy\nMarket cap\n$125K\nhttps://example.com/token\n\nhttps://example.com/chart.png",
+    );
   });
 });
