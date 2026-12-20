@@ -32,7 +32,6 @@ export interface EarningsCardData {
   amountUsd: number;
   paidAt?: Date | string;
   isTotal?: boolean;
-  recipientName?: string | null;
 }
 
 const CARD_WIDTH = 1200;
@@ -704,12 +703,6 @@ function buildEarningsCardSvg(
   const headline = data.isTotal
     ? "TOTAL EARNED"
     : `ON ${formatEarningsDate(data.paidAt)}, YOU EARNED`;
-  const recipientName = data.recipientName?.trim() ?? "";
-  const recipientInitial = escapeXml(
-    Array.from(recipientName.replace(/[^a-z0-9]/gi, "").toUpperCase())
-      .slice(0, 1)
-      .join("") || "?",
-  );
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${CARD_WIDTH}" height="${CARD_HEIGHT}" viewBox="0 0 ${CARD_WIDTH} ${CARD_HEIGHT}">
   <defs>
     <linearGradient id="earningsRightShade" x1="0" y1="0" x2="1" y2="0">
@@ -726,8 +719,6 @@ function buildEarningsCardSvg(
   <image href="${backgroundDataUri}" x="0" y="0" width="${CARD_WIDTH}" height="${CARD_HEIGHT}" preserveAspectRatio="xMidYMid slice" />
   <rect width="${CARD_WIDTH}" height="${CARD_HEIGHT}" fill="#0c0e12" opacity=".10" />
   <rect x="330" y="0" width="870" height="${CARD_HEIGHT}" fill="url(#earningsRightShade)" />
-  <circle cx="142" cy="548" r="45" fill="#16181d" stroke="#f2f4f7" stroke-opacity=".75" stroke-width="3" />
-  <text x="142" y="558" text-anchor="middle" fill="#ffffff" font-size="34" class="outlined">${recipientInitial}</text>
   <text x="1140" y="217" text-anchor="end" fill="#f2f4f7" font-size="34" letter-spacing="1" class="outlined">${escapeXml(headline)}</text>
   <text x="1140" y="390" text-anchor="end" fill="#57f08a" font-size="${amountFontSize}" letter-spacing="-2" class="earnedAmount">${escapeXml(amount)}</text>
   <g transform="translate(812 600) scale(.9)" fill="#f2f4f7">

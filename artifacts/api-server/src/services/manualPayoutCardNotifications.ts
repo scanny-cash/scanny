@@ -41,7 +41,6 @@ export async function sendManualPayoutCard(input: {
   const image = await generateEarningsCardImage({
     amountUsd,
     paidAt: new Date(),
-    recipientName: caller.displayName || caller.username,
   });
   const cardCaption = formatManualPayoutCardMessage(
     isDiscord ? `<@${caller.discordUserId}>` : `@${caller.username}`,

@@ -27,10 +27,9 @@ describe("earnings PnL card", () => {
     ).rejects.toThrow("finite, non-negative");
   });
 
-  it("renders an earnings card with the recipient initial instead of a photo", async () => {
+  it("renders an earnings card without a recipient badge", async () => {
     const card = await generateEarningsCardImage({
       amountUsd: 25,
-      recipientName: "Alice",
     });
 
     expect(card.subarray(0, 8)).toEqual(
