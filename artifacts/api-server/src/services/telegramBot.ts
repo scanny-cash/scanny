@@ -584,6 +584,16 @@ export async function startTelegramBotIfConfigured(): Promise<void> {
         "Could not enable Telegram bot-to-bot communication for Scanny",
       );
     }
+    await validateConfiguredRelayChat(
+      token,
+      "source",
+      process.env["TELEGRAM_RELAY_SOURCE_CHAT_ID"],
+    );
+    await validateConfiguredRelayChat(
+      token,
+      "Phanes target",
+      process.env["TELEGRAM_PHANES_CHAT_ID"],
+    );
     telegramBotStatus = {
       connected: true,
       botTag: me.username ?? null,
