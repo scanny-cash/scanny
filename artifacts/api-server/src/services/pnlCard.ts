@@ -521,10 +521,6 @@ function buildPnlCardSvg(
   const tokenSymbol = escapeXml(shorten(data.tokenSymbol.trim() || "UNKNOWN", 14).toUpperCase());
   const safeTokenInitials = escapeXml(tokenInitials(data.tokenSymbol));
   const caller = escapeXml(shorten(callerHandle(data.caller.trim() || "Caller"), 32));
-  const referralCode = escapeXml(
-    data.referralCode.trim().replace(/^@/, "").replace(/[^a-zA-Z0-9_.-]/g, "") ||
-      "username",
-  );
   const callerFontSize = Math.min(
     33,
     Math.max(22, Math.floor(500 / Math.max(12, caller.length * 0.68))),
@@ -603,7 +599,10 @@ function buildPnlCardSvg(
     : `<text x="${callerAvatarCenterX}" y="544" text-anchor="middle" fill="#ffffff" font-size="22" class="outlined">${escapeXml(caller.slice(1, 2).toUpperCase() || "?")}</text>`}
   <text x="${callerTextX}" y="548" fill="#ffffff" font-size="${callerFontSize}" class="outlined">${caller}</text>
   <text x="60" y="621" text-anchor="start" fill="#ffffff" font-size="20" class="outlined">Get paid to call coins on solana for FREE!</text>
-  <text x="1140" y="621" text-anchor="end" fill="#f2f4f7" font-size="18" class="outlined">Scanny.bot/${referralCode}</text>
+  <g transform="translate(1010 603) scale(.78)" fill="#f2f4f7">
+    <path d="M18.901 1.153h3.68l-8.04 9.19 9.46 12.504h-7.406l-5.8-7.584-6.634 7.584H.48l8.6-9.83L.004 1.153H7.6l5.243 6.932zm-1.29 19.49h2.04L6.27 3.24H4.08z" />
+  </g>
+  <text x="1033" y="621" text-anchor="start" fill="#f2f4f7" font-size="18" class="outlined">@scannybot</text>
   </svg>`;
 }
 
