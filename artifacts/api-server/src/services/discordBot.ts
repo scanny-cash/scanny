@@ -44,7 +44,7 @@ import {
 import { syncCallerEligibility } from "./certificationEngine";
 import { logger } from "../lib/logger";
 import { recordOperationSignal } from "./operationsHealth";
-import { generatePnlCardImage } from "./pnlCard";
+import { generatePnlCardImage, type PnlCardData } from "./pnlCard";
 import {
   getPeakMarketCapWithinInterval,
   getPnlMarketCapCandles,
@@ -57,7 +57,11 @@ import {
 } from "./callThesisService";
 import { FEE_COLLECTION_SOLSCAN_URL } from "./treasuryConstants";
 import { getAttributedTelegramAvatarDataUri } from "./telegramAvatar";
-import { createXIntentUrl, formatPnlShareText } from "./earningsCardShare";
+import {
+  createPnlCardPreviewUrl,
+  createXIntentUrl,
+  formatPnlShareText,
+} from "./earningsCardShare";
 
 export interface BotCommandContext {
   discordUserId: string;
@@ -1217,31 +1221,43 @@ export async function executeDiscordCommand(
     const cardCaller = firstCaller
       ? `${firstCaller.displayName || firstCaller.username} (@${firstCaller.username})`
       : "Unknown caller";
+    const pnlCardData: PnlCardData = {
+      tokenName: scan.name,
+      tokenSymbol: scan.symbol,
+      tokenMint: scan.mint,
+      tokenImageUrl: scan.imageUrl,
+      tokenFallbackImageUrl: scan.fallbackImageUrl,
+      peakMultiplier: peakMarketCapMultiplier.toFixed(2),
+      entryMarketCap: formatCompactUsd(entryMarketCapUsd),
+      currentMarketCap: formatCompactUsd(scan.marketCapUsd),
+      peakMarketCap: formatCompactUsd(peakMarketCapUsd),
+      peakLabel,
+      trackingLabel,
+      callAge: trackedAge,
+      caller: cardCaller,
+      referralCode: firstCaller?.username ?? "scanny",
+      callerAvatarUrl,
+      callerAvatarDataUri: attributedTelegramAvatar ?? callerAvatarDataUri,
+    };
     let imageAttachment: BotCommandResult["imageAttachment"];
     try {
       imageAttachment = {
         fileName: "pnl-card.png",
-        data: await generatePnlCardImage({
-          tokenName: scan.name,
-          tokenSymbol: scan.symbol,
-          tokenMint: scan.mint,
-          tokenImageUrl: scan.imageUrl,
-          tokenFallbackImageUrl: scan.fallbackImageUrl,
-          peakMultiplier: peakMarketCapMultiplier.toFixed(2),
-          entryMarketCap: formatCompactUsd(entryMarketCapUsd),
-          currentMarketCap: formatCompactUsd(scan.marketCapUsd),
-          peakMarketCap: formatCompactUsd(peakMarketCapUsd),
-          peakLabel,
-          trackingLabel,
-          callAge: trackedAge,
-          caller: cardCaller,
-          referralCode: firstCaller?.username ?? "scanny",
-          callerAvatarUrl,
-          callerAvatarDataUri: attributedTelegramAvatar ?? callerAvatarDataUri,
-        }),
+        data: await generatePnlCardImage(pnlCardData),
       };
     } catch (err) {
       logger.warn({ err, mint: selectedMint }, "PnL card image generation failed");
+    }
+    let previewUrl: string | null = null;
+    if (imageAttachment) {
+      try {
+        previewUrl = createPnlCardPreviewUrl(pnlCardData);
+      } catch (err) {
+        logger.warn(
+          { err, mint: selectedMint },
+          "PnL card X image preview URL could not be created",
+        );
+      }
     }
     const xShareUrl = imageAttachment
       ? createXIntentUrl(
@@ -1253,6 +1269,7 @@ export async function executeDiscordCommand(
             currentMultiplier: currentMarketCapMultiplier,
             returnPct: formatPct(marketCapReturnPct),
           }),
+          previewUrl ?? undefined,
         )
       : undefined;
     return {

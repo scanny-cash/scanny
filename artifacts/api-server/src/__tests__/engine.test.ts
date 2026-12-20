@@ -676,6 +676,7 @@ describe("Discord commands list", () => {
       });
     const restoreCardSpy = () => cardSpy.mockRestore();
     vi.stubEnv("SOLANA_TRACKER_API_KEY", "");
+    vi.stubEnv("SCANNY_PUBLIC_URL", "");
 
     try {
       await db.insert(tokenScansTable).values([

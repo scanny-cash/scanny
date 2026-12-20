@@ -1,15 +1,41 @@
 import express from "express";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import earningsShareRouter from "../routes/earningsShare";
+import pnlShareRouter from "../routes/pnlShare";
 import {
   createEarningsCardPreviewUrl,
   createEarningsCardShareToken,
+  createPnlCardPreviewUrl,
+  createPnlCardShareToken,
+  createXIntentUrl,
   verifyEarningsCardShareToken,
+  verifyPnlCardShareToken,
 } from "../services/earningsCardShare";
+import type { PnlCardData } from "../services/pnlCard";
 
 const SESSION_SECRET = "earnings-card-share-test-secret-long-enough";
 const app = express();
 app.use("/api", earningsShareRouter);
+app.use("/api", pnlShareRouter);
+
+const testPnlCard: PnlCardData = {
+  tokenName: "Bonk",
+  tokenSymbol: "BONK",
+  tokenMint: null,
+  tokenImageUrl: null,
+  tokenFallbackImageUrl: null,
+  peakMultiplier: "1.32",
+  entryMarketCap: "$3.80M",
+  currentMarketCap: "$5.00M",
+  peakMarketCap: "$5.10M",
+  peakLabel: "Peak",
+  trackingLabel: "Called",
+  callAge: "2d",
+  caller: "Caller (@caller)",
+  referralCode: "caller",
+  callerAvatarUrl: null,
+  callerAvatarDataUri: null,
+};
 
 let server: ReturnType<typeof app.listen>;
 let baseUrl = "";
@@ -95,5 +121,42 @@ describe("earnings card share links", () => {
   it("does not serve an invalid public share token", async () => {
     const response = await fetch(`${baseUrl}/share/earnings/not-a-valid-token`);
     expect(response.status).toBe(404);
+  });
+
+  it("serves the PnL card as the X link preview image", async () => {
+    const token = createPnlCardShareToken(testPnlCard);
+    expect(verifyPnlCardShareToken(token)).toMatchObject({
+      tokenName: "Bonk",
+      tokenSymbol: "BONK",
+      entryMarketCap: "$3.80M",
+      currentMarketCap: "$5.00M",
+    });
+    expect(verifyPnlCardShareToken(`${token}tampered`)).toBeNull();
+
+    const previewUrl = new URL(
+      createPnlCardPreviewUrl(testPnlCard, "https://scanny.example")!,
+    );
+    expect(previewUrl.pathname).toMatch(/^\/api\/share\/pnl\//);
+    const intentUrl = new URL(createXIntentUrl("I just called $BONK", previewUrl.toString()));
+    expect(intentUrl.searchParams.get("url")).toBe(previewUrl.toString());
+    const pnlToken = previewUrl.pathname.split("/").at(-1)!;
+    const pageResponse = await fetch(`${baseUrl}/share/pnl/${pnlToken}`);
+    const page = await pageResponse.text();
+
+    expect(pageResponse.status).toBe(200);
+    expect(page).toContain('name="twitter:card" content="summary_large_image"');
+    expect(page).toContain(
+      `content="https://scanny.example/api/share/pnl/${pnlToken}/image.png"`,
+    );
+
+    const imageResponse = await fetch(
+      `${baseUrl}/share/pnl/${pnlToken}/image.png`,
+    );
+    const image = Buffer.from(await imageResponse.arrayBuffer());
+    expect(imageResponse.status).toBe(200);
+    expect(imageResponse.headers.get("content-type")).toContain("image/png");
+    expect(image.subarray(0, 8)).toEqual(
+      Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    );
   });
 });
