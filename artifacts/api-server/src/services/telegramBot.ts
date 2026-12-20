@@ -757,6 +757,7 @@ async function pollTelegramUpdates(token: string): Promise<void> {
                     ? {
                         url: linkPreviewUrl,
                         prefer_small_media: true,
+                        show_above_text: true,
                       }
                     : { is_disabled: true },
                   ...(replyToMessageId !== undefined
