@@ -1,9 +1,16 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   deliverTelegramScanResult,
+  formatTelegramRelayIdReply,
   formatTelegramScanResult,
+  isTelegramRelayIdCommand,
+  isTelegramRelayTestCommand,
+  isTelegramRelayTestUserAllowed,
   isGroupPayoutWalletCommand,
   normalizeTelegramCommand,
+  parseTelegramRelayTargetChatId,
+  parseTelegramRelayTestMint,
+  parseTelegramRelayTestUserIds,
   routePrivateTelegramWalletReply,
 } from "../services/telegramBot";
 import type { LiveTokenAnalytics } from "../services/solanaScanner";
@@ -228,4 +235,44 @@ describe("Telegram command normalization", () => {
         .toBe(`${command} ${contract}`);
     },
   );
+});
+
+describe("Telegram relay test setup", () => {
+  it("accepts only a negative Telegram group ID as the Phanes target", () => {
+    expect(parseTelegramRelayTargetChatId("-1001234567890")).toBe(
+      -1001234567890,
+    );
+    expect(parseTelegramRelayTargetChatId("123456789")).toBeNull();
+    expect(parseTelegramRelayTargetChatId("not-a-chat-id")).toBeNull();
+    expect(parseTelegramRelayTargetChatId(undefined)).toBeNull();
+  });
+
+  it("parses authorized Telegram user IDs without duplicates or invalid values", () => {
+    expect(parseTelegramRelayTestUserIds("12345, 67890,12345,nope,0")).toEqual([
+      12345,
+      67890,
+    ]);
+    expect(isTelegramRelayTestUserAllowed(67890, "12345,67890")).toBe(true);
+    expect(isTelegramRelayTestUserAllowed(98765, "12345,67890")).toBe(false);
+  });
+
+  it("accepts a raw CA or the private relay command, including bot suffixes", () => {
+    const mint = "HGB9ZmkrzbasajLaXjEbCYuAqemZbcifFXa8YYK5pump";
+    expect(parseTelegramRelayTestMint(mint)).toBe(mint);
+    expect(parseTelegramRelayTestMint(`/relaytest@scannybot ${mint}`)).toBe(
+      mint,
+    );
+    expect(parseTelegramRelayTestMint("/relaytest invalid")).toBeNull();
+    expect(isTelegramRelayTestCommand(`/relaytest@scannybot ${mint}`)).toBe(
+      true,
+    );
+    expect(isTelegramRelayTestCommand("/scan")).toBe(false);
+  });
+
+  it("returns chat and user IDs for one-time relay setup", () => {
+    expect(formatTelegramRelayIdReply(-1001234567890, 54321)).toBe(
+      "Chat ID: -1001234567890\nYour Telegram ID: 54321",
+    );
+    expect(isTelegramRelayIdCommand("/relayid@scannybot")).toBe(true);
+  });
 });

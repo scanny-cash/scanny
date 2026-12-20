@@ -13,6 +13,7 @@ import { getOrCreateCallerGroupProfile } from "./callerGroupService";
 import { syncCallerEligibility } from "./certificationEngine";
 import {
   extractSolanaAddresses,
+  isValidSolanaAddress,
   type LiveTokenAnalytics,
 } from "./solanaScanner";
 import { normalizeTokenImageUrl } from "./pnlCard";
@@ -32,6 +33,7 @@ interface TelegramUser {
 
 interface TelegramMessage {
   text?: string;
+  caption?: string;
   message_id?: number;
   from?: TelegramUser;
   chat: { id: number; type: string };
@@ -77,6 +79,15 @@ let telegramBotStatus: TelegramBotStatus = {
   lastError: null,
 };
 
+interface PendingTelegramRelayTest {
+  sourceChatId: number;
+  targetChatId: number;
+  timeout: ReturnType<typeof setTimeout>;
+}
+
+const pendingTelegramRelayTests = new Map<number, PendingTelegramRelayTest>();
+let telegramBotUserId: number | null = null;
+
 export function getTelegramBotStatus(): TelegramBotStatus {
   return telegramBotStatus;
 }
@@ -121,6 +132,60 @@ export function normalizeTelegramCommand(input: string): string {
     /^\/([a-z0-9_]+)(?:@[a-z0-9_]+)?/i,
     (_match, command: string) => `/${command}`,
   );
+}
+
+export function parseTelegramRelayTargetChatId(
+  value: string | undefined,
+): number | null {
+  if (!value?.trim()) return null;
+  const chatId = Number(value.trim());
+  return Number.isSafeInteger(chatId) && chatId < 0 ? chatId : null;
+}
+
+export function parseTelegramRelayTestUserIds(
+  value: string | undefined,
+): number[] {
+  if (!value) return [];
+  return [
+    ...new Set(
+      value
+        .split(",")
+        .map((part) => Number(part.trim()))
+        .filter((id) => Number.isSafeInteger(id) && id > 0),
+    ),
+  ];
+}
+
+export function isTelegramRelayTestUserAllowed(
+  userId: number,
+  configuredIds = process.env["TELEGRAM_RELAY_TEST_USER_IDS"],
+): boolean {
+  return parseTelegramRelayTestUserIds(configuredIds).includes(userId);
+}
+
+export function parseTelegramRelayTestMint(input: string): string | null {
+  const normalized = normalizeTelegramCommand(input.trim());
+  const commandMatch = /^\/relaytest\s+(\S+)$/i.exec(normalized);
+  const candidate = commandMatch?.[1] ?? normalized;
+  return isValidSolanaAddress(candidate) ? candidate : null;
+}
+
+export function isTelegramRelayTestCommand(input: string): boolean {
+  return /^\/relaytest(?:@[\w]+)?(?:\s|$)/i.test(input.trim());
+}
+
+export function isTelegramRelayIdCommand(input: string): boolean {
+  return normalizeTelegramCommand(input.trim()).toLowerCase() === "/relayid";
+}
+
+export function formatTelegramRelayIdReply(
+  chatId: number,
+  userId: number | undefined,
+): string {
+  return [
+    `Chat ID: ${chatId}`,
+    ...(userId ? [`Your Telegram ID: ${userId}`] : []),
+  ].join("\n");
 }
 
 export function isGroupPayoutWalletCommand(
@@ -503,6 +568,11 @@ function getTelegramCommandContext(message: TelegramMessage) {
 export async function startTelegramBotIfConfigured(): Promise<void> {
   const token = process.env["TELEGRAM_BOT_TOKEN"];
   if (!token) {
+    telegramBotUserId = null;
+    for (const pending of pendingTelegramRelayTests.values()) {
+      clearTimeout(pending.timeout);
+    }
+    pendingTelegramRelayTests.clear();
     telegramBotStatus = {
       connected: false,
       botTag: null,
@@ -514,6 +584,7 @@ export async function startTelegramBotIfConfigured(): Promise<void> {
 
   try {
     const me = await telegramApi<TelegramUser>(token, "getMe");
+    telegramBotUserId = me.id;
     telegramBotStatus = {
       connected: true,
       botTag: me.username ?? null,
@@ -557,6 +628,114 @@ function getSafeTelegramError(err: unknown, token: string): string {
   return message
     .replaceAll(token, "[redacted]")
     .replace(/https:\/\/api\.telegram\.org\/bot[^/\s]+/g, "[Telegram API URL]");
+}
+
+async function beginTelegramRelayTest(
+  token: string,
+  sourceChatId: number,
+  mint: string,
+): Promise<void> {
+  const targetChatId = parseTelegramRelayTargetChatId(
+    process.env["TELEGRAM_PHANES_CHAT_ID"],
+  );
+  if (!targetChatId) {
+    await telegramApi(token, "sendMessage", {
+      chat_id: sourceChatId,
+      text: "Relay test isn't configured yet. Use /relayid in the Phanes group and in this private chat, then provide both IDs.",
+    });
+    return;
+  }
+
+  if (pendingTelegramRelayTests.has(targetChatId)) {
+    await telegramApi(token, "sendMessage", {
+      chat_id: sourceChatId,
+      text: "A Phanes relay test is already waiting for a reply. Try again after it finishes.",
+    });
+    return;
+  }
+
+  const pending: PendingTelegramRelayTest = {
+    sourceChatId,
+    targetChatId,
+    timeout: setTimeout(() => {
+      if (pendingTelegramRelayTests.get(targetChatId) !== pending) return;
+      pendingTelegramRelayTests.delete(targetChatId);
+      void telegramApi(token, "sendMessage", {
+        chat_id: sourceChatId,
+        text: "Phanes didn't reply to the relay test. Check that Scanny and Phanes are in the group and Bot-to-Bot Communication Mode is enabled.",
+      }).catch((err: unknown) => {
+        logger.warn(
+          { error: getSafeTelegramError(err, token) },
+          "Could not send Telegram relay timeout notice",
+        );
+      });
+    }, 45_000),
+  };
+  pendingTelegramRelayTests.set(targetChatId, pending);
+
+  try {
+    const phanesUsername = process.env["TELEGRAM_PHANES_BOT_USERNAME"]
+      ?.trim()
+      .replace(/^@/, "");
+    const text = phanesUsername ? `@${phanesUsername} ${mint}` : mint;
+    await telegramApi(token, "sendMessage", {
+      chat_id: targetChatId,
+      text,
+      disable_web_page_preview: true,
+    });
+    await telegramApi(token, "sendMessage", {
+      chat_id: sourceChatId,
+      text: "CA sent to Phanes. I’ll copy its first reply back here.",
+    });
+  } catch (err) {
+    clearTimeout(pending.timeout);
+    pendingTelegramRelayTests.delete(targetChatId);
+    throw err;
+  }
+}
+
+async function relayPhanesReplyToUser(
+  token: string,
+  message: TelegramMessage,
+): Promise<void> {
+  const pending = pendingTelegramRelayTests.get(message.chat.id);
+  if (!pending || !message.from?.is_bot) return;
+  if (telegramBotUserId !== null && message.from.id === telegramBotUserId) return;
+
+  const configuredPhanesUsername = process.env["TELEGRAM_PHANES_BOT_USERNAME"]
+    ?.trim()
+    .replace(/^@/, "")
+    .toLowerCase();
+  if (
+    configuredPhanesUsername &&
+    message.from.username?.toLowerCase() !== configuredPhanesUsername
+  ) {
+    return;
+  }
+
+  clearTimeout(pending.timeout);
+  pendingTelegramRelayTests.delete(message.chat.id);
+
+  try {
+    await telegramApi(token, "copyMessage", {
+      chat_id: pending.sourceChatId,
+      from_chat_id: pending.targetChatId,
+      message_id: message.message_id,
+    });
+  } catch (err) {
+    logger.warn(
+      { error: getSafeTelegramError(err, token) },
+      "Could not copy Phanes relay result to the requester",
+    );
+    const replyText = message.text ?? message.caption;
+    await telegramApi(token, "sendMessage", {
+      chat_id: pending.sourceChatId,
+      text: replyText
+        ? `Phanes replied, but Telegram could not copy its message:\n\n${replyText.slice(0, 3500)}`
+        : "Phanes replied with a message Telegram would not let me copy.",
+      disable_web_page_preview: true,
+    });
+  }
 }
 
 async function handleTelegramScanDismiss(
@@ -681,7 +860,72 @@ async function pollTelegramUpdates(token: string): Promise<void> {
           continue;
         }
         const message = update.message;
-        if (!message?.text || message.from?.is_bot) continue;
+        if (!message) continue;
+        if (message.from?.is_bot) {
+          await relayPhanesReplyToUser(token, message);
+          continue;
+        }
+        if (!message.text || !message.from) continue;
+
+        if (isTelegramRelayIdCommand(message.text)) {
+          await telegramApi(token, "sendMessage", {
+            chat_id: message.chat.id,
+            text: formatTelegramRelayIdReply(
+              message.chat.id,
+              message.chat.type === "private" ? message.from.id : undefined,
+            ),
+          });
+          continue;
+        }
+
+        const relayCommand = isTelegramRelayTestCommand(message.text);
+        const isPrivateRawAddress =
+          message.chat.type === "private" &&
+          isTelegramRelayTestUserAllowed(message.from.id) &&
+          isValidSolanaAddress(message.text.trim());
+        if (relayCommand || isPrivateRawAddress) {
+          if (message.chat.type !== "private") {
+            await telegramApi(token, "sendMessage", {
+              chat_id: message.chat.id,
+              text: "Send the CA to Scanny in a private chat to run the relay test.",
+              ...(message.message_id
+                ? {
+                    reply_parameters: { message_id: message.message_id },
+                  }
+                : {}),
+            });
+            continue;
+          }
+          if (!isTelegramRelayTestUserAllowed(message.from.id)) {
+            await telegramApi(token, "sendMessage", {
+              chat_id: message.chat.id,
+              text: "Relay testing is not enabled for this account.",
+            });
+            continue;
+          }
+          const mint = parseTelegramRelayTestMint(message.text);
+          if (!mint) {
+            await telegramApi(token, "sendMessage", {
+              chat_id: message.chat.id,
+              text: "Send one valid Solana CA, or use /relaytest <CA>.",
+            });
+            continue;
+          }
+          try {
+            await beginTelegramRelayTest(token, message.chat.id, mint);
+          } catch (err) {
+            const errorMessage = getSafeTelegramError(err, token);
+            logger.warn(
+              { error: errorMessage },
+              "Could not start Telegram relay test",
+            );
+            await telegramApi(token, "sendMessage", {
+              chat_id: message.chat.id,
+              text: `Could not send the CA to Phanes: ${errorMessage}`,
+            });
+          }
+          continue;
+        }
 
         const input = routePrivateTelegramWalletReply(
           message.text,
