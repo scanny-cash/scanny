@@ -639,6 +639,42 @@ function getSafeTelegramError(err: unknown, token: string): string {
     .replace(/https:\/\/api\.telegram\.org\/bot[^/\s]+/g, "[Telegram API URL]");
 }
 
+async function validateConfiguredRelayChat(
+  token: string,
+  role: "source" | "Phanes target",
+  rawChatId: string | undefined,
+): Promise<void> {
+  const chatId = parseTelegramRelayTargetChatId(rawChatId);
+  if (!chatId) {
+    logger.warn(
+      { relayRole: role },
+      "Telegram relay chat ID is missing or invalid",
+    );
+    return;
+  }
+
+  try {
+    const chat = await telegramApi<TelegramChatInfo>(token, "getChat", {
+      chat_id: chatId,
+    });
+    const isGroup = chat.type === "group" || chat.type === "supergroup";
+    logger.info(
+      { relayRole: role, chatType: chat.type, isGroup },
+      isGroup
+        ? "Telegram relay group resolved"
+        : "Telegram relay chat is not a group",
+    );
+  } catch (err) {
+    logger.warn(
+      {
+        relayRole: role,
+        error: getSafeTelegramError(err, token),
+      },
+      "Telegram relay chat could not be resolved",
+    );
+  }
+}
+
 async function beginTelegramRelayTest(
   token: string,
   sourceChatId: number,
@@ -901,13 +937,20 @@ async function pollTelegramUpdates(token: string): Promise<void> {
           continue;
         }
 
-        if (
-          isTelegramRelaySourceChat(
-            message.chat.id,
-            message.chat.type,
-          )
-        ) {
-          const mint = extractSolanaAddresses(message.text)[0];
+        const addresses = extractSolanaAddresses(message.text);
+        const isRelaySource = isTelegramRelaySourceChat(
+          message.chat.id,
+          message.chat.type,
+        );
+        if (addresses.length > 0 && message.chat.type !== "private") {
+          logger.info(
+            { chatType: message.chat.type, relaySourceMatched: isRelaySource },
+            "Telegram group CA received",
+          );
+        }
+
+        if (isRelaySource) {
+          const mint = addresses[0];
           if (mint && message.message_id) {
             try {
               await beginTelegramRelayTest(
