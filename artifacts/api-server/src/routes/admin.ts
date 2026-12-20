@@ -1,6 +1,7 @@
 import { Router, type IRouter } from "express";
-import { and, desc, eq, gt, inArray, isNull, lt, or, sql } from "drizzle-orm";
+import { and, desc, eq, gte, gt, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { db } from "@workspace/db";
+import { GetAdminRecommendationsResponse } from "@workspace/api-zod";
 import {
   adminAuthChallengesTable,
   callsTable,
@@ -25,6 +26,10 @@ import {
   evaluateCallerCertification,
   getFullLeaderboard,
 } from "../services/certificationEngine";
+import {
+  buildBuyCallRecommendations,
+  selectMonetizationCandidates,
+} from "../services/recommendations";
 
 const router: IRouter = Router();
 
@@ -210,6 +215,74 @@ router.get(
       guildId,
     });
     res.json({ entries });
+  },
+);
+
+router.get(
+  "/admin/recommendations",
+  requireAdminWallet,
+  async (_req, res, next): Promise<void> => {
+    try {
+      const now = new Date();
+      const recommendationWindow = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+      const [entries, recentCalls] = await Promise.all([
+        getFullLeaderboard({ timeframe: "all", sortBy: "hitRate" }),
+        db
+          .select()
+          .from(callsTable)
+          .where(gte(callsTable.calledAt, recommendationWindow))
+          .orderBy(desc(callsTable.calledAt))
+          .limit(100),
+      ]);
+
+      const mints = [...new Set(recentCalls.map((call) => call.mint))];
+      const scans = mints.length
+        ? await db
+            .select({
+              mint: tokenScansTable.mint,
+              scannedAt: tokenScansTable.scannedAt,
+              riskLevel: tokenScansTable.riskLevel,
+              riskScore: tokenScansTable.riskScore,
+              liquidityUsd: tokenScansTable.liquidityUsd,
+              riskFlags: tokenScansTable.riskFlags,
+            })
+            .from(tokenScansTable)
+            .where(
+              and(
+                inArray(tokenScansTable.mint, mints),
+                gte(tokenScansTable.scannedAt, recommendationWindow),
+              ),
+            )
+            .orderBy(desc(tokenScansTable.scannedAt))
+            .limit(500)
+        : [];
+
+      const response = {
+        monetizationCandidates: selectMonetizationCandidates(entries),
+        buyCallRecommendations: buildBuyCallRecommendations(
+          recentCalls.map((call) => ({
+            id: call.id,
+            mint: call.mint,
+            symbol: call.symbol,
+            name: call.name,
+            guildId: call.guildId,
+            channelId: call.channelId,
+            calledAt: call.calledAt,
+            currentMarketCapUsd: call.currentMarketCapUsd,
+            currentMultiplier: call.currentMultiplier,
+            netReturnPct: call.netReturnPct,
+            callerId: call.callerId,
+          })),
+          entries,
+          scans,
+          now,
+        ),
+      };
+
+      res.json(GetAdminRecommendationsResponse.parse(response));
+    } catch (error) {
+      next(error);
+    }
   },
 );
 

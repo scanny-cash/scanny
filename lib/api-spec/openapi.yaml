@@ -144,6 +144,26 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /admin/recommendations:
+    get:
+      operationId: getAdminRecommendations
+      tags: [admin]
+      summary: List monetization and buy-review recommendations
+      security:
+        - adminCookie: []
+      responses:
+        "200":
+          description: Private recommendation queues
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminRecommendationsResponse"
+        "401":
+          description: Admin session required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /admin/callers/{id}:
     get:
       operationId: getAdminCallerDetails
@@ -544,6 +564,92 @@ components:
           items:
             $ref: "#/components/schemas/AdminCallerEntry"
       required: [entries]
+    AdminRecommendationCaller:
+      type: object
+      properties:
+        profileId:
+          type: integer
+        username:
+          type: string
+        displayName:
+          type: string
+        hitRatePct:
+          type: number
+        allTimeCalls:
+          type: integer
+      required: [profileId, username, displayName, hitRatePct, allTimeCalls]
+    AdminRecommendationScan:
+      type: object
+      properties:
+        riskLevel:
+          type: string
+        riskScore:
+          type: [integer, "null"]
+        liquidityUsd:
+          type: number
+        riskFlags:
+          type: array
+          items:
+            type: string
+        scannedAt:
+          type: string
+          format: date-time
+      required: [riskLevel, riskScore, liquidityUsd, riskFlags, scannedAt]
+    AdminBuyCallRecommendation:
+      type: object
+      properties:
+        id:
+          type: integer
+        mint:
+          type: string
+        symbol:
+          type: string
+        name:
+          type: string
+        guildId:
+          type: string
+        channelId:
+          type: string
+        calledAt:
+          type: string
+          format: date-time
+        currentMarketCapUsd:
+          type: number
+        currentMultiplier:
+          type: number
+        netReturnPct:
+          type: number
+        caller:
+          $ref: "#/components/schemas/AdminRecommendationCaller"
+        scan:
+          anyOf:
+            - $ref: "#/components/schemas/AdminRecommendationScan"
+            - type: "null"
+      required:
+        - id
+        - mint
+        - symbol
+        - name
+        - guildId
+        - channelId
+        - calledAt
+        - currentMarketCapUsd
+        - currentMultiplier
+        - netReturnPct
+        - caller
+        - scan
+    AdminRecommendationsResponse:
+      type: object
+      properties:
+        monetizationCandidates:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminCallerEntry"
+        buyCallRecommendations:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminBuyCallRecommendation"
+      required: [monetizationCandidates, buyCallRecommendations]
     AdminCall:
       type: object
       properties:

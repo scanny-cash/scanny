@@ -170,6 +170,43 @@ export interface AdminCallerListResponse {
   entries: AdminCallerEntry[];
 }
 
+export interface AdminRecommendationCaller {
+  profileId: number;
+  username: string;
+  displayName: string;
+  hitRatePct: number;
+  allTimeCalls: number;
+}
+
+export interface AdminRecommendationScan {
+  riskLevel: string;
+  /** @nullable */
+  riskScore: number | null;
+  liquidityUsd: number;
+  riskFlags: string[];
+  scannedAt: string;
+}
+
+export interface AdminBuyCallRecommendation {
+  id: number;
+  mint: string;
+  symbol: string;
+  name: string;
+  guildId: string;
+  channelId: string;
+  calledAt: string;
+  currentMarketCapUsd: number;
+  currentMultiplier: number;
+  netReturnPct: number;
+  caller: AdminRecommendationCaller;
+  scan: AdminRecommendationScan | null;
+}
+
+export interface AdminRecommendationsResponse {
+  monetizationCandidates: AdminCallerEntry[];
+  buyCallRecommendations: AdminBuyCallRecommendation[];
+}
+
 export interface AdminCall {
   id: number;
   callerId: number;

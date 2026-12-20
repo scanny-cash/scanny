@@ -30,6 +30,7 @@ import type {
   AdminCertificationResult,
   AdminChallengeRequest,
   AdminChallengeResponse,
+  AdminRecommendationsResponse,
   AdminSessionResponse,
   AdminVerifyRequest,
   CertifyCallerRequest,
@@ -606,6 +607,107 @@ export function useGetAdminCallers<TData = Awaited<ReturnType<typeof getAdminCal
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getGetAdminCallersQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetAdminRecommendationsUrl = () => {
+
+
+
+
+  return `/api/admin/recommendations`
+}
+
+/**
+ * @summary List monetization and buy-review recommendations
+ */
+export const getAdminRecommendations = async ( options?: Parameters<typeof customFetch>[1]): Promise<AdminRecommendationsResponse> => {
+
+  return customFetch<AdminRecommendationsResponse>(getGetAdminRecommendationsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetAdminRecommendationsQueryKey = () => {
+    return [
+    `/api/admin/recommendations`
+    ] as const;
+    }
+
+
+export const getGetAdminRecommendationsQueryOptions = <TData = Awaited<ReturnType<typeof getAdminRecommendations>>, TError = ErrorType<ErrorResponse>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminRecommendations>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetAdminRecommendationsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getAdminRecommendations>>> = ({ signal }) => getAdminRecommendations({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAdminRecommendations>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetAdminRecommendationsQueryResult = NonNullable<Awaited<ReturnType<typeof getAdminRecommendations>>>
+export type GetAdminRecommendationsQueryError = ErrorType<ErrorResponse>
+
+
+/** @summary List monetization and buy-review recommendations */
+export function useGetAdminRecommendations<TData = Awaited<ReturnType<typeof getAdminRecommendations>>, TError = ErrorType<ErrorResponse>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminRecommendations>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getAdminRecommendations>>,
+          TError,
+          Awaited<ReturnType<typeof getAdminRecommendations>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List monetization and buy-review recommendations */
+export function useGetAdminRecommendations<TData = Awaited<ReturnType<typeof getAdminRecommendations>>, TError = ErrorType<ErrorResponse>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminRecommendations>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getAdminRecommendations>>,
+          TError,
+          Awaited<ReturnType<typeof getAdminRecommendations>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List monetization and buy-review recommendations */
+export function useGetAdminRecommendations<TData = Awaited<ReturnType<typeof getAdminRecommendations>>, TError = ErrorType<ErrorResponse>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminRecommendations>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List monetization and buy-review recommendations */
+export function useGetAdminRecommendations<TData = Awaited<ReturnType<typeof getAdminRecommendations>>, TError = ErrorType<ErrorResponse>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminRecommendations>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetAdminRecommendationsQueryOptions(options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

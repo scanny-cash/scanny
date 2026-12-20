@@ -3,11 +3,13 @@ import { useQueryClient } from "@tanstack/react-query";
 import {
   getGetAdminCallerDetailsQueryKey,
   getGetAdminCallersQueryKey,
+  getGetAdminRecommendationsQueryKey,
   getGetAdminWalletSessionQueryKey,
   useCertifyCaller,
   useCreateAdminWalletChallenge,
   useGetAdminCallerDetails,
   useGetAdminCallers,
+  useGetAdminRecommendations,
   useGetAdminWalletSession,
   useLogoutAdminWalletSession,
   useSendManualPayoutCard,
@@ -180,6 +182,14 @@ export default function AdminPanel() {
       retry: false,
     },
   });
+  const recommendations = useGetAdminRecommendations({
+    query: {
+      enabled: isAuthenticated,
+      queryKey: getGetAdminRecommendationsQueryKey(),
+      retry: false,
+      refetchInterval: 30_000,
+    },
+  });
   const activeId = selectedId ?? callers.data?.entries[0]?.caller.id ?? 0;
   const details = useGetAdminCallerDetails(activeId, {
     query: {
@@ -193,7 +203,10 @@ export default function AdminPanel() {
   const logout = useLogoutAdminWalletSession();
   const certify = useCertifyCaller();
   const manualPayoutCard = useSendManualPayoutCard();
-  const accessExpired = isUnauthorized(callers.error) || isUnauthorized(details.error);
+  const accessExpired =
+    isUnauthorized(callers.error) ||
+    isUnauthorized(details.error) ||
+    isUnauthorized(recommendations.error);
 
   useEffect(() => {
     if (!accessExpired) return;
@@ -203,7 +216,8 @@ export default function AdminPanel() {
     });
     queryClient.removeQueries({
       predicate: (query) =>
-        String(query.queryKey[0]).startsWith("/api/admin/callers"),
+        String(query.queryKey[0]).startsWith("/api/admin/callers") ||
+        String(query.queryKey[0]) === "/api/admin/recommendations",
     });
   }, [accessExpired, queryClient]);
 
@@ -264,7 +278,8 @@ export default function AdminPanel() {
       queryClient.setQueryData(getGetAdminWalletSessionQueryKey(), ended);
       queryClient.removeQueries({
         predicate: (query) =>
-          String(query.queryKey[0]).startsWith("/api/admin/callers"),
+          String(query.queryKey[0]).startsWith("/api/admin/callers") ||
+          String(query.queryKey[0]) === "/api/admin/recommendations",
       });
     } catch (error) {
       setAuthError(error instanceof Error ? error.message : "Logout failed.");
@@ -314,6 +329,9 @@ export default function AdminPanel() {
       setReason("");
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: getGetAdminCallersQueryKey() }),
+        queryClient.invalidateQueries({
+          queryKey: getGetAdminRecommendationsQueryKey(),
+        }),
         queryClient.invalidateQueries({
           queryKey: getGetAdminCallerDetailsQueryKey(details.data.caller.id),
         }),
@@ -570,6 +588,183 @@ export default function AdminPanel() {
           </button>
         </div>
       )}
+
+      <div className="grid gap-4 2xl:grid-cols-2" data-testid="admin-recommendations">
+        <section className={`${panel} p-4 sm:p-5`} data-testid="monetization-recommendations">
+          <SectionHeading
+            eyebrow="Manual qualification"
+            title="Recommended callers to monetize"
+            count={recommendations.data?.monetizationCandidates.length ?? 0}
+          />
+          <p className="mb-4 text-[11px] leading-5 text-slate-500">
+            Only callers meeting the existing 10-call and 60% hit-rate rules appear here.
+            You still review and approve each person.
+          </p>
+          {recommendations.isLoading ? (
+            <div className="space-y-2">
+              {[1, 2].map((item) => (
+                <div key={item} className="h-16 animate-pulse rounded-lg bg-slate-800/70" />
+              ))}
+            </div>
+          ) : recommendations.isError ? (
+            <div className="rounded-lg border border-amber-500/20 bg-amber-500/[0.05] p-4 text-xs text-amber-200">
+              <p>Monetization recommendations could not be loaded.</p>
+              <button
+                data-testid="button-retry-recommendations"
+                onClick={() => void recommendations.refetch()}
+                className="mt-2 inline-flex items-center gap-1.5 text-amber-100 hover:text-white"
+              >
+                <RefreshCw className="h-3 w-3" /> Retry
+              </button>
+            </div>
+          ) : recommendations.data?.monetizationCandidates.length ? (
+            <div className="space-y-2">
+              {recommendations.data.monetizationCandidates.map((entry, index) => (
+                <article
+                  key={entry.caller.id}
+                  data-testid={`card-monetization-recommendation-${entry.caller.id}`}
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-800 bg-slate-950/40 p-3"
+                >
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono text-[10px] text-cyan-400">#{index + 1}</span>
+                      <b className="truncate text-xs text-slate-100">
+                        {entry.caller.displayName || entry.caller.username}
+                      </b>
+                      <Status value={entry.caller.certificationStatus} />
+                    </div>
+                    <p className="mt-1 text-[10px] text-slate-400">
+                      @{entry.caller.username} · {entry.allTimeCalls} calls · {pct(entry.certification.hitRatePct)} hit rate
+                    </p>
+                    <p className="mt-1 text-[10px] text-slate-500">
+                      {entry.certification.positiveCallsCount} positive calls · {pct(entry.certification.aggregateReturnPct)} total return
+                    </p>
+                  </div>
+                  <button
+                    data-testid={`button-review-monetization-${entry.caller.id}`}
+                    onClick={() => setSelectedId(entry.caller.id)}
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-[10px] font-medium text-emerald-200 hover:bg-emerald-500/20"
+                  >
+                    <CheckCircle2 className="h-3.5 w-3.5" /> Review + qualify
+                  </button>
+                </article>
+              ))}
+            </div>
+          ) : (
+            <p className="rounded-lg border border-dashed border-slate-800 p-5 text-center text-xs text-slate-500">
+              No unapproved caller currently meets both qualification rules.
+            </p>
+          )}
+        </section>
+
+        <section className={`${panel} p-4 sm:p-5`} data-testid="buy-call-recommendations">
+          <SectionHeading
+            eyebrow="Certified callers / last 24 hours"
+            title="Recommended calls to buy"
+            count={recommendations.data?.buyCallRecommendations.length ?? 0}
+          />
+          <p className="mb-4 text-[11px] leading-5 text-slate-500">
+            Ranked by caller hit rate, then lower scan risk, liquidity, and recency.
+            Review only; this does not place trades.
+          </p>
+          {recommendations.isLoading ? (
+            <div className="space-y-2">
+              {[1, 2].map((item) => (
+                <div key={item} className="h-24 animate-pulse rounded-lg bg-slate-800/70" />
+              ))}
+            </div>
+          ) : recommendations.isError ? (
+            <div className="rounded-lg border border-amber-500/20 bg-amber-500/[0.05] p-4 text-xs text-amber-200">
+              <p>Call recommendations could not be loaded.</p>
+              <button
+                data-testid="button-retry-call-recommendations"
+                onClick={() => void recommendations.refetch()}
+                className="mt-2 inline-flex items-center gap-1.5 text-amber-100 hover:text-white"
+              >
+                <RefreshCw className="h-3 w-3" /> Retry
+              </button>
+            </div>
+          ) : recommendations.data?.buyCallRecommendations.length ? (
+            <div className="max-h-[580px] space-y-2 overflow-auto pr-1">
+              {recommendations.data.buyCallRecommendations.map((item, index) => {
+                const risk = item.scan?.riskLevel.toLowerCase() ?? "unknown";
+                const riskTone =
+                  risk === "low"
+                    ? "text-emerald-300"
+                    : risk === "medium"
+                      ? "text-amber-300"
+                      : risk === "high" || risk === "critical"
+                        ? "text-rose-300"
+                        : "text-slate-400";
+                return (
+                  <article
+                    key={item.id}
+                    data-testid={`card-buy-call-recommendation-${item.id}`}
+                    className="rounded-lg border border-slate-800 bg-slate-950/40 p-3"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono text-[10px] text-cyan-400">#{index + 1}</span>
+                          <b className="text-xs text-slate-100">${item.symbol}</b>
+                          <span className="max-w-[220px] truncate text-[10px] text-slate-500">{item.name}</span>
+                        </div>
+                        <p className="mt-1 text-[10px] text-slate-400">
+                          {item.caller.displayName || item.caller.username} · @{item.caller.username}
+                        </p>
+                        <p className="mt-1 text-[10px] text-slate-500">
+                          {item.caller.allTimeCalls} calls · {pct(item.caller.hitRatePct)} all-time hit rate · {formatDate(item.calledAt)}
+                        </p>
+                      </div>
+                      <div className="text-right">
+                        <p className={`text-[10px] font-semibold uppercase ${riskTone}`}>
+                          {item.scan ? `${item.scan.riskLevel} risk` : "No scan"}
+                        </p>
+                        <p className={`mt-1 font-mono text-[10px] ${item.netReturnPct >= 0 ? "text-emerald-300" : "text-rose-300"}`}>
+                          {item.currentMultiplier.toFixed(2)}× · {pct(item.netReturnPct)}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 pt-2">
+                      <p className="text-[10px] text-slate-500">
+                        Current cap {usd(item.currentMarketCapUsd)}
+                        {item.scan ? ` · Liquidity ${usd(item.scan.liquidityUsd)}` : " · No post-call scan"}
+                      </p>
+                      <div className="flex gap-2">
+                        <button
+                          data-testid={`button-review-buy-caller-${item.id}`}
+                          onClick={() => setSelectedId(item.caller.profileId)}
+                          className="rounded-lg border border-slate-700 px-2.5 py-1.5 text-[10px] text-slate-300 hover:bg-slate-800"
+                        >
+                          Review caller
+                        </button>
+                        <a
+                          href={`https://solscan.io/token/${encodeURIComponent(item.mint)}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          data-testid={`link-review-buy-token-${item.id}`}
+                          className="inline-flex items-center gap-1 rounded-lg border border-cyan-500/25 px-2.5 py-1.5 text-[10px] text-cyan-200 hover:bg-cyan-500/10"
+                        >
+                          Inspect token <ExternalLink className="h-3 w-3" />
+                        </a>
+                      </div>
+                    </div>
+                    {item.scan?.riskFlags.length ? (
+                      <p className="mt-2 text-[10px] text-rose-200/80">
+                        Risk flags: {item.scan.riskFlags.slice(0, 3).join(" · ")}
+                      </p>
+                    ) : null}
+                  </article>
+                );
+              })}
+            </div>
+          ) : (
+            <p className="rounded-lg border border-dashed border-slate-800 p-5 text-center text-xs text-slate-500">
+              No recent calls from monetized callers are available to review.
+            </p>
+          )}
+        </section>
+      </div>
 
       {callers.isError ? (
         <div className={`${panel} p-6`} data-testid="admin-callers-error">

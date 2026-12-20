@@ -6,6 +6,7 @@
  * OpenAPI spec version: 0.1.0
  */
 
+export * from './adminBuyCallRecommendation';
 export * from './adminCall';
 export * from './adminCaller';
 export * from './adminCallerCertificationStatus';
@@ -18,6 +19,9 @@ export * from './adminCertificationAuditMetricsSnapshot';
 export * from './adminCertificationResult';
 export * from './adminChallengeRequest';
 export * from './adminChallengeResponse';
+export * from './adminRecommendationCaller';
+export * from './adminRecommendationScan';
+export * from './adminRecommendationsResponse';
 export * from './adminScanSnapshot';
 export * from './adminSessionResponse';
 export * from './adminVerifyRequest';

@@ -116,6 +116,78 @@ export const GetAdminCallersResponse = zod.object({
 
 
 /**
+ * @summary List monetization and buy-review recommendations
+ */
+export const GetAdminRecommendationsResponse = zod.object({
+  "monetizationCandidates": zod.array(zod.object({
+  "rank": zod.int(),
+  "caller": zod.object({
+  "id": zod.int(),
+  "discordUserId": zod.string(),
+  "username": zod.string(),
+  "displayName": zod.string(),
+  "avatarUrl": zod.string().nullable(),
+  "guildId": zod.string(),
+  "payoutWallet": zod.string().nullable(),
+  "certificationStatus": zod.enum(['unqualified', 'eligible', 'certified', 'revoked']),
+  "certifiedAt": zod.coerce.date().nullable(),
+  "certifiedBy": zod.string().nullable(),
+  "certificationNotes": zod.string().nullable(),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date()
+}),
+  "totalCalls": zod.int(),
+  "allTimeCalls": zod.int(),
+  "hitRatePct": zod.number(),
+  "aggregateReturnPct": zod.number(),
+  "avgMultiplier": zod.number(),
+  "avgAthMultiplier": zod.number(),
+  "bestAthMultiplier": zod.number(),
+  "certification": zod.object({
+  "totalCallsCount": zod.int(),
+  "positiveCallsCount": zod.int(),
+  "hitRatePct": zod.number(),
+  "aggregateReturnPct": zod.number(),
+  "avgReturnPct": zod.number(),
+  "avgMultiplier": zod.number(),
+  "avgAthMultiplier": zod.number(),
+  "bestAthMultiplier": zod.number(),
+  "meetsCallCount": zod.boolean(),
+  "meetsHitRate": zod.boolean(),
+  "meetsAllAutomatedCriteria": zod.boolean(),
+  "failureReasons": zod.array(zod.string())
+})
+})),
+  "buyCallRecommendations": zod.array(zod.object({
+  "id": zod.int(),
+  "mint": zod.string(),
+  "symbol": zod.string(),
+  "name": zod.string(),
+  "guildId": zod.string(),
+  "channelId": zod.string(),
+  "calledAt": zod.coerce.date(),
+  "currentMarketCapUsd": zod.number(),
+  "currentMultiplier": zod.number(),
+  "netReturnPct": zod.number(),
+  "caller": zod.object({
+  "profileId": zod.int(),
+  "username": zod.string(),
+  "displayName": zod.string(),
+  "hitRatePct": zod.number(),
+  "allTimeCalls": zod.int()
+}),
+  "scan": zod.union([zod.object({
+  "riskLevel": zod.string(),
+  "riskScore": zod.int().nullable(),
+  "liquidityUsd": zod.number(),
+  "riskFlags": zod.array(zod.string()),
+  "scannedAt": zod.coerce.date()
+}),zod.null()])
+}))
+})
+
+
+/**
  * @summary Read caller calls, scan snapshots, and audit history
  */
 export const GetAdminCallerDetailsParams = zod.object({
