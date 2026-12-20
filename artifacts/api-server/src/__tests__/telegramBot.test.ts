@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
+import sharp from "sharp";
 import {
+  createTelegramScanThumbnail,
   deliverTelegramScanResult,
   formatTelegramScanResult,
   isGroupPayoutWalletCommand,
@@ -147,6 +149,25 @@ describe("Telegram payout wallet privacy", () => {
 });
 
 describe("Telegram scan delivery", () => {
+  it("shrinks coin profile photos to compact square thumbnails", async () => {
+    const source = await sharp({
+      create: {
+        width: 512,
+        height: 384,
+        channels: 3,
+        background: "#4d86c6",
+      },
+    })
+      .png()
+      .toBuffer();
+
+    const thumbnail = await createTelegramScanThumbnail(source);
+    const metadata = await sharp(thumbnail).metadata();
+
+    expect(metadata.width).toBe(128);
+    expect(metadata.height).toBe(128);
+  });
+
   it("sends the normalized photo and caption as a reply with its controls", async () => {
     const scanMessage = formatTelegramScanResult(makeScan(), undefined, {
       scanId: 25,

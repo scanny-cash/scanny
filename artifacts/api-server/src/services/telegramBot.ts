@@ -1,4 +1,5 @@
 import { logger } from "../lib/logger";
+import sharp from "sharp";
 import { recordOperationSignal } from "./operationsHealth";
 import { db } from "@workspace/db";
 import { callersTable, tokenScansTable } from "@workspace/db/schema";
@@ -20,6 +21,25 @@ import { getNormalizedTokenImage, normalizeTokenImageUrl } from "./pnlCard";
 interface TelegramImageAttachment {
   fileName: string;
   data: Buffer;
+}
+
+const TELEGRAM_SCAN_THUMBNAIL_SIZE = 128;
+
+export async function createTelegramScanThumbnail(image: Buffer): Promise<Buffer> {
+  return sharp(image, {
+    failOn: "warning",
+    limitInputPixels: 16_000_000,
+    animated: false,
+  })
+    .resize({
+      width: TELEGRAM_SCAN_THUMBNAIL_SIZE,
+      height: TELEGRAM_SCAN_THUMBNAIL_SIZE,
+      fit: "cover",
+      position: "attention",
+      withoutEnlargement: true,
+    })
+    .png()
+    .toBuffer();
 }
 
 interface TelegramUser {
@@ -760,13 +780,14 @@ async function pollTelegramUpdates(token: string): Promise<void> {
                 if (!image) {
                   throw new Error("Token profile image could not be loaded.");
                 }
+                const thumbnail = await createTelegramScanThumbnail(image);
                 try {
                   await telegramSendPhoto(
                     token,
                     message.chat.id,
                     {
                       fileName: `${result.scan?.symbol || "token"}.png`,
-                      data: image,
+                      data: thumbnail,
                     },
                     caption,
                     { replyMarkup, replyToMessageId },
