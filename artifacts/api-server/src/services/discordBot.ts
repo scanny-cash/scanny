@@ -100,6 +100,10 @@ export interface DiscordRelayPayload {
   attachmentUrls: string[];
 }
 
+export function buildPhanesDiscordScanCommand(mint: string): string {
+  return `/scan ${mint}`;
+}
+
 interface PendingPhanesDiscordRelay {
   phanesBotId: string;
   onReply: (reply: DiscordRelayPayload) => Promise<void>;
@@ -150,7 +154,7 @@ export async function sendPhanesDiscordRelay(options: {
     const sendable = channel as unknown as {
       send: (content: string) => Promise<Message>;
     };
-    await sendable.send(options.mint);
+    await sendable.send(buildPhanesDiscordScanCommand(options.mint));
     logger.info("CA forwarded to Phanes in Discord");
   } catch (err) {
     clearTimeout(pending.timeout);

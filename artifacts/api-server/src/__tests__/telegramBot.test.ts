@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { buildPhanesDiscordScanCommand } from "../services/discordBot";
 import {
   deliverTelegramScanResult,
   formatDiscordRelayPayload,
@@ -236,6 +237,11 @@ describe("Telegram command normalization", () => {
 });
 
 describe("Telegram relay test setup", () => {
+  it("formats the Phanes Discord handoff as a scan command", () => {
+    expect(buildPhanesDiscordScanCommand("HGB9ZmkrzbasajLaXjEbCYuAqemZbcifFXa8YYK5pump"))
+      .toBe("/scan HGB9ZmkrzbasajLaXjEbCYuAqemZbcifFXa8YYK5pump");
+  });
+
   it("parses safe Telegram chat IDs for runtime group validation", () => {
     expect(parseTelegramRelayTargetChatId("-1001234567890")).toBe(
       -1001234567890,
