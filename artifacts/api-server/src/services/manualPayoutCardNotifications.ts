@@ -4,7 +4,6 @@ import { getCallerServerDestination } from "./certificationNotifications";
 import { sendDiscordManualPayoutCard } from "./discordBot";
 import { sendTelegramManualPayoutCard } from "./telegramBot";
 import { generateEarningsCardImage } from "./pnlCard";
-import { getTelegramAvatarDataUri } from "./telegramAvatar";
 import { recordOperationSignal } from "./operationsHealth";
 import { createEarningsShareUrl } from "./earningsCardShare";
 
@@ -43,9 +42,6 @@ export async function sendManualPayoutCard(input: {
     amountUsd,
     paidAt: new Date(),
     recipientName: caller.displayName || caller.username,
-    recipientAvatarDataUri: isTelegram
-      ? await getTelegramAvatarDataUri(caller.discordUserId)
-      : null,
   });
   const cardCaption = formatManualPayoutCardMessage(
     isDiscord ? `<@${caller.discordUserId}>` : `@${caller.username}`,

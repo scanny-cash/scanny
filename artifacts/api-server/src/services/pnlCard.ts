@@ -33,7 +33,6 @@ export interface EarningsCardData {
   paidAt?: Date | string;
   isTotal?: boolean;
   recipientName?: string | null;
-  recipientAvatarDataUri?: string | null;
 }
 
 const CARD_WIDTH = 1200;
@@ -711,14 +710,6 @@ function buildEarningsCardSvg(
       .slice(0, 1)
       .join("") || "?",
   );
-  const recipientAvatarDataUri =
-    data.recipientAvatarDataUri &&
-    data.recipientAvatarDataUri.length <= MAX_CALLER_AVATAR_BYTES * 2 &&
-    /^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(
-      data.recipientAvatarDataUri,
-    )
-      ? data.recipientAvatarDataUri
-      : null;
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${CARD_WIDTH}" height="${CARD_HEIGHT}" viewBox="0 0 ${CARD_WIDTH} ${CARD_HEIGHT}">
   <defs>
     <linearGradient id="earningsRightShade" x1="0" y1="0" x2="1" y2="0">
@@ -726,9 +717,6 @@ function buildEarningsCardSvg(
       <stop offset=".34" stop-color="#111318" stop-opacity=".36" />
       <stop offset="1" stop-color="#111318" stop-opacity=".78" />
     </linearGradient>
-    <clipPath id="earningsRecipientAvatarClip">
-      <circle cx="142" cy="548" r="42" />
-    </clipPath>
     <style>
       text { font-family: "DynaPuff", "DejaVu Sans", Arial, sans-serif; font-weight: 700; }
       .outlined { paint-order: stroke; stroke: #14161a; stroke-width: 3px; stroke-linejoin: round; }
@@ -739,11 +727,7 @@ function buildEarningsCardSvg(
   <rect width="${CARD_WIDTH}" height="${CARD_HEIGHT}" fill="#0c0e12" opacity=".10" />
   <rect x="330" y="0" width="870" height="${CARD_HEIGHT}" fill="url(#earningsRightShade)" />
   <circle cx="142" cy="548" r="45" fill="#16181d" stroke="#f2f4f7" stroke-opacity=".75" stroke-width="3" />
-  ${
-    recipientAvatarDataUri
-      ? `<image href="${recipientAvatarDataUri}" x="100" y="506" width="84" height="84" preserveAspectRatio="xMidYMid slice" clip-path="url(#earningsRecipientAvatarClip)" />`
-      : `<text x="142" y="558" text-anchor="middle" fill="#ffffff" font-size="34" class="outlined">${recipientInitial}</text>`
-  }
+  <text x="142" y="558" text-anchor="middle" fill="#ffffff" font-size="34" class="outlined">${recipientInitial}</text>
   <text x="1140" y="217" text-anchor="end" fill="#f2f4f7" font-size="34" letter-spacing="1" class="outlined">${escapeXml(headline)}</text>
   <text x="1140" y="390" text-anchor="end" fill="#57f08a" font-size="${amountFontSize}" letter-spacing="-2" class="earnedAmount">${escapeXml(amount)}</text>
   <g transform="translate(812 600) scale(.9)" fill="#f2f4f7">
