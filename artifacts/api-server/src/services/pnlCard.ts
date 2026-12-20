@@ -405,6 +405,82 @@ async function readBackgroundDataUri(path: string): Promise<string> {
   });
 }
 
+export async function getNormalizedTokenImage(
+  imageUrl: string,
+  tokenSymbol = "token",
+): Promise<Buffer | null> {
+  const url = normalizeTokenImageUrl(imageUrl);
+  if (!url) return null;
+
+  try {
+    const response = await fetchTokenImage(url);
+    if (!response.ok) {
+      logger.warn(
+        { tokenSymbol, imageHost: url.hostname, status: response.status },
+        "Token image request failed",
+      );
+      return null;
+    }
+    const contentType = response.headers
+      .get("content-type")
+      ?.split(";")[0]
+      ?.trim()
+      .toLowerCase();
+    if (
+      !contentType ||
+      ![
+        "image/png",
+        "image/jpeg",
+        "image/webp",
+        "image/avif",
+        "image/gif",
+      ].includes(contentType)
+    ) {
+      logger.warn(
+        { tokenSymbol, imageHost: url.hostname, contentType },
+        "Token image returned an unsupported content type",
+      );
+      return null;
+    }
+    const declaredLength = Number(response.headers.get("content-length") ?? 0);
+    if (declaredLength > MAX_TOKEN_IMAGE_BYTES) {
+      logger.warn(
+        { tokenSymbol, imageHost: url.hostname, declaredLength },
+        "Token image exceeded the size limit",
+      );
+      return null;
+    }
+
+    const image = await readTokenImageWithinLimit(response);
+    if (!image || !imageMatchesContentType(image, contentType)) {
+      logger.warn(
+        { tokenSymbol, imageHost: url.hostname },
+        "Token image was empty, oversized, or mismatched",
+      );
+      return null;
+    }
+    const png = await normalizeImageToPng(
+      image,
+      contentType,
+      MAX_TOKEN_IMAGE_BYTES,
+    );
+    if (!png) {
+      logger.warn(
+        { tokenSymbol, imageHost: url.hostname, contentType },
+        "Token image could not be normalized",
+      );
+      return null;
+    }
+    return png;
+  } catch {
+    logger.warn(
+      { tokenSymbol, imageHost: url.hostname },
+      "Token image could not be loaded",
+    );
+    return null;
+  }
+}
+
 async function getTokenAvatarDataUri(
   data: PnlCardData,
 ): Promise<string | null> {
@@ -417,12 +493,11 @@ async function getTokenAvatarDataUri(
     return inlineData;
   }
 
-  const imageUrls: URL[] = [];
+  const imageUrls: string[] = [];
   for (const rawUrl of [data.tokenImageUrl, data.tokenFallbackImageUrl]) {
     if (!rawUrl) continue;
-    const normalized = normalizeTokenImageUrl(rawUrl);
-    if (normalized) {
-      imageUrls.push(normalized);
+    if (normalizeTokenImageUrl(rawUrl)) {
+      imageUrls.push(rawUrl);
     } else {
       let imageHost = "invalid";
       try {
@@ -439,109 +514,13 @@ async function getTokenAvatarDataUri(
 
   const mint = data.tokenMint?.trim() ?? "";
   if (/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(mint)) {
-    imageUrls.push(
-      new URL(`https://tokens.carbium.io/img/${encodeURIComponent(mint)}`),
-    );
+    imageUrls.push(`https://tokens.carbium.io/img/${encodeURIComponent(mint)}`);
   }
 
-  const seenImageUrls = new Set<string>();
-  for (const url of imageUrls) {
-    if (seenImageUrls.has(url.href)) continue;
-    seenImageUrls.add(url.href);
-
-    try {
-      const response = await fetchTokenImage(url);
-      if (!response.ok) {
-        logger.warn(
-          {
-            tokenSymbol: data.tokenSymbol,
-            imageHost: url.hostname,
-            status: response.status,
-          },
-          "PnL token image request failed",
-        );
-        continue;
-      }
-      const contentType = response.headers
-        .get("content-type")
-        ?.split(";")[0]
-        ?.trim()
-        .toLowerCase();
-      if (
-        !contentType ||
-        ![
-          "image/png",
-          "image/jpeg",
-          "image/webp",
-          "image/avif",
-          "image/gif",
-        ].includes(contentType)
-      ) {
-        logger.warn(
-          {
-            tokenSymbol: data.tokenSymbol,
-            imageHost: url.hostname,
-            contentType,
-          },
-          "PnL token image returned an unsupported content type",
-        );
-        continue;
-      }
-      const declaredLength = Number(
-        response.headers.get("content-length") ?? 0,
-      );
-      if (declaredLength > MAX_TOKEN_IMAGE_BYTES) {
-        logger.warn(
-          { tokenSymbol: data.tokenSymbol, imageHost: url.hostname, declaredLength },
-          "PnL token image exceeded the size limit",
-        );
-        continue;
-      }
-
-      const image = await readTokenImageWithinLimit(response);
-      if (!image) {
-        logger.warn(
-          { tokenSymbol: data.tokenSymbol, imageHost: url.hostname },
-          "PnL token image was empty or exceeded the size limit",
-        );
-        continue;
-      }
-      if (!imageMatchesContentType(image, contentType)) {
-        logger.warn(
-          {
-            tokenSymbol: data.tokenSymbol,
-            imageHost: url.hostname,
-            contentType,
-          },
-          "PnL token image data did not match its content type",
-        );
-        continue;
-      }
-      const png = await normalizeImageToPng(
-        image,
-        contentType,
-        MAX_TOKEN_IMAGE_BYTES,
-      );
-      if (!png) {
-        logger.warn(
-          {
-            tokenSymbol: data.tokenSymbol,
-            imageHost: url.hostname,
-            contentType,
-          },
-          "PnL token image could not be normalized",
-        );
-        continue;
-      }
-      return `data:image/png;base64,${png.toString("base64")}`;
-    } catch {
-      logger.warn(
-        { tokenSymbol: data.tokenSymbol, imageHost: url.hostname },
-        "PnL token image could not be loaded",
-      );
-    }
+  for (const imageUrl of new Set(imageUrls)) {
+    const png = await getNormalizedTokenImage(imageUrl, data.tokenSymbol);
+    if (png) return `data:image/png;base64,${png.toString("base64")}`;
   }
-
   return null;
 }
 

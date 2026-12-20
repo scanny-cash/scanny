@@ -15,6 +15,7 @@ import {
   extractSolanaAddresses,
   type LiveTokenAnalytics,
 } from "./solanaScanner";
+import { getNormalizedTokenImage, normalizeTokenImageUrl } from "./pnlCard";
 
 interface TelegramImageAttachment {
   fileName: string;
@@ -281,7 +282,9 @@ export function formatTelegramScanResult(
 
   return {
     text: sections.join("\n\n").slice(0, 3900),
-    imageUrl: isSafeTelegramImageUrl(scan.imageUrl) ? scan.imageUrl : null,
+    imageUrl: scan.imageUrl
+      ? (normalizeTokenImageUrl(scan.imageUrl)?.href ?? null)
+      : null,
     replyMarkup: { inline_keyboard: inlineKeyboard },
   };
 }
@@ -325,10 +328,6 @@ function formatTelegramAuthority(revoked: boolean | null): string {
   return revoked ? "Revoked" : "Active";
 }
 
-function isSafeTelegramImageUrl(value: string | null | undefined): value is string {
-  return Boolean(toSafeTelegramUrl(value));
-}
-
 function toSafeTelegramUrl(value: string | null | undefined): string | null {
   if (!value) return null;
   try {
@@ -344,10 +343,24 @@ async function telegramSendPhoto(
   chatId: number,
   image: TelegramImageAttachment,
   caption?: string,
+  options?: {
+    replyToMessageId?: number;
+    replyMarkup?: TelegramInlineKeyboard;
+  },
 ): Promise<void> {
   const form = new FormData();
   form.append("chat_id", String(chatId));
   if (caption) form.append("caption", caption);
+  if (caption) form.append("parse_mode", "HTML");
+  if (options?.replyToMessageId !== undefined) {
+    form.append(
+      "reply_parameters",
+      JSON.stringify({ message_id: options.replyToMessageId }),
+    );
+  }
+  if (options?.replyMarkup) {
+    form.append("reply_markup", JSON.stringify(options.replyMarkup));
+  }
   form.append(
     "photo",
     new Blob([new Uint8Array(image.data)], { type: "image/png" }),
@@ -377,6 +390,42 @@ async function telegramSendPhoto(
       response.status || 400,
     );
   }
+}
+
+export async function deliverTelegramScanResult(
+  scanMessage: TelegramScanMessage,
+  replyToMessageId: number | undefined,
+  sendPhoto: (
+    imageUrl: string,
+    caption: string,
+    replyMarkup: TelegramInlineKeyboard,
+    replyToMessageId: number | undefined,
+  ) => Promise<void>,
+  sendText: (
+    text: string,
+    replyMarkup: TelegramInlineKeyboard,
+    replyToMessageId: number | undefined,
+  ) => Promise<void>,
+): Promise<void> {
+  if (scanMessage.imageUrl && scanMessage.text.length <= 1024) {
+    try {
+      await sendPhoto(
+        scanMessage.imageUrl,
+        scanMessage.text,
+        scanMessage.replyMarkup,
+        replyToMessageId,
+      );
+      return;
+    } catch {
+      // Keep the scan details and controls available when photo delivery fails.
+    }
+  }
+
+  await sendText(
+    scanMessage.text,
+    scanMessage.replyMarkup,
+    replyToMessageId,
+  );
 }
 
 export async function sendTelegramMonetizationWelcome(
@@ -700,33 +749,52 @@ async function pollTelegramUpdates(token: string): Promise<void> {
                 : undefined,
             );
             const keyboard = scanMessage.replyMarkup;
-            let photoSent = false;
-            if (scanMessage.imageUrl && scanMessage.text.length <= 1024) {
-              try {
-                await telegramApi(token, "sendPhoto", {
-                  chat_id: message.chat.id,
-                  photo: scanMessage.imageUrl,
-                  caption: scanMessage.text,
-                  parse_mode: "HTML",
-                  reply_markup: keyboard,
-                });
-                photoSent = true;
-              } catch (err) {
-                logger.warn(
-                  { error: getSafeTelegramError(err, token) },
-                  "Telegram scan image delivery failed; sending text instead",
+            await deliverTelegramScanResult(
+              scanMessage,
+              message.message_id,
+              async (imageUrl, caption, replyMarkup, replyToMessageId) => {
+                const image = await getNormalizedTokenImage(
+                  imageUrl,
+                  result.scan?.symbol ?? "token",
                 );
-              }
-            }
-            if (!photoSent) {
-              await telegramApi(token, "sendMessage", {
-                chat_id: message.chat.id,
-                text: scanMessage.text,
-                parse_mode: "HTML",
-                reply_markup: keyboard,
-                link_preview_options: { is_disabled: true },
-              });
-            }
+                if (!image) {
+                  throw new Error("Token profile image could not be loaded.");
+                }
+                try {
+                  await telegramSendPhoto(
+                    token,
+                    message.chat.id,
+                    {
+                      fileName: `${result.scan?.symbol || "token"}.png`,
+                      data: image,
+                    },
+                    caption,
+                    { replyMarkup, replyToMessageId },
+                  );
+                } catch (err) {
+                  logger.warn(
+                    { error: getSafeTelegramError(err, token) },
+                    "Telegram scan image delivery failed; sending text instead",
+                  );
+                  throw err;
+                }
+              },
+              (text, replyMarkup, replyToMessageId) =>
+                telegramApi(token, "sendMessage", {
+                  chat_id: message.chat.id,
+                  text,
+                  parse_mode: "HTML",
+                  reply_markup: replyMarkup,
+                  link_preview_options: { is_disabled: true },
+                  ...(replyToMessageId !== undefined
+                    ? {
+                        reply_parameters: {
+                          message_id: replyToMessageId,
+                        },
+                      }
+                    : {}),
+                }),
+            );
           } else {
             await telegramApi(token, "sendMessage", {
               chat_id: message.chat.id,

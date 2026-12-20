@@ -1,7 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
+  deliverTelegramScanResult,
   formatTelegramScanResult,
   isGroupPayoutWalletCommand,
+  normalizeTelegramCommand,
   routePrivateTelegramWalletReply,
 } from "../services/telegramBot";
 import type { LiveTokenAnalytics } from "../services/solanaScanner";
@@ -52,7 +54,7 @@ function makeScan(overrides: Partial<LiveTokenAnalytics> = {}): LiveTokenAnalyti
     pairCreatedAt: new Date(Date.now() - 52 * 60_000).toISOString(),
     tokenCreatedAt: null,
     bondingCurvePool: null,
-    imageUrl: "https://cdn.example.com/token.png",
+    imageUrl: "https://image.solanatracker.io/token.png",
     fallbackImageUrl: null,
     links: {
       dexscreener: "https://dexscreener.com/solana/bonk",
@@ -84,7 +86,7 @@ describe("Telegram scan formatting", () => {
     expect(result.text).toContain("Top 10:");
     expect(result.text).toContain("<code>DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263</code>");
     expect(result.text).toContain("🔥 @caller called at $3.8M");
-    expect(result.imageUrl).toBe("https://cdn.example.com/token.png");
+    expect(result.imageUrl).toBe("https://image.solanatracker.io/token.png");
     expect(result.replyMarkup.inline_keyboard[0]).toEqual([
       { text: "📈 Chart", url: "https://dexscreener.com/solana/bonk" },
       { text: "🧪 Pump.fun", url: "https://pump.fun/coin/bonk" },
@@ -142,4 +144,93 @@ describe("Telegram payout wallet privacy", () => {
       `/scan ${wallet}`,
     );
   });
+});
+
+describe("Telegram scan delivery", () => {
+  it("sends the normalized photo and caption as a reply with its controls", async () => {
+    const scanMessage = formatTelegramScanResult(makeScan(), undefined, {
+      scanId: 25,
+      callId: 42,
+    });
+    const sendPhoto = vi.fn(async () => {});
+    const sendText = vi.fn(async () => {});
+
+    await deliverTelegramScanResult(
+      scanMessage,
+      713,
+      sendPhoto,
+      sendText,
+    );
+
+    expect(sendPhoto).toHaveBeenCalledWith(
+      "https://image.solanatracker.io/token.png",
+      scanMessage.text,
+      scanMessage.replyMarkup,
+      713,
+    );
+    expect(sendText).not.toHaveBeenCalled();
+    expect(scanMessage.replyMarkup.inline_keyboard[2]).toEqual([
+      { text: "❌", callback_data: "dismiss:25:42" },
+    ]);
+  });
+
+  it("replies with scan text and keeps buttons when Telegram rejects the photo", async () => {
+    const scanMessage = formatTelegramScanResult(makeScan(), undefined, {
+      scanId: 25,
+      callId: 42,
+    });
+    const sendPhoto = vi.fn(async () => {
+      throw new Error("Telegram rejected the photo");
+    });
+    const sendText = vi.fn(async () => {});
+
+    await deliverTelegramScanResult(
+      scanMessage,
+      714,
+      sendPhoto,
+      sendText,
+    );
+
+    expect(sendText).toHaveBeenCalledWith(
+      scanMessage.text,
+      scanMessage.replyMarkup,
+      714,
+    );
+    expect(scanMessage.replyMarkup.inline_keyboard[2]).toEqual([
+      { text: "❌", callback_data: "dismiss:25:42" },
+    ]);
+  });
+
+  it("replies with text when a safe profile image is unavailable", async () => {
+    const scanMessage = formatTelegramScanResult(
+      makeScan({ imageUrl: "https://untrusted.example/token.png" }),
+    );
+    const sendPhoto = vi.fn(async () => {});
+    const sendText = vi.fn(async () => {});
+
+    await deliverTelegramScanResult(scanMessage, 715, sendPhoto, sendText);
+
+    expect(scanMessage.imageUrl).toBeNull();
+    expect(sendPhoto).not.toHaveBeenCalled();
+    expect(sendText).toHaveBeenCalledWith(
+      scanMessage.text,
+      scanMessage.replyMarkup,
+      715,
+    );
+  });
+});
+
+describe("Telegram command normalization", () => {
+  it.each(["/scan", "/call"] as const)(
+    "normalizes %s while retaining its contract address",
+    (command) => {
+      const contract = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
+
+      expect(normalizeTelegramCommand(`${command}@scannerbot ${contract}`)).toBe(
+        `${command} ${contract}`,
+      );
+      expect(routePrivateTelegramWalletReply(`${command} ${contract}`, "group"))
+        .toBe(`${command} ${contract}`);
+    },
+  );
 });
