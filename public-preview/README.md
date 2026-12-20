@@ -4,6 +4,8 @@
 
 Scanny helps communities review Solana contract-address callouts with market data, token risk indicators, and caller performance context across Discord, Telegram, and a web dashboard.
 
+Follow Scanny on X: [@ScannyBot](https://x.com/ScannyBot).
+
 ## What Scanny offers
 
 - Scan Solana contract addresses from Discord and Telegram.
