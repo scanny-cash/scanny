@@ -1,5 +1,4 @@
 import { logger } from "../lib/logger";
-import sharp from "sharp";
 import { recordOperationSignal } from "./operationsHealth";
 import { db } from "@workspace/db";
 import { callersTable, tokenScansTable } from "@workspace/db/schema";
@@ -16,30 +15,11 @@ import {
   extractSolanaAddresses,
   type LiveTokenAnalytics,
 } from "./solanaScanner";
-import { getNormalizedTokenImage, normalizeTokenImageUrl } from "./pnlCard";
+import { normalizeTokenImageUrl } from "./pnlCard";
 
 interface TelegramImageAttachment {
   fileName: string;
   data: Buffer;
-}
-
-const TELEGRAM_SCAN_THUMBNAIL_SIZE = 128;
-
-export async function createTelegramScanThumbnail(image: Buffer): Promise<Buffer> {
-  return sharp(image, {
-    failOn: "warning",
-    limitInputPixels: 16_000_000,
-    animated: false,
-  })
-    .resize({
-      width: TELEGRAM_SCAN_THUMBNAIL_SIZE,
-      height: TELEGRAM_SCAN_THUMBNAIL_SIZE,
-      fit: "cover",
-      position: "attention",
-      withoutEnlargement: true,
-    })
-    .png()
-    .toBuffer();
 }
 
 interface TelegramUser {
@@ -415,29 +395,24 @@ async function telegramSendPhoto(
 export async function deliverTelegramScanResult(
   scanMessage: TelegramScanMessage,
   replyToMessageId: number | undefined,
-  sendPhoto: (
-    imageUrl: string,
-    caption: string,
-    replyMarkup: TelegramInlineKeyboard,
-    replyToMessageId: number | undefined,
-  ) => Promise<void>,
   sendText: (
     text: string,
     replyMarkup: TelegramInlineKeyboard,
     replyToMessageId: number | undefined,
+    linkPreviewUrl?: string,
   ) => Promise<void>,
 ): Promise<void> {
-  if (scanMessage.imageUrl && scanMessage.text.length <= 1024) {
+  if (scanMessage.imageUrl) {
     try {
-      await sendPhoto(
-        scanMessage.imageUrl,
+      await sendText(
         scanMessage.text,
         scanMessage.replyMarkup,
         replyToMessageId,
+        scanMessage.imageUrl,
       );
       return;
     } catch {
-      // Keep the scan details and controls available when photo delivery fails.
+      // Keep the scan details and controls available without the image preview.
     }
   }
 
@@ -772,41 +747,18 @@ async function pollTelegramUpdates(token: string): Promise<void> {
             await deliverTelegramScanResult(
               scanMessage,
               message.message_id,
-              async (imageUrl, caption, replyMarkup, replyToMessageId) => {
-                const image = await getNormalizedTokenImage(
-                  imageUrl,
-                  result.scan?.symbol ?? "token",
-                );
-                if (!image) {
-                  throw new Error("Token profile image could not be loaded.");
-                }
-                const thumbnail = await createTelegramScanThumbnail(image);
-                try {
-                  await telegramSendPhoto(
-                    token,
-                    message.chat.id,
-                    {
-                      fileName: `${result.scan?.symbol || "token"}.png`,
-                      data: thumbnail,
-                    },
-                    caption,
-                    { replyMarkup, replyToMessageId },
-                  );
-                } catch (err) {
-                  logger.warn(
-                    { error: getSafeTelegramError(err, token) },
-                    "Telegram scan image delivery failed; sending text instead",
-                  );
-                  throw err;
-                }
-              },
-              (text, replyMarkup, replyToMessageId) =>
+              (text, replyMarkup, replyToMessageId, linkPreviewUrl) =>
                 telegramApi(token, "sendMessage", {
                   chat_id: message.chat.id,
                   text,
                   parse_mode: "HTML",
                   reply_markup: replyMarkup,
-                  link_preview_options: { is_disabled: true },
+                  link_preview_options: linkPreviewUrl
+                    ? {
+                        url: linkPreviewUrl,
+                        prefer_small_media: true,
+                      }
+                    : { is_disabled: true },
                   ...(replyToMessageId !== undefined
                     ? {
                         reply_parameters: {

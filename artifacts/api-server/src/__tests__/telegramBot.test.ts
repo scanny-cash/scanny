@@ -1,7 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import sharp from "sharp";
 import {
-  createTelegramScanThumbnail,
   deliverTelegramScanResult,
   formatTelegramScanResult,
   isGroupPayoutWalletCommand,
@@ -149,70 +147,48 @@ describe("Telegram payout wallet privacy", () => {
 });
 
 describe("Telegram scan delivery", () => {
-  it("shrinks coin profile photos to compact square thumbnails", async () => {
-    const source = await sharp({
-      create: {
-        width: 512,
-        height: 384,
-        channels: 3,
-        background: "#4d86c6",
-      },
-    })
-      .png()
-      .toBuffer();
-
-    const thumbnail = await createTelegramScanThumbnail(source);
-    const metadata = await sharp(thumbnail).metadata();
-
-    expect(metadata.width).toBe(128);
-    expect(metadata.height).toBe(128);
-  });
-
-  it("sends the normalized photo and caption as a reply with its controls", async () => {
+  it("requests a small full-quality coin image preview on the reply", async () => {
     const scanMessage = formatTelegramScanResult(makeScan(), undefined, {
       scanId: 25,
       callId: 42,
     });
-    const sendPhoto = vi.fn(async () => {});
     const sendText = vi.fn(async () => {});
 
-    await deliverTelegramScanResult(
-      scanMessage,
-      713,
-      sendPhoto,
-      sendText,
-    );
+    await deliverTelegramScanResult(scanMessage, 713, sendText);
 
-    expect(sendPhoto).toHaveBeenCalledWith(
-      "https://image.solanatracker.io/token.png",
+    expect(sendText).toHaveBeenCalledExactlyOnceWith(
       scanMessage.text,
       scanMessage.replyMarkup,
       713,
+      "https://image.solanatracker.io/token.png",
     );
-    expect(sendText).not.toHaveBeenCalled();
     expect(scanMessage.replyMarkup.inline_keyboard[2]).toEqual([
       { text: "❌", callback_data: "dismiss:25:42" },
     ]);
   });
 
-  it("replies with scan text and keeps buttons when Telegram rejects the photo", async () => {
+  it("falls back to a text-only reply if Telegram rejects the preview", async () => {
     const scanMessage = formatTelegramScanResult(makeScan(), undefined, {
       scanId: 25,
       callId: 42,
     });
-    const sendPhoto = vi.fn(async () => {
+    const sendText = vi.fn(async (_text, _markup, _replyId, previewUrl) => {
+      if (previewUrl) {
       throw new Error("Telegram rejected the photo");
+      }
     });
-    const sendText = vi.fn(async () => {});
 
-    await deliverTelegramScanResult(
-      scanMessage,
+    await deliverTelegramScanResult(scanMessage, 714, sendText);
+
+    expect(sendText).toHaveBeenNthCalledWith(
+      1,
+      scanMessage.text,
+      scanMessage.replyMarkup,
       714,
-      sendPhoto,
-      sendText,
+      "https://image.solanatracker.io/token.png",
     );
-
-    expect(sendText).toHaveBeenCalledWith(
+    expect(sendText).toHaveBeenNthCalledWith(
+      2,
       scanMessage.text,
       scanMessage.replyMarkup,
       714,
@@ -226,13 +202,11 @@ describe("Telegram scan delivery", () => {
     const scanMessage = formatTelegramScanResult(
       makeScan({ imageUrl: "https://untrusted.example/token.png" }),
     );
-    const sendPhoto = vi.fn(async () => {});
     const sendText = vi.fn(async () => {});
 
-    await deliverTelegramScanResult(scanMessage, 715, sendPhoto, sendText);
+    await deliverTelegramScanResult(scanMessage, 715, sendText);
 
     expect(scanMessage.imageUrl).toBeNull();
-    expect(sendPhoto).not.toHaveBeenCalled();
     expect(sendText).toHaveBeenCalledWith(
       scanMessage.text,
       scanMessage.replyMarkup,
