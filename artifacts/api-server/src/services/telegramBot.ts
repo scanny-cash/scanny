@@ -32,7 +32,6 @@ interface TelegramUser {
 
 interface TelegramMessage {
   text?: string;
-  caption?: string;
   message_id?: number;
   from?: TelegramUser;
   chat: { id: number; type: string };
@@ -515,23 +514,6 @@ export async function startTelegramBotIfConfigured(): Promise<void> {
 
   try {
     const me = await telegramApi<TelegramUser>(token, "getMe");
-    try {
-      const botToBotEnabled = await telegramApi<boolean>(
-        token,
-        "setMySettings",
-        { can_communicate_with_bots: true },
-      );
-      if (botToBotEnabled) {
-        logger.info("Telegram bot-to-bot communication enabled for Scanny");
-      } else {
-        logger.warn("Telegram did not enable bot-to-bot communication for Scanny");
-      }
-    } catch (err) {
-      logger.warn(
-        { error: getSafeTelegramError(err, token) },
-        "Could not enable Telegram bot-to-bot communication for Scanny",
-      );
-    }
     telegramBotStatus = {
       connected: true,
       botTag: me.username ?? null,
@@ -699,9 +681,7 @@ async function pollTelegramUpdates(token: string): Promise<void> {
           continue;
         }
         const message = update.message;
-        if (!message) continue;
-        if (message.from?.is_bot) continue;
-        if (!message.text || !message.from) continue;
+        if (!message?.text || message.from?.is_bot) continue;
 
         const input = routePrivateTelegramWalletReply(
           message.text,
