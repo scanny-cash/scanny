@@ -355,6 +355,44 @@ export const certificationAuditLogTable = pgTable("certification_audit_log", {
   createdAt: timestamp("created_at").notNull().defaultNow(),
 });
 
+export const treasuryPaymentNotificationsTable = pgTable(
+  "treasury_payment_notifications",
+  {
+    id: serial("id").primaryKey(),
+    transactionSignature: text("transaction_signature").notNull(),
+    callerId: integer("caller_id")
+      .notNull()
+      .references(() => callersTable.id, { onDelete: "cascade" }),
+    guildId: text("guild_id").notNull(),
+    payoutWallet: text("payout_wallet").notNull(),
+    amountUsd: doublePrecision("amount_usd").notNull(),
+    status: text("status").notNull().default("pending"),
+    attempts: integer("attempts").notNull().default(0),
+    lastError: text("last_error"),
+    nextAttemptAt: timestamp("next_attempt_at").notNull().defaultNow(),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    sentAt: timestamp("sent_at"),
+  },
+  (table) => ({
+    transactionCallerUnique: uniqueIndex(
+      "treasury_payment_notifications_tx_caller_unique",
+    ).on(table.transactionSignature, table.callerId),
+    pendingIndex: index("treasury_payment_notifications_pending_idx").on(
+      table.status,
+      table.createdAt,
+    ),
+  }),
+);
+
+export const treasuryPaymentWatcherStateTable = pgTable(
+  "treasury_payment_watcher_state",
+  {
+    id: text("id").primaryKey(),
+    lastSignature: text("last_signature"),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+);
+
 export const adminAuthChallengesTable = pgTable("admin_auth_challenges", {
   nonce: text("nonce").primaryKey(),
   walletAddress: text("wallet_address").notNull(),

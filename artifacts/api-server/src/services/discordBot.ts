@@ -57,6 +57,7 @@ import {
   updateCallThesisPublicMessage,
   upsertCallThesis,
 } from "./callThesisService";
+import { FEE_COLLECTION_SOLSCAN_URL } from "./treasuryConstants";
 
 export interface BotCommandContext {
   discordUserId: string;
@@ -80,8 +81,6 @@ export interface BotCommandResult {
 
 let activeDiscordClient: Client | null = null;
 export const SCAN_DISMISS_WINDOW_MS = 15_000;
-const FEE_COLLECTION_SOLSCAN_URL =
-  "https://solscan.io/account/J4M4qoNc6DdacdWfjoYqJSBznJTr38S1QD6Kd55XNtDF";
 
 export function canDismissScan(
   messageCreatedAt: number,

@@ -17,10 +17,11 @@ A Solana Discord and Telegram scanner bot with a live caller feed, caller perfor
 
 ## Where things live
 
-- `lib/db/src/schema/index.ts` — PostgreSQL tables for callers, scans, calls, theses, certification, and legacy vault accounting. Legacy vault tables remain unused; no destructive schema drop was applied.
+- `lib/db/src/schema/index.ts` — PostgreSQL tables for callers, scans, calls, theses, certification, legacy vault accounting, and idempotent treasury-payment notifications. Legacy vault tables remain unused; no destructive schema drop was applied.
 - `artifacts/api-server/src/services/solanaScanner.ts` — Live Solana scanner (DexScreener, RugCheck, Solana RPC, Solana Tracker) and Discord embed builder
 - `artifacts/api-server/src/services/certificationEngine.ts` — all-time 10-call / ≥60% net-positive hit-rate gate, leaderboards, and manual admin approval
 - `artifacts/api-server/src/services/monetizationCard.ts` and `certificationNotifications.ts` — monetization welcome card and private Discord/Telegram delivery after admin approval
+- `artifacts/api-server/src/services/treasuryPaymentWatcher.ts` — finalized treasury SOL/USDC/USDT transfer monitoring, payout-wallet matching, and retry-safe private earnings-card delivery
 - `artifacts/api-server/src/services/discordBot.ts` — Live `discord.js` bot commands (`/scan`, `/call`, `/pnl`, `/status`, `/lb`, `/profile`, `/wallet`, `/treasury`, `/help`, `/commands`), auto-CA detection, thesis submission buttons, and private payout-wallet replies; scans and calls count as caller events and can be removed by their author within 15 seconds
 - `artifacts/api-server/src/routes/admin.ts` — One-time Solana sign-in challenges, caller review data, scan snapshots, and certification history
 - `artifacts/api-server/src/services/adminWalletAuth.ts` — allowlisted wallet verification, origin checks, and HttpOnly admin sessions

@@ -2,6 +2,7 @@ import app from "./app";
 import { logger } from "./lib/logger";
 import { startDiscordBotIfConfigured } from "./services/discordBot";
 import { startTelegramBotIfConfigured } from "./services/telegramBot";
+import { startTreasuryPaymentWatcher } from "./services/treasuryPaymentWatcher";
 
 const rawPort = process.env["PORT"];
 
@@ -30,5 +31,8 @@ app.listen(port, (err) => {
   ])
     .catch((bootErr) => {
       logger.error({ err: bootErr }, "Background bootstrap error");
+    })
+    .finally(() => {
+      startTreasuryPaymentWatcher();
     });
 });
