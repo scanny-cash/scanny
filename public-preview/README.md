@@ -11,6 +11,10 @@ Scanny helps communities review Solana contract-address callouts with market dat
 - Follow caller activity and performance history in a live feed.
 - Browse the feed and caller leaderboard from a browser dashboard.
 
+## Caller rewards
+
+Scanny includes a caller rewards program that recognizes eligible caller activity. Reward amounts and account details are not published in this overview.
+
 Scanny presents information and analytics; it does not execute token purchases.
 
 ## Public preview
