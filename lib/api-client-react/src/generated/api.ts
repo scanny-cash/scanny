@@ -30,6 +30,7 @@ import type {
   AdminCertificationResult,
   AdminChallengeRequest,
   AdminChallengeResponse,
+  AdminOperationsResponse,
   AdminRecommendationsResponse,
   AdminSessionResponse,
   AdminVerifyRequest,
@@ -708,6 +709,107 @@ export function useGetAdminRecommendations<TData = Awaited<ReturnType<typeof get
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getGetAdminRecommendationsQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetAdminOperationsStatusUrl = () => {
+
+
+
+
+  return `/api/admin/operations`
+}
+
+/**
+ * @summary Read private application and provider health
+ */
+export const getAdminOperationsStatus = async ( options?: Parameters<typeof customFetch>[1]): Promise<AdminOperationsResponse> => {
+
+  return customFetch<AdminOperationsResponse>(getGetAdminOperationsStatusUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetAdminOperationsStatusQueryKey = () => {
+    return [
+    `/api/admin/operations`
+    ] as const;
+    }
+
+
+export const getGetAdminOperationsStatusQueryOptions = <TData = Awaited<ReturnType<typeof getAdminOperationsStatus>>, TError = ErrorType<ErrorResponse>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminOperationsStatus>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetAdminOperationsStatusQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getAdminOperationsStatus>>> = ({ signal }) => getAdminOperationsStatus({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAdminOperationsStatus>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetAdminOperationsStatusQueryResult = NonNullable<Awaited<ReturnType<typeof getAdminOperationsStatus>>>
+export type GetAdminOperationsStatusQueryError = ErrorType<ErrorResponse>
+
+
+/** @summary Read private application and provider health */
+export function useGetAdminOperationsStatus<TData = Awaited<ReturnType<typeof getAdminOperationsStatus>>, TError = ErrorType<ErrorResponse>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminOperationsStatus>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getAdminOperationsStatus>>,
+          TError,
+          Awaited<ReturnType<typeof getAdminOperationsStatus>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Read private application and provider health */
+export function useGetAdminOperationsStatus<TData = Awaited<ReturnType<typeof getAdminOperationsStatus>>, TError = ErrorType<ErrorResponse>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminOperationsStatus>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getAdminOperationsStatus>>,
+          TError,
+          Awaited<ReturnType<typeof getAdminOperationsStatus>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Read private application and provider health */
+export function useGetAdminOperationsStatus<TData = Awaited<ReturnType<typeof getAdminOperationsStatus>>, TError = ErrorType<ErrorResponse>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminOperationsStatus>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Read private application and provider health */
+export function useGetAdminOperationsStatus<TData = Awaited<ReturnType<typeof getAdminOperationsStatus>>, TError = ErrorType<ErrorResponse>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminOperationsStatus>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetAdminOperationsStatusQueryOptions(options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

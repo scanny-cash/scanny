@@ -1,3 +1,5 @@
+import { recordOperationSignal } from "./operationsHealth";
+
 export interface LiveTokenAnalytics {
   mint: string;
   symbol: string;
@@ -138,6 +140,7 @@ async function fetchJsonWithTimeout<T>(
   url: string,
   options: RequestInit = {},
   timeoutMs = 5500,
+  signalId?: "dexScreener" | "rugCheck",
 ): Promise<T | null> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -151,9 +154,15 @@ async function fetchJsonWithTimeout<T>(
         ...(options.headers ?? {}),
       },
     });
-    if (!res.ok) return null;
-    return (await res.json()) as T;
+    if (!res.ok) {
+      if (signalId) recordOperationSignal(signalId, false, "Provider request failed.");
+      return null;
+    }
+    const data = (await res.json()) as T;
+    if (signalId) recordOperationSignal(signalId, true);
+    return data;
   } catch {
+    if (signalId) recordOperationSignal(signalId, false, "Provider request failed.");
     return null;
   } finally {
     clearTimeout(timer);
@@ -268,14 +277,19 @@ async function fetchSolanaTrackerJson<T>(
       },
     });
     if (!response.ok) {
+      recordOperationSignal("solanaTracker", false, "Provider request failed.");
       return { data: null, error: `HTTP ${response.status}` };
     }
     try {
-      return { data: (await response.json()) as T, error: null };
+      const data = (await response.json()) as T;
+      recordOperationSignal("solanaTracker", true);
+      return { data, error: null };
     } catch {
+      recordOperationSignal("solanaTracker", false, "Provider returned invalid data.");
       return { data: null, error: "invalid JSON response" };
     }
   } catch (error) {
+    recordOperationSignal("solanaTracker", false, "Provider request failed.");
     return {
       data: null,
       error:
@@ -461,10 +475,15 @@ export async function scanSolanaTokenLive(
   const solanaTrackerKey = process.env["SOLANA_TRACKER_API_KEY"]?.trim() ?? "";
   const trackerRequests = solanaTrackerKey
     ? fetchSolanaTrackerScanData(mint, solanaTrackerKey)
-    : Promise.resolve<SolanaTrackerScanResult>({
+    : (recordOperationSignal(
+        "solanaTracker",
+        false,
+        "Solana Tracker credentials are not configured.",
+      ),
+      Promise.resolve<SolanaTrackerScanResult>({
         token: { data: null, error: "API key not configured" },
         holders: { data: null, error: "API key not configured" },
-      });
+      }));
 
   const [
     dexData,
@@ -476,11 +495,13 @@ export async function scanSolanaTokenLive(
       `https://api.dexscreener.com/latest/dex/tokens/${encodeURIComponent(mint)}`,
       {},
       6000,
+      "dexScreener",
     ),
     fetchJsonWithTimeout<RugCheckSummary>(
       `https://api.rugcheck.xyz/v1/tokens/${encodeURIComponent(mint)}/report/summary`,
       {},
       4500,
+      "rugCheck",
     ),
     fetchTop10HolderPctFromRpc(mint),
     trackerRequests,

@@ -35,6 +35,7 @@ import {
 } from "../services/certificationEngine";
 import { notifyCallerMonetized } from "../services/certificationNotifications";
 import { sendManualPayoutCard } from "../services/manualPayoutCardNotifications";
+import { recordOperationSignal } from "../services/operationsHealth";
 
 const router: IRouter = Router();
 
@@ -208,6 +209,11 @@ router.post(
       );
       res.json(SendManualPayoutCardResponse.parse(result));
     } catch (error) {
+      recordOperationSignal(
+        "cardDelivery",
+        false,
+        "One or more earnings-card deliveries failed.",
+      );
       const message =
         error instanceof Error ? error.message : "Payment card could not be prepared";
       req.log.error({ callerId: caller.callerId, err: error }, "Manual payment card failed");

@@ -5,6 +5,7 @@ import { sendDiscordManualPayoutCard } from "./discordBot";
 import { sendTelegramManualPayoutCard } from "./telegramBot";
 import { generateEarningsCardImage } from "./pnlCard";
 import { getTelegramAvatarDataUri } from "./telegramAvatar";
+import { recordOperationSignal } from "./operationsHealth";
 
 export type ManualPayoutCardDelivery = {
   status: "sent" | "partial" | "failed";
@@ -132,5 +133,10 @@ export async function sendManualPayoutCard(input: {
     .filter((part): part is string => Boolean(part))
     .join(". ");
 
+  recordOperationSignal(
+    "cardDelivery",
+    status === "sent",
+    status === "sent" ? null : "One or more earnings-card deliveries failed.",
+  );
   return { status, privateSent, serverSent, message };
 }

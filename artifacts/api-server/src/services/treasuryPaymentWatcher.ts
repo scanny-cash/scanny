@@ -7,6 +7,7 @@ import {
   treasuryPaymentWatcherStateTable,
 } from "@workspace/db/schema";
 import { logger } from "../lib/logger";
+import { recordOperationSignal } from "./operationsHealth";
 import type { GroupCaller } from "./callerGroupService";
 import { sendManualPayoutCard } from "./manualPayoutCardNotifications";
 import { TREASURY_WALLET_ADDRESS } from "./treasuryConstants";
@@ -656,6 +657,7 @@ export async function pollTreasuryPaymentsOnce(): Promise<void> {
         "Treasury payout watcher initialized at the current chain position",
       );
       await sendPendingEarningsCards();
+      recordOperationSignal("treasuryWatcher", true);
       return;
     }
 
@@ -695,6 +697,14 @@ export async function pollTreasuryPaymentsOnce(): Promise<void> {
       await updateWatcherCursor(entry.signature);
     }
     await sendPendingEarningsCards();
+    recordOperationSignal("treasuryWatcher", true);
+  } catch (error) {
+    recordOperationSignal(
+      "treasuryWatcher",
+      false,
+      "Treasury watcher polling failed.",
+    );
+    throw error;
   } finally {
     polling = false;
   }

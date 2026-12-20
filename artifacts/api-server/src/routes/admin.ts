@@ -1,11 +1,15 @@
 import { Router, type IRouter } from "express";
 import { and, desc, eq, gte, gt, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { db } from "@workspace/db";
-import { GetAdminRecommendationsResponse } from "@workspace/api-zod";
+import {
+  GetAdminOperationsStatusResponse,
+  GetAdminRecommendationsResponse,
+} from "@workspace/api-zod";
 import {
   adminAuthChallengesTable,
   callsTable,
   certificationAuditLogTable,
+  treasuryPaymentNotificationsTable,
   tokenScansTable,
 } from "@workspace/db/schema";
 import { getGroupCallerByProfileId } from "../services/callerGroupService";
@@ -30,6 +34,12 @@ import {
   buildBuyCallRecommendations,
   selectMonetizationCandidates,
 } from "../services/recommendations";
+import { getDiscordBotStatus } from "../services/discordBot";
+import { getTelegramBotStatus } from "../services/telegramBot";
+import {
+  getOperationSignal,
+  resolveOperationSignalStatus,
+} from "../services/operationsHealth";
 
 const router: IRouter = Router();
 
@@ -287,6 +297,88 @@ router.get(
 );
 
 router.get(
+  "/admin/operations",
+  requireAdminWallet,
+  async (_req, res): Promise<void> => {
+    const checkedAt = new Date();
+    const [databaseCheck, rpcCheck, deliverySummary] = await Promise.all([
+      checkDatabaseHealth(),
+      checkSolanaRpcHealth(),
+      getCardDeliverySummary(),
+    ]);
+
+    const discord = getDiscordBotStatus();
+    const telegram = getTelegramBotStatus();
+    const discordSignal = getOperationSignal("discord");
+    const telegramSignal = getOperationSignal("telegram");
+    const systems = [
+      {
+        id: "api",
+        label: "API process",
+        status: "healthy",
+        checkedAt,
+        lastSuccessAt: checkedAt,
+        lastError: null,
+        nextAction: null,
+        detail: `${Math.max(0, Math.floor(process.uptime()))} seconds uptime`,
+      },
+      databaseCheck,
+      {
+        id: "discord",
+        label: "Discord bot",
+        status: discord.connected ? "healthy" : "offline",
+        checkedAt,
+        lastSuccessAt: discordSignal?.lastSuccessAt ?? null,
+        lastError: discord.connected
+          ? null
+          : "Discord bot is not connected.",
+        nextAction: discord.connected
+          ? null
+          : process.env["DISCORD_BOT_TOKEN"]
+            ? "Check the bot connection and Discord service."
+            : "Configure the Discord bot and restart the API service.",
+        detail: discord.connected
+          ? `Connected to ${discord.guildCount} servers`
+          : "No active Discord connection",
+      },
+      {
+        id: "telegram",
+        label: "Telegram bot",
+        status: telegram.connected ? "healthy" : "offline",
+        checkedAt,
+        lastSuccessAt: telegramSignal?.lastSuccessAt ?? null,
+        lastError: telegram.connected
+          ? null
+          : "Telegram bot is not connected.",
+        nextAction: telegram.connected
+          ? null
+          : process.env["TELEGRAM_BOT_TOKEN"]
+            ? "Check the bot connection and Telegram service."
+            : "Configure the Telegram bot and restart the API service.",
+        detail: telegram.connected
+          ? "Bot polling is active"
+          : "No active Telegram connection",
+      },
+      rpcCheck,
+      providerSystem("dexScreener", "DexScreener"),
+      providerSystem("rugCheck", "RugCheck"),
+      providerSystem("solanaTracker", "Solana Tracker"),
+      providerSystem("chartData", "Chart data"),
+      providerSystem("treasuryWatcher", "Treasury watcher", 2 * 60_000),
+      deliverySummary,
+    ];
+
+    res.json(
+      GetAdminOperationsStatusResponse.parse({
+        checkedAt,
+        processUptimeSeconds: Math.max(0, Math.floor(process.uptime())),
+        systems,
+      }),
+    );
+  },
+);
+
+router.get(
   "/admin/callers/:id",
   requireAdminWallet,
   async (req, res): Promise<void> => {
@@ -377,5 +469,204 @@ router.get(
     });
   },
 );
+
+function providerSystem(
+  id:
+    | "dexScreener"
+    | "rugCheck"
+    | "solanaTracker"
+    | "chartData"
+    | "treasuryWatcher",
+  label: string,
+  staleAfterMs?: number,
+) {
+  const signal = getOperationSignal(id);
+  const status = resolveOperationSignalStatus(
+    signal,
+    Date.now(),
+    staleAfterMs,
+  );
+  const actionByStatus = {
+    healthy: null,
+    degraded: "Check the provider response and its configuration.",
+    offline: "Check the provider connection and configuration.",
+    stale: "Trigger normal app activity to refresh this health sample.",
+    unknown: "No health sample is available yet; wait for normal app activity.",
+  } as const;
+  return {
+    id,
+    label,
+    status,
+    checkedAt: signal?.checkedAt ?? null,
+    lastSuccessAt: signal?.lastSuccessAt ?? null,
+    lastError: signal?.error ?? null,
+    nextAction: actionByStatus[status],
+    detail: signal
+      ? status === "healthy"
+        ? "Recent provider request succeeded"
+        : "Based on recent application activity"
+      : "No provider requests observed in this process",
+  };
+}
+
+async function checkDatabaseHealth() {
+  const checkedAt = new Date();
+  try {
+    await withTimeout(db.execute(sql`select 1`), 2500);
+    return {
+      id: "database",
+      label: "Database",
+      status: "healthy",
+      checkedAt,
+      lastSuccessAt: checkedAt,
+      lastError: null,
+      nextAction: null,
+      detail: "Connectivity check succeeded",
+    };
+  } catch {
+    return {
+      id: "database",
+      label: "Database",
+      status: "degraded",
+      checkedAt,
+      lastSuccessAt: null,
+      lastError: "Database connectivity check failed.",
+      nextAction: "Check database availability and connection settings.",
+      detail: "The database did not respond to the health check",
+    };
+  }
+}
+
+async function checkSolanaRpcHealth() {
+  const checkedAt = new Date();
+  try {
+    const response = await fetch(
+      process.env["SOLANA_RPC_URL"] || "https://api.mainnet-beta.solana.com",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "getHealth",
+        }),
+        redirect: "error",
+        signal: AbortSignal.timeout(3500),
+      },
+    );
+    const payload = (await response.json()) as {
+      result?: unknown;
+      error?: unknown;
+    };
+    if (!response.ok || payload.result !== "ok" || payload.error) {
+      throw new Error("RPC health check did not return ok.");
+    }
+    return {
+      id: "solanaRpc",
+      label: "Solana RPC",
+      status: "healthy",
+      checkedAt,
+      lastSuccessAt: checkedAt,
+      lastError: null,
+      nextAction: null,
+      detail: "RPC getHealth check succeeded",
+    };
+  } catch {
+    return {
+      id: "solanaRpc",
+      label: "Solana RPC",
+      status: "degraded",
+      checkedAt,
+      lastSuccessAt: null,
+      lastError: "Solana RPC health check failed.",
+      nextAction: "Check the configured Solana RPC endpoint.",
+      detail: "The bounded RPC health check did not succeed",
+    };
+  }
+}
+
+async function getCardDeliverySummary() {
+  const checkedAt = new Date();
+  const signal = getOperationSignal("cardDelivery");
+  try {
+    const query = db
+      .select({
+        pendingFailures: sql<number>`count(*) filter (where ${treasuryPaymentNotificationsTable.status} = 'pending' and ${treasuryPaymentNotificationsTable.attempts} > 0)::int`,
+        total: sql<number>`count(*)::int`,
+        lastSentAt: sql<Date | null>`max(${treasuryPaymentNotificationsTable.sentAt})`,
+      })
+      .from(treasuryPaymentNotificationsTable);
+    const [summary] = await withTimeout(Promise.resolve(query), 2500);
+    const failures = Number(summary?.pendingFailures ?? 0);
+    const total = Number(summary?.total ?? 0);
+    const status =
+      failures > 0
+        ? "degraded"
+        : signal
+          ? resolveOperationSignalStatus(signal)
+          : total > 0
+            ? "healthy"
+            : "unknown";
+    return {
+      id: "cardDelivery",
+      label: "Card delivery",
+      status,
+      checkedAt,
+      lastSuccessAt: summary?.lastSentAt ?? signal?.lastSuccessAt ?? null,
+      lastError:
+        failures > 0
+          ? `${failures} earnings-card delivery${failures === 1 ? "" : "ies"} need attention.`
+          : signal?.error ?? null,
+      nextAction:
+        failures > 0
+          ? "Review pending earnings-card delivery retries."
+          : status === "degraded"
+            ? "Check the most recent earnings-card delivery."
+            : status === "stale"
+              ? "Review a recent earnings-card delivery to refresh this status."
+              : status === "unknown"
+            ? "No treasury earnings-card delivery has been recorded yet."
+            : null,
+      detail:
+        failures > 0
+          ? `${failures} pending delivery${failures === 1 ? "" : "ies"} with failed attempts`
+          : status === "degraded"
+            ? "A recent earnings-card delivery did not complete"
+          : total > 0
+            ? "No pending delivery failures"
+            : "No delivery history is available",
+    };
+  } catch {
+    return {
+      id: "cardDelivery",
+      label: "Card delivery",
+      status: "unknown",
+      checkedAt,
+      lastSuccessAt: null,
+      lastError: null,
+      nextAction: "Card delivery history could not be checked.",
+      detail: "Delivery telemetry is unavailable",
+    };
+  }
+}
+
+function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(
+      () => reject(new Error("Health check timed out.")),
+      timeoutMs,
+    );
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error: unknown) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}
 
 export default router;

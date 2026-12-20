@@ -188,6 +188,29 @@ export const GetAdminRecommendationsResponse = zod.object({
 
 
 /**
+ * @summary Read private application and provider health
+ */
+export const getAdminOperationsStatusResponseProcessUptimeSecondsMin = 0;
+
+
+
+export const GetAdminOperationsStatusResponse = zod.object({
+  "checkedAt": zod.coerce.date(),
+  "processUptimeSeconds": zod.int().min(getAdminOperationsStatusResponseProcessUptimeSecondsMin),
+  "systems": zod.array(zod.object({
+  "id": zod.enum(['api', 'database', 'discord', 'telegram', 'solanaRpc', 'dexScreener', 'rugCheck', 'solanaTracker', 'chartData', 'treasuryWatcher', 'cardDelivery']),
+  "label": zod.string(),
+  "status": zod.enum(['healthy', 'degraded', 'offline', 'stale', 'unknown']),
+  "checkedAt": zod.coerce.date().nullable(),
+  "lastSuccessAt": zod.coerce.date().nullable(),
+  "lastError": zod.string().nullable(),
+  "nextAction": zod.string().nullable(),
+  "detail": zod.string()
+}))
+})
+
+
+/**
  * @summary Read caller calls, scan snapshots, and audit history
  */
 export const GetAdminCallerDetailsParams = zod.object({

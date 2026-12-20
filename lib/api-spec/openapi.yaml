@@ -164,6 +164,26 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /admin/operations:
+    get:
+      operationId: getAdminOperationsStatus
+      tags: [admin]
+      summary: Read private application and provider health
+      security:
+        - adminCookie: []
+      responses:
+        "200":
+          description: Normalized operational status without sensitive identifiers
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminOperationsResponse"
+        "401":
+          description: Admin session required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /admin/callers/{id}:
     get:
       operationId: getAdminCallerDetails
@@ -650,6 +670,63 @@ components:
           items:
             $ref: "#/components/schemas/AdminBuyCallRecommendation"
       required: [monetizationCandidates, buyCallRecommendations]
+    AdminOperationsResponse:
+      type: object
+      properties:
+        checkedAt:
+          type: string
+          format: date-time
+        processUptimeSeconds:
+          type: integer
+          minimum: 0
+        systems:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminOperationSystem"
+      required: [checkedAt, processUptimeSeconds, systems]
+    AdminOperationSystem:
+      type: object
+      properties:
+        id:
+          type: string
+          enum:
+            - api
+            - database
+            - discord
+            - telegram
+            - solanaRpc
+            - dexScreener
+            - rugCheck
+            - solanaTracker
+            - chartData
+            - treasuryWatcher
+            - cardDelivery
+        label:
+          type: string
+        status:
+          type: string
+          enum: [healthy, degraded, offline, stale, unknown]
+        checkedAt:
+          type: [string, "null"]
+          format: date-time
+        lastSuccessAt:
+          type: [string, "null"]
+          format: date-time
+        lastError:
+          type: [string, "null"]
+        nextAction:
+          type: [string, "null"]
+        detail:
+          type: string
+      required:
+        - id
+        - label
+        - status
+        - checkedAt
+        - lastSuccessAt
+        - lastError
+        - nextAction
+        - detail
     AdminCall:
       type: object
       properties:

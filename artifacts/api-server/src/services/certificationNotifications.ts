@@ -2,6 +2,7 @@ import { and, desc, eq } from "drizzle-orm";
 import { db } from "@workspace/db";
 import { callsTable, type Call } from "@workspace/db/schema";
 import { logger } from "../lib/logger";
+import { recordOperationSignal } from "./operationsHealth";
 import type { GroupCaller } from "./callerGroupService";
 import {
   sendDiscordMonetizationAnnouncement,
@@ -112,6 +113,11 @@ export async function notifyCallerMonetized(
         : null,
     });
   } catch {
+    recordOperationSignal(
+      "cardDelivery",
+      false,
+      "One or more card or notification deliveries failed.",
+    );
     logger.warn(
       { callerId: caller.id, platform },
       "Caller monetization welcome card could not be rendered",
@@ -187,6 +193,13 @@ export async function notifyCallerMonetized(
       : hasAnyDelivery
         ? "partial"
         : "failed";
+  recordOperationSignal(
+    "cardDelivery",
+    status === "sent",
+    status === "sent"
+      ? null
+      : "One or more card or notification deliveries failed.",
+  );
 
   const privateFallback =
     platform === "telegram"

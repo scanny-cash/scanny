@@ -207,6 +207,56 @@ export interface AdminRecommendationsResponse {
   buyCallRecommendations: AdminBuyCallRecommendation[];
 }
 
+export type AdminOperationSystemId = typeof AdminOperationSystemId[keyof typeof AdminOperationSystemId];
+
+
+export const AdminOperationSystemId = {
+  api: 'api',
+  database: 'database',
+  discord: 'discord',
+  telegram: 'telegram',
+  solanaRpc: 'solanaRpc',
+  dexScreener: 'dexScreener',
+  rugCheck: 'rugCheck',
+  solanaTracker: 'solanaTracker',
+  chartData: 'chartData',
+  treasuryWatcher: 'treasuryWatcher',
+  cardDelivery: 'cardDelivery',
+} as const;
+
+export type AdminOperationSystemStatus = typeof AdminOperationSystemStatus[keyof typeof AdminOperationSystemStatus];
+
+
+export const AdminOperationSystemStatus = {
+  healthy: 'healthy',
+  degraded: 'degraded',
+  offline: 'offline',
+  stale: 'stale',
+  unknown: 'unknown',
+} as const;
+
+export interface AdminOperationSystem {
+  id: AdminOperationSystemId;
+  label: string;
+  status: AdminOperationSystemStatus;
+  /** @nullable */
+  checkedAt: string | null;
+  /** @nullable */
+  lastSuccessAt: string | null;
+  /** @nullable */
+  lastError: string | null;
+  /** @nullable */
+  nextAction: string | null;
+  detail: string;
+}
+
+export interface AdminOperationsResponse {
+  checkedAt: string;
+  /** @minimum 0 */
+  processUptimeSeconds: number;
+  systems: AdminOperationSystem[];
+}
+
 export interface AdminCall {
   id: number;
   callerId: number;

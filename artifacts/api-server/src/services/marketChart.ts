@@ -1,3 +1,5 @@
+import { recordOperationSignal } from "./operationsHealth";
+
 export interface PnlChartCandle {
   timeSec: number;
   open: number;
@@ -91,10 +93,20 @@ async function fetchSolanaTrackerChartCandles(
       redirect: "error",
       signal: AbortSignal.timeout(4500),
     });
-    if (!response.ok) return [];
+    if (!response.ok) {
+      recordOperationSignal("chartData", false, "Chart provider request failed.");
+      return [];
+    }
     const payload = (await response.json()) as SolanaTrackerChartResponse;
-    return parseSolanaTrackerCandles(payload);
+    const candles = parseSolanaTrackerCandles(payload);
+    recordOperationSignal(
+      "chartData",
+      candles.length > 0,
+      candles.length > 0 ? null : "Chart provider returned no usable data.",
+    );
+    return candles;
   } catch {
+    recordOperationSignal("chartData", false, "Chart provider request failed.");
     return [];
   }
 }

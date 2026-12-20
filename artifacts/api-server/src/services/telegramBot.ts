@@ -1,4 +1,5 @@
 import { logger } from "../lib/logger";
+import { recordOperationSignal } from "./operationsHealth";
 import { db } from "@workspace/db";
 import { callersTable, tokenScansTable } from "@workspace/db/schema";
 import { eq } from "drizzle-orm";
@@ -93,6 +94,7 @@ async function telegramApi<T>(
       signal: AbortSignal.timeout(35_000),
     });
   } catch (err) {
+    recordOperationSignal("telegram", false, "Telegram API request failed.");
     const message = err instanceof Error ? err.message : "Network request failed";
     throw new Error(
       message
@@ -103,11 +105,13 @@ async function telegramApi<T>(
 
   const payload = (await response.json()) as TelegramApiResponse<T>;
   if (!response.ok || !payload.ok) {
+    recordOperationSignal("telegram", false, "Telegram API rejected a request.");
     throw new TelegramApiError(
       `Telegram API ${method} failed: ${payload.description ?? `HTTP ${response.status}`}`,
       response.status || 400,
     );
   }
+  recordOperationSignal("telegram", true);
   return payload.result;
 }
 
@@ -478,8 +482,9 @@ export async function startTelegramBotIfConfigured(): Promise<void> {
     telegramBotStatus = {
       connected: false,
       botTag: null,
-      lastError: message,
+      lastError: "Telegram connection could not be established.",
     };
+    recordOperationSignal("telegram", false, "Telegram connection could not be established.");
     logger.error({ error: message }, "Telegram bot failed to connect");
   }
 }
@@ -748,6 +753,7 @@ async function pollTelegramUpdates(token: string): Promise<void> {
       ) {
         telegramBotStatus.connected = false;
         logger.error({ error: message }, "Telegram bot polling stopped");
+          recordOperationSignal("telegram", false, "Telegram polling stopped.");
         return;
       }
       logger.warn({ error: message }, "Telegram update polling failed");

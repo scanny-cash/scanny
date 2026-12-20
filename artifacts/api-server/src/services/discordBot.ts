@@ -46,6 +46,7 @@ import {
   syncCallerEligibility,
 } from "./certificationEngine";
 import { logger } from "../lib/logger";
+import { recordOperationSignal } from "./operationsHealth";
 import { generatePnlCardImage } from "./pnlCard";
 import {
   getPeakMarketCapWithinInterval,
@@ -1823,6 +1824,7 @@ export async function startDiscordBotIfConfigured(): Promise<void> {
         guildCount: readyClient.guilds.cache.size,
         lastError: null,
       };
+      recordOperationSignal("discord", true);
       logger.info(
         { botTag: readyClient.user.tag, guilds: readyClient.guilds.cache.size },
         "Discord bot connected",
@@ -1837,6 +1839,24 @@ export async function startDiscordBotIfConfigured(): Promise<void> {
       } catch (err) {
         logger.error({ err }, "Failed to register Discord slash commands");
       }
+    });
+    client.on("shardDisconnect", () => {
+      botStatus = {
+        ...botStatus,
+        connected: false,
+        mode: "offline",
+        lastError: "Discord connection was interrupted.",
+      };
+      recordOperationSignal("discord", false, "Discord connection was interrupted.");
+    });
+    client.on("shardResume", () => {
+      botStatus = {
+        ...botStatus,
+        connected: true,
+        mode: "live_discord",
+        lastError: null,
+      };
+      recordOperationSignal("discord", true);
     });
 
     client.on("interactionCreate", async (interaction) => {
@@ -1944,8 +1964,9 @@ export async function startDiscordBotIfConfigured(): Promise<void> {
       mode: "offline",
       botTag: null,
       guildCount: 0,
-      lastError: err instanceof Error ? err.message : String(err),
+      lastError: "Discord connection could not be established.",
     };
+    recordOperationSignal("discord", false, "Discord connection could not be established.");
     logger.error({ err }, "Discord bot failed to connect and is offline.");
   }
 }

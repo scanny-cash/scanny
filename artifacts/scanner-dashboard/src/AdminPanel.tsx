@@ -3,12 +3,14 @@ import { useQueryClient } from "@tanstack/react-query";
 import {
   getGetAdminCallerDetailsQueryKey,
   getGetAdminCallersQueryKey,
+  getGetAdminOperationsStatusQueryKey,
   getGetAdminRecommendationsQueryKey,
   getGetAdminWalletSessionQueryKey,
   useCertifyCaller,
   useCreateAdminWalletChallenge,
   useGetAdminCallerDetails,
   useGetAdminCallers,
+  useGetAdminOperationsStatus,
   useGetAdminRecommendations,
   useGetAdminWalletSession,
   useLogoutAdminWalletSession,
@@ -34,6 +36,7 @@ import {
   X,
 } from "lucide-react";
 import CopyAddressButton from "./CopyAddressButton";
+import OperationsPanel from "./OperationsPanel";
 
 type SolanaProvider = {
   isPhantom?: boolean;
@@ -152,6 +155,7 @@ function SectionHeading({
 
 export default function AdminPanel() {
   const queryClient = useQueryClient();
+  const [adminView, setAdminView] = useState<"callers" | "operations">("callers");
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [reason, setReason] = useState("");
   const [authError, setAuthError] = useState<string | null>(null);
@@ -188,6 +192,14 @@ export default function AdminPanel() {
       refetchInterval: 30_000,
     },
   });
+  const operations = useGetAdminOperationsStatus({
+    query: {
+      enabled: isAuthenticated && adminView === "operations",
+      queryKey: getGetAdminOperationsStatusQueryKey(),
+      retry: false,
+      refetchInterval: 30_000,
+    },
+  });
   const activeId = selectedId ?? callers.data?.entries[0]?.caller.id ?? 0;
   const details = useGetAdminCallerDetails(activeId, {
     query: {
@@ -204,7 +216,8 @@ export default function AdminPanel() {
   const accessExpired =
     isUnauthorized(callers.error) ||
     isUnauthorized(details.error) ||
-    isUnauthorized(recommendations.error);
+    isUnauthorized(recommendations.error) ||
+    isUnauthorized(operations.error);
 
   useEffect(() => {
     if (!accessExpired) return;
@@ -215,7 +228,8 @@ export default function AdminPanel() {
     queryClient.removeQueries({
       predicate: (query) =>
         String(query.queryKey[0]).startsWith("/api/admin/callers") ||
-        String(query.queryKey[0]) === "/api/admin/recommendations",
+        String(query.queryKey[0]) === "/api/admin/recommendations" ||
+        String(query.queryKey[0]) === "/api/admin/operations",
     });
   }, [accessExpired, queryClient]);
 
@@ -277,7 +291,8 @@ export default function AdminPanel() {
       queryClient.removeQueries({
         predicate: (query) =>
           String(query.queryKey[0]).startsWith("/api/admin/callers") ||
-          String(query.queryKey[0]) === "/api/admin/recommendations",
+          String(query.queryKey[0]) === "/api/admin/recommendations" ||
+          String(query.queryKey[0]) === "/api/admin/operations",
       });
     } catch (error) {
       setAuthError(error instanceof Error ? error.message : "Logout failed.");
@@ -444,7 +459,7 @@ export default function AdminPanel() {
     );
   }
 
-  if (!isAuthenticated) {
+  if (!isAuthenticated || accessExpired) {
     const providerAvailable = Boolean(window.phantom?.solana ?? window.solana);
     return (
       <section className="mt-6 grid gap-5 lg:grid-cols-[minmax(0,1fr)_340px]" data-testid="admin-signin">
@@ -564,6 +579,53 @@ export default function AdminPanel() {
         </div>
       )}
 
+      <div
+        className="flex flex-wrap items-center gap-2 border-b border-slate-800 pb-3"
+        role="tablist"
+        aria-label="Caller Admin sections"
+        data-testid="admin-view-switcher"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={adminView === "callers"}
+          data-testid="tab-caller-administration"
+          onClick={() => setAdminView("callers")}
+          className={`rounded-lg border px-3.5 py-2 text-xs font-medium transition ${
+            adminView === "callers"
+              ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-200"
+              : "border-transparent text-slate-400 hover:bg-slate-800/60 hover:text-slate-200"
+          }`}
+        >
+          Caller administration
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={adminView === "operations"}
+          data-testid="tab-operations"
+          onClick={() => setAdminView("operations")}
+          className={`inline-flex items-center gap-2 rounded-lg border px-3.5 py-2 text-xs font-medium transition ${
+            adminView === "operations"
+              ? "border-cyan-500/35 bg-cyan-500/10 text-cyan-200"
+              : "border-transparent text-slate-400 hover:bg-slate-800/60 hover:text-slate-200"
+          }`}
+        >
+          Operations
+          <span className="h-1.5 w-1.5 rounded-full bg-cyan-400" />
+        </button>
+      </div>
+
+      {adminView === "operations" ? (
+        <OperationsPanel
+          data={operations.data}
+          isLoading={operations.isLoading}
+          isError={operations.isError}
+          isFetching={operations.isFetching}
+          refetch={() => operations.refetch()}
+        />
+      ) : (
+      <>
       {certificationFeedback && (
         <div
           role="status"
@@ -1167,6 +1229,8 @@ export default function AdminPanel() {
             )}
           </div>
         </div>
+      )}
+      </>
       )}
     </section>
   );
