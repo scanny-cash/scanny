@@ -715,6 +715,7 @@ async function beginTelegramRelayTest(
     timeout: setTimeout(() => {
       if (pendingTelegramRelayTests.get(targetChatId) !== pending) return;
       pendingTelegramRelayTests.delete(targetChatId);
+      logger.warn("Phanes did not reply to relayed CA within the timeout");
       void telegramApi(token, "sendMessage", {
         chat_id: sourceChatId,
         text: "Phanes didn't reply to the relay test. Check that Scanny and Phanes are in the group and Bot-to-Bot Communication Mode is enabled.",
@@ -733,12 +734,16 @@ async function beginTelegramRelayTest(
     const phanesUsername = process.env["TELEGRAM_PHANES_BOT_USERNAME"]
       ?.trim()
       .replace(/^@/, "");
-    const text = phanesUsername ? `@${phanesUsername} ${mint}` : mint;
+    const text = phanesUsername ? `${mint} @${phanesUsername}` : mint;
     await telegramApi(token, "sendMessage", {
       chat_id: targetChatId,
       text,
       disable_web_page_preview: true,
     });
+    logger.info(
+      { phanesMentionIncluded: Boolean(phanesUsername) },
+      "CA forwarded to Phanes group",
+    );
     await telegramApi(token, "sendMessage", {
       chat_id: sourceChatId,
       text: "CA sent to Phanes. I’ll copy its first reply back here.",
@@ -770,6 +775,7 @@ async function relayPhanesReplyToSource(
     return;
   }
 
+  logger.info("Phanes replied to relayed CA; forwarding response");
   clearTimeout(pending.timeout);
   pendingTelegramRelayTests.delete(message.chat.id);
 
