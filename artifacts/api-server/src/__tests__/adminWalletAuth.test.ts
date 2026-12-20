@@ -223,6 +223,20 @@ describe("Solana admin wallet authentication", () => {
         },
       );
       expect(unauthorizedExceptionCertification.status).toBe(401);
+      const unauthorizedManualPayoutCard = await fetch(
+        `${baseUrl}/callers/1/manual-payout-card`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json", origin },
+          body: JSON.stringify({
+            amountUsd: 12.5,
+            confirmedTransferSent: true,
+            sendPrivate: true,
+            sendServer: true,
+          }),
+        },
+      );
+      expect(unauthorizedManualPayoutCard.status).toBe(401);
 
       const rejectedOrigin = await fetch(
         `${baseUrl}/admin/auth/challenge`,
@@ -306,6 +320,24 @@ describe("Solana admin wallet authentication", () => {
         headers: { cookie: cookie! },
       });
       expect(protectedDetail.status).toBe(200);
+      const unconfirmedManualPayoutCard = await fetch(
+        `${baseUrl}/callers/${testGroupProfile.id}/manual-payout-card`,
+        {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            origin,
+            cookie: cookie!,
+          },
+          body: JSON.stringify({
+            amountUsd: 12.5,
+            confirmedTransferSent: false,
+            sendPrivate: true,
+            sendServer: true,
+          }),
+        },
+      );
+      expect(unconfirmedManualPayoutCard.status).toBe(400);
 
       const approvalResponse = await fetch(
         `${baseUrl}/callers/${testGroupProfile.id}/certify`,

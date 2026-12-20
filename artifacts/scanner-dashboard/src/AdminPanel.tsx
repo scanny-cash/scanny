@@ -10,6 +10,7 @@ import {
   useGetAdminCallers,
   useGetAdminWalletSession,
   useLogoutAdminWalletSession,
+  useSendManualPayoutCard,
   useVerifyAdminWalletSignature,
 } from "@workspace/api-client-react";
 import {
@@ -159,6 +160,14 @@ export default function AdminPanel() {
   } | null>(null);
   const [signingIn, setSigningIn] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [manualPayoutAmount, setManualPayoutAmount] = useState("");
+  const [manualPayoutConfirmed, setManualPayoutConfirmed] = useState(false);
+  const [sendPayoutPrivate, setSendPayoutPrivate] = useState(true);
+  const [sendPayoutServer, setSendPayoutServer] = useState(true);
+  const [manualPayoutFeedback, setManualPayoutFeedback] = useState<{
+    kind: "success" | "warning";
+    message: string;
+  } | null>(null);
 
   const session = useGetAdminWalletSession({
     query: { queryKey: getGetAdminWalletSessionQueryKey(), retry: false },
@@ -183,6 +192,7 @@ export default function AdminPanel() {
   const verify = useVerifyAdminWalletSignature();
   const logout = useLogoutAdminWalletSession();
   const certify = useCertifyCaller();
+  const manualPayoutCard = useSendManualPayoutCard();
   const accessExpired = isUnauthorized(callers.error) || isUnauthorized(details.error);
 
   useEffect(() => {
@@ -196,6 +206,14 @@ export default function AdminPanel() {
         String(query.queryKey[0]).startsWith("/api/admin/callers"),
     });
   }, [accessExpired, queryClient]);
+
+  useEffect(() => {
+    setManualPayoutAmount("");
+    setManualPayoutConfirmed(false);
+    setSendPayoutPrivate(true);
+    setSendPayoutServer(true);
+    setManualPayoutFeedback(null);
+  }, [activeId]);
 
   async function signIn() {
     setAuthError(null);
@@ -302,6 +320,78 @@ export default function AdminPanel() {
       ]);
     } catch (error) {
       setAuthError(error instanceof Error ? error.message : "Certification update failed.");
+    }
+  }
+
+  async function sendManualPaymentCard() {
+    if (!details.data) return;
+    const amountUsd = Number(manualPayoutAmount);
+    if (!Number.isFinite(amountUsd) || amountUsd < 0.01) {
+      setManualPayoutFeedback({
+        kind: "warning",
+        message: "Enter a valid amount of at least $0.01.",
+      });
+      return;
+    }
+    if (!manualPayoutConfirmed) {
+      setManualPayoutFeedback({
+        kind: "warning",
+        message: "Confirm that the transfer has already been sent.",
+      });
+      return;
+    }
+    if (!sendPayoutPrivate && !sendPayoutServer) {
+      setManualPayoutFeedback({
+        kind: "warning",
+        message: "Select at least one delivery destination.",
+      });
+      return;
+    }
+
+    const destinationLabel = [
+      sendPayoutPrivate ? "private DM" : null,
+      sendPayoutServer ? "original call chat" : null,
+    ]
+      .filter(Boolean)
+      .join(" and ");
+    if (
+      !window.confirm(
+        `Confirm the transfer was already sent. Send a $${amountUsd.toFixed(2)} payment card to @${details.data.caller.username} in the ${destinationLabel}?`,
+      )
+    ) {
+      return;
+    }
+
+    setManualPayoutFeedback(null);
+    try {
+      const result = await manualPayoutCard.mutateAsync({
+        id: details.data.caller.id,
+        data: {
+          amountUsd: Math.round(amountUsd * 100) / 100,
+          confirmedTransferSent: true,
+          sendPrivate: sendPayoutPrivate,
+          sendServer: sendPayoutServer,
+        },
+      });
+      setManualPayoutFeedback({
+        kind: result.status === "sent" ? "success" : "warning",
+        message: result.message,
+      });
+      if (result.status === "sent") {
+        setManualPayoutAmount("");
+        setManualPayoutConfirmed(false);
+        setSendPayoutPrivate(true);
+        setSendPayoutServer(true);
+      } else {
+        setSendPayoutPrivate(sendPayoutPrivate && !result.privateSent);
+        setSendPayoutServer(sendPayoutServer && !result.serverSent);
+      }
+    } catch (error) {
+      setManualPayoutFeedback({
+        kind: "warning",
+        message:
+          error instanceof Error ? error.message : "The payment card could not be sent.",
+      });
     }
   }
 
@@ -766,6 +856,83 @@ export default function AdminPanel() {
                           ))}
                         </div>
                       ) : <p className="rounded-lg border border-dashed border-slate-800 p-5 text-center text-xs text-slate-500">No payouts on record.</p>}
+                    </div>
+                    <div className={`${panel} p-4 sm:p-5`}>
+                      <SectionHeading eyebrow="Manual payment" title="Send a payment card" />
+                      <p className="mb-4 text-[11px] leading-5 text-slate-400">
+                        This sends a card only; it does not transfer funds. Use it after the payment has already been sent.
+                      </p>
+                      <label htmlFor="manual-payout-amount" className="mb-1.5 block text-[10px] uppercase tracking-[0.15em] text-slate-500">
+                        Amount in USD
+                      </label>
+                      <input
+                        id="manual-payout-amount"
+                        data-testid="input-manual-payout-amount"
+                        type="number"
+                        min="0.01"
+                        step="0.01"
+                        value={manualPayoutAmount}
+                        onChange={(event) => setManualPayoutAmount(event.target.value)}
+                        placeholder="0.00"
+                        className="w-full rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-sm text-slate-200 outline-none placeholder:text-slate-600 focus:border-cyan-500/50"
+                      />
+                      <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                        <label className="flex items-center gap-2 rounded-lg border border-slate-800 px-3 py-2 text-xs text-slate-300">
+                          <input
+                            type="checkbox"
+                            checked={sendPayoutPrivate}
+                            onChange={(event) => setSendPayoutPrivate(event.target.checked)}
+                          />
+                          Private DM
+                        </label>
+                        <label className="flex items-center gap-2 rounded-lg border border-slate-800 px-3 py-2 text-xs text-slate-300">
+                          <input
+                            type="checkbox"
+                            checked={sendPayoutServer}
+                            onChange={(event) => setSendPayoutServer(event.target.checked)}
+                          />
+                          Original call chat
+                        </label>
+                      </div>
+                      <label className="mt-3 flex items-start gap-2 rounded-lg border border-amber-500/20 bg-amber-500/5 px-3 py-2.5 text-[11px] leading-5 text-amber-100/90">
+                        <input
+                          type="checkbox"
+                          checked={manualPayoutConfirmed}
+                          onChange={(event) => setManualPayoutConfirmed(event.target.checked)}
+                          className="mt-1"
+                        />
+                        I confirm the payment has already been sent.
+                      </label>
+                      <button
+                        data-testid="button-send-manual-payout-card"
+                        disabled={
+                          manualPayoutCard.isPending ||
+                          !manualPayoutConfirmed ||
+                          (!sendPayoutPrivate && !sendPayoutServer)
+                        }
+                        onClick={() => void sendManualPaymentCard()}
+                        className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-lg border border-cyan-500/30 bg-cyan-500/10 px-3 py-2.5 text-xs font-medium text-cyan-200 hover:bg-cyan-500/20 disabled:cursor-not-allowed disabled:opacity-40"
+                      >
+                        {manualPayoutCard.isPending ? (
+                          <LoaderCircle className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Coins className="h-3.5 w-3.5" />
+                        )}
+                        {manualPayoutCard.isPending ? "Sending card…" : "Send payment card"}
+                      </button>
+                      {manualPayoutFeedback && (
+                        <p
+                          role="status"
+                          data-testid="status-manual-payout-card"
+                          className={`mt-3 rounded-lg border px-3 py-2 text-[11px] leading-5 ${
+                            manualPayoutFeedback.kind === "success"
+                              ? "border-emerald-500/20 bg-emerald-500/5 text-emerald-200"
+                              : "border-amber-500/20 bg-amber-500/5 text-amber-100"
+                          }`}
+                        >
+                          {manualPayoutFeedback.message}
+                        </p>
+                      )}
                     </div>
                     <div className={`${panel} p-4 sm:p-5`}>
                       <SectionHeading eyebrow="Governance / immutable trail" title="Certification audit" count={data.auditLog.length} />

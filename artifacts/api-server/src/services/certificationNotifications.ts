@@ -37,7 +37,7 @@ export function findCallerServerDestination(
   );
 }
 
-async function getCallerServerDestination(
+export async function getCallerServerDestination(
   callerId: number,
   guildId: string,
   platform: "discord" | "telegram",

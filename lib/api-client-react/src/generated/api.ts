@@ -35,6 +35,8 @@ import type {
   CertifyCallerRequest,
   ErrorResponse,
   HealthStatus,
+  ManualPayoutCardInput,
+  ManualPayoutCardResponse,
   ScannerEventDismissInput,
   ScannerEventDismissResponse
 } from './api.schemas';
@@ -891,6 +893,79 @@ export const useCertifyCaller = <TError = ErrorType<ErrorResponse>,
         TContext
       > => {
       return useMutation(getCertifyCallerMutationOptions(options), queryClient);
+    }
+
+export const getSendManualPayoutCardUrl = (id: number,) => {
+
+
+
+
+  return `/api/callers/${id}/manual-payout-card`
+}
+
+/**
+ * @summary Send a confirmed manual payment card to a caller
+ */
+export const sendManualPayoutCard = async (id: number,
+    manualPayoutCardInput: ManualPayoutCardInput, options?: Parameters<typeof customFetch>[1]): Promise<ManualPayoutCardResponse> => {
+
+  return customFetch<ManualPayoutCardResponse>(getSendManualPayoutCardUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(manualPayoutCardInput)
+  }
+);}
+
+
+
+
+
+export const getSendManualPayoutCardMutationKey = () => ['sendManualPayoutCard'] as const;
+
+export const getSendManualPayoutCardMutationOptions = <TError = ErrorType<ErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sendManualPayoutCard>>, TError,SendManualPayoutCardMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof sendManualPayoutCard>>, TError,SendManualPayoutCardMutationVariables, TContext> => {
+
+const mutationKey = getSendManualPayoutCardMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof sendManualPayoutCard>>, SendManualPayoutCardMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  sendManualPayoutCard(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SendManualPayoutCardMutationResult = NonNullable<Awaited<ReturnType<typeof sendManualPayoutCard>>>
+    export type SendManualPayoutCardMutationBody = BodyType<ManualPayoutCardInput>
+    export type SendManualPayoutCardMutationError = ErrorType<ErrorResponse>
+    export type SendManualPayoutCardMutationVariables = {id: number;data: BodyType<ManualPayoutCardInput>}
+
+    /** @summary Send a confirmed manual payment card to a caller */
+export const useSendManualPayoutCard = <TError = ErrorType<ErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sendManualPayoutCard>>, TError,SendManualPayoutCardMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof sendManualPayoutCard>>,
+        TError,
+        SendManualPayoutCardMutationVariables,
+        TContext
+      > => {
+      return useMutation(getSendManualPayoutCardMutationOptions(options), queryClient);
     }
 
 export const getDismissScannerEventUrl = (scanId: number,) => {

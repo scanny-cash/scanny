@@ -246,6 +246,56 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /callers/{id}/manual-payout-card:
+    post:
+      operationId: sendManualPayoutCard
+      tags: [admin]
+      summary: Send a confirmed manual payment card to a caller
+      security:
+        - adminCookie: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ManualPayoutCardInput"
+      responses:
+        "200":
+          description: Payment card delivery results
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ManualPayoutCardResponse"
+        "400":
+          description: Invalid card amount or transfer confirmation
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Admin session required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Caller not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "502":
+          description: Card rendering or delivery setup failed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /scanner/scans/{scanId}/dismiss:
     post:
       operationId: dismissScannerEvent
@@ -384,6 +434,34 @@ components:
         reason:
           type: string
       required: [action]
+    ManualPayoutCardInput:
+      type: object
+      properties:
+        amountUsd:
+          type: number
+          minimum: 0.01
+          multipleOf: 0.01
+        confirmedTransferSent:
+          type: boolean
+          enum: [true]
+        sendPrivate:
+          type: boolean
+        sendServer:
+          type: boolean
+      required: [amountUsd, confirmedTransferSent, sendPrivate, sendServer]
+    ManualPayoutCardResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: [sent, partial, failed]
+        privateSent:
+          type: boolean
+        serverSent:
+          type: boolean
+        message:
+          type: string
+      required: [status, privateSent, serverSent, message]
     CertificationNotification:
       type: object
       properties:

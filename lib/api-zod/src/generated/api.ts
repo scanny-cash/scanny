@@ -351,6 +351,33 @@ export const CertifyCallerResponse = zod.looseObject({
 
 
 /**
+ * @summary Send a confirmed manual payment card to a caller
+ */
+export const SendManualPayoutCardParams = zod.object({
+  "id": zod.coerce.number().int()
+})
+
+export const sendManualPayoutCardBodyAmountUsdMin = 0.01;
+export const sendManualPayoutCardBodyAmountUsdMultipleOf = 0.01;
+
+
+
+export const SendManualPayoutCardBody = zod.object({
+  "amountUsd": zod.number().min(sendManualPayoutCardBodyAmountUsdMin).multipleOf(sendManualPayoutCardBodyAmountUsdMultipleOf),
+  "confirmedTransferSent": zod.literal(true),
+  "sendPrivate": zod.boolean(),
+  "sendServer": zod.boolean()
+})
+
+export const SendManualPayoutCardResponse = zod.object({
+  "status": zod.enum(['sent', 'partial', 'failed']),
+  "privateSent": zod.boolean(),
+  "serverSent": zod.boolean(),
+  "message": zod.string()
+})
+
+
+/**
  * @summary Remove a scan and its caller event within the dismissal window
  */
 export const DismissScannerEventParams = zod.object({

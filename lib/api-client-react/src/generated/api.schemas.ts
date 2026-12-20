@@ -67,6 +67,30 @@ export interface CertifyCallerRequest {
   reason?: string;
 }
 
+export interface ManualPayoutCardInput {
+  /** @minimum 0.01 */
+  amountUsd: number;
+  confirmedTransferSent: true;
+  sendPrivate: boolean;
+  sendServer: boolean;
+}
+
+export type ManualPayoutCardResponseStatus = typeof ManualPayoutCardResponseStatus[keyof typeof ManualPayoutCardResponseStatus];
+
+
+export const ManualPayoutCardResponseStatus = {
+  sent: 'sent',
+  partial: 'partial',
+  failed: 'failed',
+} as const;
+
+export interface ManualPayoutCardResponse {
+  status: ManualPayoutCardResponseStatus;
+  privateSent: boolean;
+  serverSent: boolean;
+  message: string;
+}
+
 export type CertificationNotificationStatus = typeof CertificationNotificationStatus[keyof typeof CertificationNotificationStatus];
 
 

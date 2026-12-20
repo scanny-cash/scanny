@@ -1818,6 +1818,44 @@ export async function sendDiscordMonetizationAnnouncement(
   }
 }
 
+export async function sendDiscordManualPayoutCard(
+  discordUserId: string,
+  image: Buffer,
+  isPublic: boolean,
+  guildId?: string,
+  channelId?: string,
+): Promise<void> {
+  if (!activeDiscordClient?.isReady()) {
+    throw new Error("Discord bot is not connected.");
+  }
+  const attachment = new AttachmentBuilder(image, {
+    name: "scanny-payment-card.png",
+  });
+
+  if (!isPublic) {
+    const user = await activeDiscordClient.users.fetch(discordUserId);
+    await user.send({
+      content: "Your payment card is attached.",
+      files: [attachment],
+    });
+    return;
+  }
+
+  if (!guildId || !channelId) {
+    throw new Error("The caller's original call channel is unavailable.");
+  }
+  const guild = await activeDiscordClient.guilds.fetch(guildId);
+  const channel = await guild.channels.fetch(channelId);
+  if (!channel?.isTextBased() || !("send" in channel)) {
+    throw new Error("The caller's original call channel cannot receive messages.");
+  }
+  await channel.send({
+    content: `Payment card for <@${discordUserId}>.`,
+    files: [attachment],
+    allowedMentions: { users: [discordUserId], parse: [] },
+  });
+}
+
 export async function startDiscordBotIfConfigured(): Promise<void> {
   const token = process.env["DISCORD_BOT_TOKEN"];
   if (!token) {

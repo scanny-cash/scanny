@@ -4,6 +4,8 @@ import { db } from "@workspace/db";
 import {
   DismissScannerEventBody,
   DismissScannerEventResponse,
+  SendManualPayoutCardBody,
+  SendManualPayoutCardResponse,
 } from "@workspace/api-zod";
 import {
   callersTable,
@@ -42,6 +44,7 @@ import {
   syncCallerEligibility,
 } from "../services/certificationEngine";
 import { notifyCallerMonetized } from "../services/certificationNotifications";
+import { sendManualPayoutCard } from "../services/manualPayoutCardNotifications";
 import {
   closeVaultPosition,
   ensureSeededTreasuryAndDemoData,
@@ -532,6 +535,62 @@ router.get("/callers/:id", requireAdminWallet, async (req, res, next) => {
     next(err);
   }
 });
+
+router.post(
+  "/callers/:id/manual-payout-card",
+  requireSameOrigin,
+  requireAdminWallet,
+  async (req, res): Promise<void> => {
+    const id = Number(req.params["id"]);
+    if (!Number.isSafeInteger(id) || id <= 0) {
+      res.status(400).json({ error: "Caller ID must be a positive integer" });
+      return;
+    }
+
+    const body = SendManualPayoutCardBody.safeParse(req.body);
+    if (!body.success) {
+      res.status(400).json({ error: "A valid manual payment card request is required" });
+      return;
+    }
+    if (!body.data.sendPrivate && !body.data.sendServer) {
+      res.status(400).json({ error: "Select at least one delivery destination" });
+      return;
+    }
+
+    const caller = await getGroupCallerByProfileId(id);
+    if (!caller) {
+      res.status(404).json({ error: "Caller not found" });
+      return;
+    }
+
+    try {
+      const result = await sendManualPayoutCard({
+        caller,
+        amountUsd: body.data.amountUsd,
+        sendPrivate: body.data.sendPrivate,
+        sendServer: body.data.sendServer,
+      });
+      req.log.info(
+        {
+          actor: getAdminWalletFromLocals(res),
+          callerId: caller.callerId,
+          guildId: caller.guildId,
+          amountUsd: body.data.amountUsd,
+          privateSent: result.privateSent,
+          serverSent: result.serverSent,
+          status: result.status,
+        },
+        "Manual payment card delivery completed",
+      );
+      res.json(SendManualPayoutCardResponse.parse(result));
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : "Payment card could not be prepared";
+      req.log.error({ callerId: caller.callerId, err: error }, "Manual payment card failed");
+      res.status(502).json({ error: message });
+    }
+  },
+);
 
 router.post(
   "/callers/:id/certify",

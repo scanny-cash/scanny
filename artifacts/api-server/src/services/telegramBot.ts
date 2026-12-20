@@ -550,6 +550,28 @@ export async function startTelegramBotIfConfigured(): Promise<void> {
   }
 }
 
+export async function sendTelegramManualPayoutCard(
+  rawChatId: string,
+  image: Buffer,
+  isPublic: boolean,
+  username?: string,
+): Promise<void> {
+  const token = process.env["TELEGRAM_BOT_TOKEN"];
+  if (!token) throw new Error("Telegram bot is not configured.");
+  const chatId = Number(rawChatId.replace(/^telegram:/, ""));
+  if (!Number.isSafeInteger(chatId) || chatId === 0) {
+    throw new Error("Telegram chat ID is invalid.");
+  }
+  await telegramSendPhoto(
+    token,
+    chatId,
+    { fileName: "scanny-payment-card.png", data: image },
+    isPublic && username
+      ? `Payment card for @${username}.`
+      : "Your payment card is attached.",
+  );
+}
+
 function getSafeTelegramError(err: unknown, token: string): string {
   const message = err instanceof Error ? err.message : String(err);
   return message
