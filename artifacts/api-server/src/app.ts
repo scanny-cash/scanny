@@ -3,9 +3,11 @@ import cors from "cors";
 import pinoHttp from "pino-http";
 import router from "./routes";
 import { logger } from "./lib/logger";
+import { cardDomainGuard } from "./lib/cardDomainGuard";
 
 const app: Express = express();
 
+app.use(cardDomainGuard);
 app.use(
   pinoHttp({
     logger,

@@ -1,6 +1,7 @@
 import { Router, type IRouter, type Request } from "express";
 import { generatePnlCardImage } from "../services/pnlCard";
 import { verifyPnlCardShareToken } from "../services/earningsCardShare";
+import { PNL_CARD_ORIGIN } from "../../../../shared/cardDomainPolicy.mjs";
 
 const router: IRouter = Router();
 
@@ -45,7 +46,7 @@ router.get("/share/pnl/:token", (req, res): void => {
     return;
   }
 
-  const publicBaseUrl = process.env["SCANNY_PUBLIC_URL"];
+  const publicBaseUrl = PNL_CARD_ORIGIN;
   if (!publicBaseUrl) {
     res.status(503).type("text/plain").send("Share previews are not configured.");
     return;

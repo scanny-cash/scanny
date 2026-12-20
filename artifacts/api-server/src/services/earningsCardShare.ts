@@ -1,5 +1,6 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import type { PnlCardData } from "./pnlCard";
+import { PNL_CARD_ORIGIN } from "../../../../shared/cardDomainPolicy.mjs";
 
 export type EarningsSharePlatform = "Discord" | "Telegram";
 
@@ -329,7 +330,7 @@ export function verifyPnlCardShareToken(token: string): PnlCardData | null {
 
 export function createPnlCardPreviewUrl(
   data: PnlCardData,
-  publicBaseUrl: string | undefined = process.env["SCANNY_PUBLIC_URL"],
+  publicBaseUrl: string | undefined = PNL_CARD_ORIGIN,
 ): string | null {
   if (!publicBaseUrl) return null;
   const base = new URL(publicBaseUrl);

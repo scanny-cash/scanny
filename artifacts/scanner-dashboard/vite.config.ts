@@ -2,13 +2,31 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import path from "path";
+import { isCardDomain } from "../../shared/cardDomainPolicy.mjs";
 
 const port = Number(process.env.PORT || 5173);
 const basePath = process.env.BASE_PATH || "/";
 
 export default defineConfig({
   base: basePath,
-  plugins: [react(), tailwindcss()],
+  plugins: [
+    {
+      name: "card-domain-isolation",
+      configureServer(server) {
+        server.middlewares.use((req, res, next) => {
+          if (isCardDomain(req.headers.host, typeof req.headers["x-forwarded-host"] === "string" ? req.headers["x-forwarded-host"] : undefined)) {
+            res.statusCode = 404;
+            res.setHeader("Content-Type", "text/plain");
+            res.end("Not found");
+            return;
+          }
+          next();
+        });
+      },
+    },
+    react(),
+    tailwindcss(),
+  ],
   resolve: {
     alias: {
       "@": path.resolve(import.meta.dirname, "src"),

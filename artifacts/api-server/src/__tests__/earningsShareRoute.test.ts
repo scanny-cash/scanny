@@ -146,7 +146,7 @@ describe("earnings card share links", () => {
     expect(pageResponse.status).toBe(200);
     expect(page).toContain('name="twitter:card" content="summary_large_image"');
     expect(page).toContain(
-      `content="https://scanny.example/api/share/pnl/${pnlToken}/image.png"`,
+      `content="https://scannycards.fun/api/share/pnl/${pnlToken}/image.png"`,
     );
 
     const imageResponse = await fetch(
