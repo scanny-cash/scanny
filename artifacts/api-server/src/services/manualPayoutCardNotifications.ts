@@ -22,7 +22,7 @@ export function formatManualPayoutCardMessage(
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   });
-  return `🎉 Congratulations ${recipient}! Your payment of $${amount} has been sent. Your earnings card is attached.`;
+  return `🎉 Congratulations ${recipient}! Your payment of $${amount} has been sent. Your earnings card is attached. To include it in your X post, attach this image to the draft opened by Share on X.`;
 }
 
 export async function sendManualPayoutCard(input: {

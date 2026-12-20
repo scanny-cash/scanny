@@ -10,7 +10,7 @@ describe("manual payment card message", () => {
     expect(
       formatManualPayoutCardMessage("@caller", 1250),
     ).toBe(
-      "🎉 Congratulations @caller! Your payment of $1,250.00 has been sent. Your earnings card is attached.",
+      "🎉 Congratulations @caller! Your payment of $1,250.00 has been sent. Your earnings card is attached. To include it in your X post, attach this image to the draft opened by Share on X.",
     );
   });
 
