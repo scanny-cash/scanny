@@ -25,17 +25,22 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  AdminCallMarketChartResponse,
   AdminCallerDetailsResponse,
   AdminCallerListResponse,
   AdminCertificationResult,
   AdminChallengeRequest,
   AdminChallengeResponse,
+  AdminManualAction,
+  AdminManualActionInput,
+  AdminManualActionsResponse,
   AdminOperationsResponse,
   AdminRecommendationsResponse,
   AdminSessionResponse,
   AdminVerifyRequest,
   CertifyCallerRequest,
   ErrorResponse,
+  GetAdminManualActionsParams,
   HealthStatus,
   ManualPayoutCardInput,
   ManualPayoutCardResponse
@@ -821,6 +826,287 @@ export function useGetAdminOperationsStatus<TData = Awaited<ReturnType<typeof ge
 
 
 
+
+export const getGetAdminCallMarketChartUrl = (id: number,) => {
+
+
+
+
+  return `/api/admin/calls/${id}/market-chart`
+}
+
+/**
+ * @summary Read market-cap history for an authenticated call
+ */
+export const getAdminCallMarketChart = async (id: number, options?: Parameters<typeof customFetch>[1]): Promise<AdminCallMarketChartResponse> => {
+
+  return customFetch<AdminCallMarketChartResponse>(getGetAdminCallMarketChartUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetAdminCallMarketChartQueryKey = (id: number,) => {
+    return [
+    `/api/admin/calls/${id}/market-chart`
+    ] as const;
+    }
+
+
+export const getGetAdminCallMarketChartQueryOptions = <TData = Awaited<ReturnType<typeof getAdminCallMarketChart>>, TError = ErrorType<ErrorResponse>>(id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminCallMarketChart>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetAdminCallMarketChartQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getAdminCallMarketChart>>> = ({ signal }) => getAdminCallMarketChart(id, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAdminCallMarketChart>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetAdminCallMarketChartQueryResult = NonNullable<Awaited<ReturnType<typeof getAdminCallMarketChart>>>
+export type GetAdminCallMarketChartQueryError = ErrorType<ErrorResponse>
+
+
+/** @summary Read market-cap history for an authenticated call */
+export function useGetAdminCallMarketChart<TData = Awaited<ReturnType<typeof getAdminCallMarketChart>>, TError = ErrorType<ErrorResponse>>(
+ id: number, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminCallMarketChart>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getAdminCallMarketChart>>,
+          TError,
+          Awaited<ReturnType<typeof getAdminCallMarketChart>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Read market-cap history for an authenticated call */
+export function useGetAdminCallMarketChart<TData = Awaited<ReturnType<typeof getAdminCallMarketChart>>, TError = ErrorType<ErrorResponse>>(
+ id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminCallMarketChart>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getAdminCallMarketChart>>,
+          TError,
+          Awaited<ReturnType<typeof getAdminCallMarketChart>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Read market-cap history for an authenticated call */
+export function useGetAdminCallMarketChart<TData = Awaited<ReturnType<typeof getAdminCallMarketChart>>, TError = ErrorType<ErrorResponse>>(
+ id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminCallMarketChart>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Read market-cap history for an authenticated call */
+export function useGetAdminCallMarketChart<TData = Awaited<ReturnType<typeof getAdminCallMarketChart>>, TError = ErrorType<ErrorResponse>>(
+ id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminCallMarketChart>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetAdminCallMarketChartQueryOptions(id,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetAdminManualActionsUrl = (params?: GetAdminManualActionsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/admin/manual-actions?${stringifiedParams}` : `/api/admin/manual-actions`
+}
+
+/**
+ * @summary Review manual action records
+ */
+export const getAdminManualActions = async (params?: GetAdminManualActionsParams, options?: Parameters<typeof customFetch>[1]): Promise<AdminManualActionsResponse> => {
+
+  return customFetch<AdminManualActionsResponse>(getGetAdminManualActionsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetAdminManualActionsQueryKey = (params?: GetAdminManualActionsParams,) => {
+    return [
+    `/api/admin/manual-actions`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetAdminManualActionsQueryOptions = <TData = Awaited<ReturnType<typeof getAdminManualActions>>, TError = ErrorType<ErrorResponse>>(params?: GetAdminManualActionsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminManualActions>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetAdminManualActionsQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getAdminManualActions>>> = ({ signal }) => getAdminManualActions(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAdminManualActions>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetAdminManualActionsQueryResult = NonNullable<Awaited<ReturnType<typeof getAdminManualActions>>>
+export type GetAdminManualActionsQueryError = ErrorType<ErrorResponse>
+
+
+/** @summary Review manual action records */
+export function useGetAdminManualActions<TData = Awaited<ReturnType<typeof getAdminManualActions>>, TError = ErrorType<ErrorResponse>>(
+ params: undefined |  GetAdminManualActionsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminManualActions>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getAdminManualActions>>,
+          TError,
+          Awaited<ReturnType<typeof getAdminManualActions>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Review manual action records */
+export function useGetAdminManualActions<TData = Awaited<ReturnType<typeof getAdminManualActions>>, TError = ErrorType<ErrorResponse>>(
+ params?: GetAdminManualActionsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminManualActions>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getAdminManualActions>>,
+          TError,
+          Awaited<ReturnType<typeof getAdminManualActions>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Review manual action records */
+export function useGetAdminManualActions<TData = Awaited<ReturnType<typeof getAdminManualActions>>, TError = ErrorType<ErrorResponse>>(
+ params?: GetAdminManualActionsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminManualActions>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Review manual action records */
+export function useGetAdminManualActions<TData = Awaited<ReturnType<typeof getAdminManualActions>>, TError = ErrorType<ErrorResponse>>(
+ params?: GetAdminManualActionsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminManualActions>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetAdminManualActionsQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getCreateAdminManualActionUrl = () => {
+
+
+
+
+  return `/api/admin/manual-actions`
+}
+
+/**
+ * @summary Record a manual action without submitting a transaction
+ */
+export const createAdminManualAction = async (adminManualActionInput: AdminManualActionInput, options?: Parameters<typeof customFetch>[1]): Promise<AdminManualAction> => {
+
+  return customFetch<AdminManualAction>(getCreateAdminManualActionUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(adminManualActionInput)
+  }
+);}
+
+
+
+
+
+export const getCreateAdminManualActionMutationKey = () => ['createAdminManualAction'] as const;
+
+export const getCreateAdminManualActionMutationOptions = <TError = ErrorType<ErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createAdminManualAction>>, TError,CreateAdminManualActionMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createAdminManualAction>>, TError,CreateAdminManualActionMutationVariables, TContext> => {
+
+const mutationKey = getCreateAdminManualActionMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createAdminManualAction>>, CreateAdminManualActionMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  createAdminManualAction(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateAdminManualActionMutationResult = NonNullable<Awaited<ReturnType<typeof createAdminManualAction>>>
+    export type CreateAdminManualActionMutationBody = BodyType<AdminManualActionInput>
+    export type CreateAdminManualActionMutationError = ErrorType<ErrorResponse>
+    export type CreateAdminManualActionMutationVariables = {data: BodyType<AdminManualActionInput>}
+
+    /** @summary Record a manual action without submitting a transaction */
+export const useCreateAdminManualAction = <TError = ErrorType<ErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createAdminManualAction>>, TError,CreateAdminManualActionMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof createAdminManualAction>>,
+        TError,
+        CreateAdminManualActionMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreateAdminManualActionMutationOptions(options), queryClient);
+    }
 
 export const getGetAdminCallerDetailsUrl = (id: number,) => {
 

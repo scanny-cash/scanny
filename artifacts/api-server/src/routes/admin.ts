@@ -2,12 +2,19 @@ import { Router, type IRouter } from "express";
 import { and, desc, eq, gte, gt, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { db } from "@workspace/db";
 import {
+  CreateAdminManualActionBody,
+  CreateAdminManualActionResponse,
+  GetAdminCallMarketChartResponse,
+  GetAdminManualActionsQueryParams,
+  GetAdminManualActionsResponse,
   GetAdminOperationsStatusResponse,
   GetAdminRecommendationsResponse,
 } from "@workspace/api-zod";
 import {
+  adminManualActionsTable,
   adminAuthChallengesTable,
   callsTable,
+  callersTable,
   certificationAuditLogTable,
   treasuryPaymentNotificationsTable,
   tokenScansTable,
@@ -40,6 +47,7 @@ import {
   getOperationSignal,
   resolveOperationSignalStatus,
 } from "../services/operationsHealth";
+import { getPnlMarketCapCandles } from "../services/marketChart";
 
 const router: IRouter = Router();
 
@@ -373,6 +381,143 @@ router.get(
         checkedAt,
         processUptimeSeconds: Math.max(0, Math.floor(process.uptime())),
         systems,
+      }),
+    );
+  },
+);
+
+router.get(
+  "/admin/calls/:id/market-chart",
+  requireAdminWallet,
+  async (req, res): Promise<void> => {
+    const id = Number(req.params["id"]);
+    if (!Number.isSafeInteger(id) || id <= 0) {
+      res.status(400).json({ error: "Call ID must be a positive integer" });
+      return;
+    }
+
+    const [row] = await db
+      .select({ call: callsTable, callerUsername: callersTable.username })
+      .from(callsTable)
+      .innerJoin(callersTable, eq(callsTable.callerId, callersTable.id))
+      .where(eq(callsTable.id, id))
+      .limit(1);
+    if (!row) {
+      res.status(404).json({ error: "Call not found" });
+      return;
+    }
+
+    try {
+      const chart = await getPnlMarketCapCandles(
+        row.call.mint,
+        row.call.calledAt.toISOString(),
+        null,
+        true,
+      );
+      res.json(
+        GetAdminCallMarketChartResponse.parse({
+          call: {
+            id: row.call.id,
+            mint: row.call.mint,
+            symbol: row.call.symbol,
+            name: row.call.name,
+            callerId: row.call.callerId,
+            callerUsername: row.callerUsername,
+            calledAt: row.call.calledAt,
+            entryMarketCapUsd: row.call.entryMarketCapUsd,
+          },
+          chart,
+        }),
+      );
+    } catch (error) {
+      req.log.warn(
+        { callId: id, error: error instanceof Error ? error.message : "unknown" },
+        "Admin market-cap chart provider failed",
+      );
+      res.status(502).json({ error: "Market-cap history is temporarily unavailable." });
+    }
+  },
+);
+
+router.get(
+  "/admin/manual-actions",
+  requireAdminWallet,
+  async (req, res): Promise<void> => {
+    const params = GetAdminManualActionsQueryParams.safeParse(req.query);
+    if (!params.success) {
+      res.status(400).json({ error: params.error.message });
+      return;
+    }
+    const rows = await db
+      .select({
+        entry: adminManualActionsTable,
+        callerUsername: callersTable.username,
+      })
+      .from(adminManualActionsTable)
+      .innerJoin(
+        callersTable,
+        eq(adminManualActionsTable.callerId, callersTable.id),
+      )
+      .where(
+        params.data.callerId
+          ? eq(adminManualActionsTable.callerId, params.data.callerId)
+          : undefined,
+      )
+      .orderBy(desc(adminManualActionsTable.createdAt))
+      .limit(200);
+    res.json(
+      GetAdminManualActionsResponse.parse({
+        entries: rows.map(({ entry, callerUsername }) => ({
+          ...entry,
+          callerUsername,
+        })),
+      }),
+    );
+  },
+);
+
+router.post(
+  "/admin/manual-actions",
+  requireAdminWallet,
+  async (req, res): Promise<void> => {
+    const parsed = CreateAdminManualActionBody.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.message });
+      return;
+    }
+    const [row] = await db
+      .select({ call: callsTable, callerUsername: callersTable.username })
+      .from(callsTable)
+      .innerJoin(callersTable, eq(callsTable.callerId, callersTable.id))
+      .where(eq(callsTable.id, parsed.data.callId))
+      .limit(1);
+    if (!row) {
+      res.status(404).json({ error: "Call not found" });
+      return;
+    }
+    const actorWallet = getAdminWalletFromRequest(req);
+    if (!actorWallet) {
+      res.status(401).json({ error: "Admin wallet authentication required" });
+      return;
+    }
+    const [entry] = await db
+      .insert(adminManualActionsTable)
+      .values({
+        callId: row.call.id,
+        callerId: row.call.callerId,
+        action: parsed.data.action,
+        mint: row.call.mint,
+        symbol: row.call.symbol,
+        name: row.call.name,
+        amountUsd: parsed.data.amountUsd,
+        note: parsed.data.note?.trim() || null,
+        actorWallet,
+      })
+      .returning();
+    res.status(201).json(
+      CreateAdminManualActionResponse.parse({
+        ...entry,
+        callerUsername: row.callerUsername,
       }),
     );
   },

@@ -83,6 +83,7 @@ function parseSolanaTrackerCandles(
 async function fetchSolanaTrackerChartCandles(
   url: string,
   apiKey: string,
+  providerErrorsAreFatal = false,
 ): Promise<PnlChartCandle[]> {
   try {
     const response = await fetch(url, {
@@ -95,6 +96,9 @@ async function fetchSolanaTrackerChartCandles(
     });
     if (!response.ok) {
       recordOperationSignal("chartData", false, "Chart provider request failed.");
+      if (providerErrorsAreFatal) {
+        throw new Error(`Market-cap history provider returned HTTP ${response.status}.`);
+      }
       return [];
     }
     const payload = (await response.json()) as SolanaTrackerChartResponse;
@@ -105,8 +109,13 @@ async function fetchSolanaTrackerChartCandles(
       candles.length > 0 ? null : "Chart provider returned no usable data.",
     );
     return candles;
-  } catch {
+  } catch (error) {
     recordOperationSignal("chartData", false, "Chart provider request failed.");
+    if (providerErrorsAreFatal) {
+      throw error instanceof Error
+        ? error
+        : new Error("Market-cap history provider request failed.");
+    }
     return [];
   }
 }
@@ -167,6 +176,7 @@ export function getPnlMarketCapCandles(
   mint: string,
   trackingStartAt: string | null,
   bondingCurvePool?: BondingCurvePoolInfo | null,
+  providerErrorsAreFatal = false,
 ): Promise<PnlMarketCapChart | null> {
   if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(mint)) {
     return Promise.resolve(null);
@@ -176,18 +186,33 @@ export function getPnlMarketCapCandles(
     ? Date.parse(trackingStartAt)
     : Number.NaN;
   if (!apiKey || !Number.isFinite(trackingStartAtMs)) {
+    if (providerErrorsAreFatal) {
+      return Promise.reject(
+        new Error(
+          !apiKey
+            ? "Market-cap history provider is not configured."
+            : "Call entry time is invalid.",
+        ),
+      );
+    }
     return Promise.resolve(null);
   }
 
   const timeTo = Math.floor(Date.now() / 1000);
   const timeFrom = Math.floor(trackingStartAtMs / 1000);
-  if (timeFrom >= timeTo) return Promise.resolve(null);
+  if (timeFrom >= timeTo) {
+    if (providerErrorsAreFatal) {
+      return Promise.reject(new Error("Call entry time is not before the current time."));
+    }
+    return Promise.resolve(null);
+  }
   const cacheKey = [
     mint,
     timeFrom,
     timeTo,
     bondingCurvePool?.poolId ?? "",
     bondingCurvePool?.migratedAt ?? "",
+    providerErrorsAreFatal ? "strict" : "fallback",
   ].join(":");
   const cached = chartCache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) return cached.request;
@@ -250,14 +275,22 @@ export function getPnlMarketCapCandles(
             timezone: "UTC",
           });
           const curveUrl = `https://data.solanatracker.io/chart/${encodeURIComponent(mint)}/${encodeURIComponent(bondingCurvePool.poolId)}?${curveQuery}`;
-          curveRequest = fetchSolanaTrackerChartCandles(curveUrl, apiKey);
+          curveRequest = fetchSolanaTrackerChartCandles(
+            curveUrl,
+            apiKey,
+            providerErrorsAreFatal,
+          );
         }
       }
     }
   }
 
   const request = Promise.all([
-    fetchSolanaTrackerChartCandles(mainUrl, apiKey),
+    fetchSolanaTrackerChartCandles(
+      mainUrl,
+      apiKey,
+      providerErrorsAreFatal,
+    ),
     curveRequest,
   ]).then(([mainCandles, curveCandles]) => {
     const candles =
@@ -282,6 +315,13 @@ export function getPnlMarketCapCandles(
     expiresAt: Date.now() + CHART_CACHE_TTL_MS,
     request,
   });
+  if (providerErrorsAreFatal) {
+    void request.catch(() => {
+      if (chartCache.get(cacheKey)?.request === request) {
+        chartCache.delete(cacheKey);
+      }
+    });
+  }
   if (chartCache.size > CHART_CACHE_MAX_ENTRIES) {
     const now = Date.now();
     for (const [cachedKey, entry] of chartCache) {

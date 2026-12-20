@@ -1,6 +1,8 @@
+import { useState } from "react";
 import { useGetAdminRecommendations, useGetAdminWalletSession } from "@workspace/api-client-react";
 import {
   Activity,
+  AreaChart,
   Award,
   Clock3,
   ExternalLink,
@@ -11,6 +13,7 @@ import {
 } from "lucide-react";
 import CopyAddressButton from "./CopyAddressButton";
 import type { CalloutFeedEntry } from "./types";
+import MarketChartDialog from "./MarketChartDialog";
 
 type LiveDeskProps = {
   callouts: CalloutFeedEntry[];
@@ -76,6 +79,7 @@ export default function LiveDesk({
   lastUpdatedAt,
   refreshing,
 }: LiveDeskProps) {
+  const [marketChartCallId, setMarketChartCallId] = useState<number | null>(null);
   const session = useGetAdminWalletSession({
     query: { retry: false },
   });
@@ -190,6 +194,17 @@ export default function LiveDesk({
                         label="Copy contract address"
                         buttonText="Copy CA"
                       />
+                      {isAuthenticated && (
+                        <button
+                          type="button"
+                          aria-label={`View market-cap chart for ${callout.symbol}`}
+                          data-testid={`button-live-callout-chart-${callout.id}`}
+                          onClick={() => setMarketChartCallId(callout.id)}
+                          className="inline-flex items-center justify-center rounded-md border border-cyan-500/30 px-2 py-1.5 text-cyan-200 hover:bg-cyan-500/10"
+                        >
+                          <AreaChart className="h-3.5 w-3.5" />
+                        </button>
+                      )}
                       <a
                         href={`https://dexscreener.com/solana/${encodeURIComponent(callout.mint)}`}
                         target="_blank"
@@ -355,6 +370,15 @@ export default function LiveDesk({
                         label="Copy contract address"
                         buttonText="Copy CA"
                       />
+                      <button
+                        type="button"
+                        aria-label={`View market-cap chart for ${item.symbol}`}
+                        data-testid={`button-live-recommendation-chart-${item.id}`}
+                        onClick={() => setMarketChartCallId(item.id)}
+                        className="inline-flex items-center justify-center rounded-md border border-cyan-500/30 px-2 py-1.5 text-cyan-200 hover:bg-cyan-500/10"
+                      >
+                        <AreaChart className="h-3.5 w-3.5" />
+                      </button>
                       <a
                         href={`https://solscan.io/token/${encodeURIComponent(item.mint)}`}
                         target="_blank"
@@ -384,6 +408,10 @@ export default function LiveDesk({
           </div>
         </section>
       </div>
+      <MarketChartDialog
+        callId={isAuthenticated ? marketChartCallId : null}
+        onClose={() => setMarketChartCallId(null)}
+      />
     </section>
   );
 }

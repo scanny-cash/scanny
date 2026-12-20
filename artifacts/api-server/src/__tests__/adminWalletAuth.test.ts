@@ -7,10 +7,12 @@ import type { Request, Response } from "express";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { db } from "@workspace/db";
 import {
+  adminManualActionsTable,
   callerGroupProfilesTable,
   callsTable,
   callersTable,
   certificationAuditLogTable,
+  treasuryPaymentNotificationsTable,
 } from "@workspace/db/schema";
 import { getOrCreateCallerGroupProfile } from "../services/callerGroupService";
 import { eq, sql } from "drizzle-orm";
@@ -23,6 +25,7 @@ import {
   verifyAdminWalletSignature,
 } from "../services/adminWalletAuth";
 import { approveCallerCertification } from "../services/certificationEngine";
+import * as marketChart from "../services/marketChart";
 import app from "../app";
 
 const previousSecret = process.env["SESSION_SECRET"];
@@ -237,6 +240,25 @@ describe("Solana admin wallet authentication", () => {
         },
       );
       expect(unauthorizedManualPayoutCard.status).toBe(401);
+      expect(
+        await fetch(`${baseUrl}/admin/calls/1/market-chart`),
+      ).toHaveProperty("status", 401);
+      expect(
+        await fetch(`${baseUrl}/admin/manual-actions?callerId=${testCaller!.id}`),
+      ).toHaveProperty("status", 401);
+      const unauthorizedManualAction = await fetch(
+        `${baseUrl}/admin/manual-actions`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json", origin },
+          body: JSON.stringify({
+            callId: 1,
+            action: "caller_reward",
+            amountUsd: 10,
+          }),
+        },
+      );
+      expect(unauthorizedManualAction.status).toBe(401);
 
       const rejectedOrigin = await fetch(
         `${baseUrl}/admin/auth/challenge`,
@@ -306,6 +328,123 @@ describe("Solana admin wallet authentication", () => {
         .get("set-cookie")
         ?.split(";")[0];
       expect(cookie).toContain("scanny_admin_session=");
+      const [selectedCall] = await db
+        .select()
+        .from(callsTable)
+        .where(eq(callsTable.callerId, testCaller!.id))
+        .orderBy(callsTable.id);
+      if (!selectedCall) throw new Error("Admin route test call was not saved.");
+      const chartSpy = vi
+        .spyOn(marketChart, "getPnlMarketCapCandles")
+        .mockResolvedValue({
+          candles: [
+            {
+              timeSec: Math.floor(selectedCall.calledAt.getTime() / 1000),
+              open: 10_000,
+              high: 12_000,
+              low: 9_000,
+              close: 11_000,
+            },
+          ],
+          startTimeSec: Math.floor(selectedCall.calledAt.getTime() / 1000),
+          endTimeSec: Math.floor(Date.now() / 1000),
+        });
+      const chartResponse = await fetch(
+        `${baseUrl}/admin/calls/${selectedCall.id}/market-chart`,
+        { headers: { cookie: cookie! } },
+      );
+      expect(chartResponse.status).toBe(200);
+      const chartBody = (await chartResponse.json()) as {
+        call: { id: number; calledAt: string; symbol: string };
+        chart: { candles: unknown[] } | null;
+      };
+      expect(chartBody.call).toMatchObject({
+        id: selectedCall.id,
+        symbol: selectedCall.symbol,
+        calledAt: selectedCall.calledAt.toISOString(),
+      });
+      expect(chartBody.chart?.candles).toHaveLength(1);
+      expect(chartSpy).toHaveBeenCalledWith(
+        selectedCall.mint,
+        selectedCall.calledAt.toISOString(),
+        null,
+        true,
+      );
+      chartSpy.mockRestore();
+
+      const notificationsBefore = await db
+        .select()
+        .from(treasuryPaymentNotificationsTable)
+        .where(eq(treasuryPaymentNotificationsTable.callerId, testCaller!.id));
+      const invalidAction = await fetch(`${baseUrl}/admin/manual-actions`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin,
+          cookie: cookie!,
+        },
+        body: JSON.stringify({
+          callId: selectedCall.id,
+          action: "buy",
+          amountUsd: 0,
+        }),
+      });
+      expect(invalidAction.status).toBe(400);
+      const actionKinds = ["buy", "sell", "caller_reward"] as const;
+      for (const action of actionKinds) {
+        const response = await fetch(`${baseUrl}/admin/manual-actions`, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            origin,
+            cookie: cookie!,
+          },
+          body: JSON.stringify({
+            callId: selectedCall.id,
+            action,
+            amountUsd: 12.5,
+            note: action === "caller_reward" ? "Manual record only" : undefined,
+          }),
+        });
+        expect(response.status).toBe(201);
+        const body = (await response.json()) as {
+          action: string;
+          actorWallet: string;
+          callId: number;
+          callerId: number;
+          createdAt: string;
+        };
+        expect(body).toMatchObject({
+          action,
+          actorWallet: address,
+          callId: selectedCall.id,
+          callerId: testCaller!.id,
+        });
+        expect(Number.isNaN(Date.parse(body.createdAt))).toBe(false);
+      }
+      const savedActions = await db
+        .select()
+        .from(adminManualActionsTable)
+        .where(eq(adminManualActionsTable.callerId, testCaller!.id));
+      expect(savedActions.map((entry) => entry.action).sort()).toEqual(
+        [...actionKinds].sort(),
+      );
+      expect(savedActions.every((entry) => entry.actorWallet === address)).toBe(true);
+      const notificationsAfter = await db
+        .select()
+        .from(treasuryPaymentNotificationsTable)
+        .where(eq(treasuryPaymentNotificationsTable.callerId, testCaller!.id));
+      expect(notificationsAfter).toHaveLength(notificationsBefore.length);
+      const manualActionList = await fetch(
+        `${baseUrl}/admin/manual-actions?callerId=${testCaller!.id}`,
+        { headers: { cookie: cookie! } },
+      );
+      expect(manualActionList.status).toBe(200);
+      const manualActionBody = (await manualActionList.json()) as {
+        entries: Array<{ action: string; callerUsername: string }>;
+      };
+      expect(manualActionBody.entries).toHaveLength(3);
+      expect(manualActionBody.entries.every((entry) => entry.callerUsername === unique)).toBe(true);
 
       const callerListResponse = await fetch(`${baseUrl}/admin/callers`, {
         headers: { cookie: cookie! },

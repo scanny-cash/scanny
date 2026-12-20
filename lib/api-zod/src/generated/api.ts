@@ -211,6 +211,102 @@ export const GetAdminOperationsStatusResponse = zod.object({
 
 
 /**
+ * @summary Read market-cap history for an authenticated call
+ */
+export const GetAdminCallMarketChartParams = zod.object({
+  "id": zod.coerce.number().int()
+})
+
+export const GetAdminCallMarketChartResponse = zod.object({
+  "call": zod.object({
+  "id": zod.int(),
+  "mint": zod.string(),
+  "symbol": zod.string(),
+  "name": zod.string(),
+  "callerId": zod.int(),
+  "callerUsername": zod.string(),
+  "calledAt": zod.coerce.date(),
+  "entryMarketCapUsd": zod.number()
+}),
+  "chart": zod.union([zod.object({
+  "candles": zod.array(zod.object({
+  "timeSec": zod.int(),
+  "open": zod.number(),
+  "high": zod.number(),
+  "low": zod.number(),
+  "close": zod.number()
+})),
+  "startTimeSec": zod.int(),
+  "endTimeSec": zod.int()
+}),zod.null()])
+})
+
+
+/**
+ * @summary Review manual action records
+ */
+export const getAdminManualActionsQueryCallerIdMin = 1;
+
+
+
+export const GetAdminManualActionsQueryParams = zod.object({
+  "callerId": zod.coerce.number().int().min(getAdminManualActionsQueryCallerIdMin).optional()
+})
+
+export const GetAdminManualActionsResponse = zod.object({
+  "entries": zod.array(zod.object({
+  "id": zod.int(),
+  "callId": zod.int(),
+  "action": zod.enum(['buy', 'sell', 'caller_reward']),
+  "mint": zod.string(),
+  "symbol": zod.string(),
+  "name": zod.string(),
+  "callerId": zod.int(),
+  "callerUsername": zod.string(),
+  "amountUsd": zod.number(),
+  "note": zod.string().nullable(),
+  "actorWallet": zod.string(),
+  "createdAt": zod.coerce.date()
+}))
+})
+
+
+/**
+ * @summary Record a manual action without submitting a transaction
+ */
+export const createAdminManualActionBodyCallIdMin = 1;
+
+export const createAdminManualActionBodyAmountUsdExclusiveMin = 0;
+export const createAdminManualActionBodyAmountUsdMax = 1000000000;
+
+export const createAdminManualActionBodyNoteMax = 500;
+
+
+
+export const CreateAdminManualActionBody = zod.object({
+  "callId": zod.int().min(createAdminManualActionBodyCallIdMin),
+  "action": zod.enum(['buy', 'sell', 'caller_reward']),
+  "amountUsd": zod.number().gt(createAdminManualActionBodyAmountUsdExclusiveMin).max(createAdminManualActionBodyAmountUsdMax),
+  "note": zod.string().max(createAdminManualActionBodyNoteMax).optional()
+})
+
+export const CreateAdminManualActionResponse = zod.object({
+  "id": zod.int(),
+  "callId": zod.int(),
+  "action": zod.enum(['buy', 'sell', 'caller_reward']),
+  "mint": zod.string(),
+  "symbol": zod.string(),
+  "name": zod.string(),
+  "callerId": zod.int(),
+  "callerUsername": zod.string(),
+  "amountUsd": zod.number(),
+  "note": zod.string().nullable(),
+  "actorWallet": zod.string(),
+  "createdAt": zod.coerce.date()
+})
+
+
+/**
  * @summary Read caller calls, scan snapshots, and audit history
  */
 export const GetAdminCallerDetailsParams = zod.object({

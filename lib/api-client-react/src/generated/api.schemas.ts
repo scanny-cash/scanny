@@ -207,6 +207,87 @@ export interface AdminRecommendationsResponse {
   buyCallRecommendations: AdminBuyCallRecommendation[];
 }
 
+export interface AdminMarketChartCandle {
+  timeSec: number;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+}
+
+export interface AdminCallMarketChart {
+  candles: AdminMarketChartCandle[];
+  startTimeSec: number;
+  endTimeSec: number;
+}
+
+export interface AdminCallMarketChartContext {
+  id: number;
+  mint: string;
+  symbol: string;
+  name: string;
+  callerId: number;
+  callerUsername: string;
+  calledAt: string;
+  entryMarketCapUsd: number;
+}
+
+export interface AdminCallMarketChartResponse {
+  call: AdminCallMarketChartContext;
+  chart: AdminCallMarketChart | null;
+}
+
+export type AdminManualActionInputAction = typeof AdminManualActionInputAction[keyof typeof AdminManualActionInputAction];
+
+
+export const AdminManualActionInputAction = {
+  buy: 'buy',
+  sell: 'sell',
+  caller_reward: 'caller_reward',
+} as const;
+
+export interface AdminManualActionInput {
+  /** @minimum 1 */
+  callId: number;
+  action: AdminManualActionInputAction;
+  /**
+     * @maximum 1000000000
+     * @exclusiveMinimum 0
+     */
+  amountUsd: number;
+  /** @maxLength 500 */
+  note?: string;
+}
+
+export type AdminManualActionAction = typeof AdminManualActionAction[keyof typeof AdminManualActionAction];
+
+
+export const AdminManualActionAction = {
+  buy: 'buy',
+  sell: 'sell',
+  caller_reward: 'caller_reward',
+} as const;
+
+export interface AdminManualAction {
+  id: number;
+  callId: number;
+  action: AdminManualActionAction;
+  mint: string;
+  symbol: string;
+  name: string;
+  callerId: number;
+  callerUsername: string;
+  amountUsd: number;
+  /** @nullable */
+  note: string | null;
+  actorWallet: string;
+  createdAt: string;
+}
+
+export interface AdminManualActionsResponse {
+  entries: AdminManualAction[];
+}
+
 export type AdminOperationSystemId = typeof AdminOperationSystemId[keyof typeof AdminOperationSystemId];
 
 
@@ -336,4 +417,9 @@ export interface AdminCallerDetailsResponse {
   scans: AdminScanSnapshot[];
   auditLog: AdminCertificationAudit[];
 }
+
+export type GetAdminManualActionsParams = {
+  /** @minimum 1 */
+  callerId?: number;
+};
 

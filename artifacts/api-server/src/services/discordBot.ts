@@ -41,9 +41,7 @@ import {
   type LiveTokenAnalytics,
   type ScannerEmbedPayload,
 } from "./solanaScanner";
-import {
-  syncCallerEligibility,
-} from "./certificationEngine";
+import { syncCallerEligibility } from "./certificationEngine";
 import { logger } from "../lib/logger";
 import { recordOperationSignal } from "./operationsHealth";
 import { generatePnlCardImage } from "./pnlCard";

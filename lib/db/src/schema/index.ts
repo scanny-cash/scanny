@@ -10,7 +10,9 @@ import {
   jsonb,
   index,
   uniqueIndex,
+  check,
 } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
 
 export const callersTable = pgTable("callers", {
   id: serial("id").primaryKey(),
@@ -354,6 +356,45 @@ export const certificationAuditLogTable = pgTable("certification_audit_log", {
   metricsSnapshot: jsonb("metrics_snapshot").$type<Record<string, unknown>>(),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 });
+
+export const adminManualActionsTable = pgTable(
+  "admin_manual_actions",
+  {
+    id: serial("id").primaryKey(),
+    callId: integer("call_id")
+      .notNull()
+      .references(() => callsTable.id, { onDelete: "cascade" }),
+    callerId: integer("caller_id")
+      .notNull()
+      .references(() => callersTable.id, { onDelete: "cascade" }),
+    action: text("action").notNull(),
+    mint: text("mint").notNull(),
+    symbol: text("symbol").notNull(),
+    name: text("name").notNull(),
+    amountUsd: doublePrecision("amount_usd").notNull(),
+    note: text("note"),
+    actorWallet: text("actor_wallet").notNull(),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (table) => ({
+    actionValid: check(
+      "admin_manual_actions_action_check",
+      sql`${table.action} in ('buy', 'sell', 'caller_reward')`,
+    ),
+    positiveAmount: check(
+      "admin_manual_actions_amount_check",
+      sql`${table.amountUsd} > 0 and ${table.amountUsd} <= 1000000000`,
+    ),
+    callerCreatedAtIndex: index("admin_manual_actions_caller_created_at_idx").on(
+      table.callerId,
+      table.createdAt,
+    ),
+    callCreatedAtIndex: index("admin_manual_actions_call_created_at_idx").on(
+      table.callId,
+      table.createdAt,
+    ),
+  }),
+);
 
 export const treasuryPaymentNotificationsTable = pgTable(
   "treasury_payment_notifications",

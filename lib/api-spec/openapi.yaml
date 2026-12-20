@@ -184,6 +184,108 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /admin/calls/{id}/market-chart:
+    get:
+      operationId: getAdminCallMarketChart
+      tags: [admin]
+      summary: Read market-cap history for an authenticated call
+      security:
+        - adminCookie: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Call context and market-cap history, or an empty chart
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminCallMarketChartResponse"
+        "401":
+          description: Admin session required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Call not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "502":
+          description: Market-cap history provider unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /admin/manual-actions:
+    get:
+      operationId: getAdminManualActions
+      tags: [admin]
+      summary: Review manual action records
+      security:
+        - adminCookie: []
+      parameters:
+        - name: callerId
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        "200":
+          description: Recent manual action records
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminManualActionsResponse"
+        "401":
+          description: Admin session required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      operationId: createAdminManualAction
+      tags: [admin]
+      summary: Record a manual action without submitting a transaction
+      security:
+        - adminCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminManualActionInput"
+      responses:
+        "201":
+          description: Manual action record created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminManualAction"
+        "400":
+          description: Invalid action or amount
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Admin session required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Call not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /admin/callers/{id}:
     get:
       operationId: getAdminCallerDetails
@@ -670,6 +772,118 @@ components:
           items:
             $ref: "#/components/schemas/AdminBuyCallRecommendation"
       required: [monetizationCandidates, buyCallRecommendations]
+    AdminMarketChartCandle:
+      type: object
+      properties:
+        timeSec:
+          type: integer
+        open:
+          type: number
+        high:
+          type: number
+        low:
+          type: number
+        close:
+          type: number
+      required: [timeSec, open, high, low, close]
+    AdminCallMarketChart:
+      type: object
+      properties:
+        candles:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminMarketChartCandle"
+        startTimeSec:
+          type: integer
+        endTimeSec:
+          type: integer
+      required: [candles, startTimeSec, endTimeSec]
+    AdminCallMarketChartContext:
+      type: object
+      properties:
+        id:
+          type: integer
+        mint:
+          type: string
+        symbol:
+          type: string
+        name:
+          type: string
+        callerId:
+          type: integer
+        callerUsername:
+          type: string
+        calledAt:
+          type: string
+          format: date-time
+        entryMarketCapUsd:
+          type: number
+      required: [id, mint, symbol, name, callerId, callerUsername, calledAt, entryMarketCapUsd]
+    AdminCallMarketChartResponse:
+      type: object
+      properties:
+        call:
+          $ref: "#/components/schemas/AdminCallMarketChartContext"
+        chart:
+          anyOf:
+            - $ref: "#/components/schemas/AdminCallMarketChart"
+            - type: "null"
+      required: [call, chart]
+    AdminManualActionInput:
+      type: object
+      properties:
+        callId:
+          type: integer
+          minimum: 1
+        action:
+          type: string
+          enum: [buy, sell, caller_reward]
+        amountUsd:
+          type: number
+          exclusiveMinimum: 0
+          maximum: 1000000000
+        note:
+          type: string
+          maxLength: 500
+      required: [callId, action, amountUsd]
+    AdminManualAction:
+      type: object
+      properties:
+        id:
+          type: integer
+        callId:
+          type: integer
+        action:
+          type: string
+          enum: [buy, sell, caller_reward]
+        mint:
+          type: string
+        symbol:
+          type: string
+        name:
+          type: string
+        callerId:
+          type: integer
+        callerUsername:
+          type: string
+        amountUsd:
+          type: number
+        note:
+          type: [string, "null"]
+        actorWallet:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+      required: [id, callId, action, mint, symbol, name, callerId, callerUsername, amountUsd, note, actorWallet, createdAt]
+    AdminManualActionsResponse:
+      type: object
+      properties:
+        entries:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminManualAction"
+      required: [entries]
     AdminOperationsResponse:
       type: object
       properties:

@@ -3,13 +3,16 @@ import { useQueryClient } from "@tanstack/react-query";
 import {
   getGetAdminCallerDetailsQueryKey,
   getGetAdminCallersQueryKey,
+  getGetAdminManualActionsQueryKey,
   getGetAdminOperationsStatusQueryKey,
   getGetAdminRecommendationsQueryKey,
   getGetAdminWalletSessionQueryKey,
   useCertifyCaller,
+  useCreateAdminManualAction,
   useCreateAdminWalletChallenge,
   useGetAdminCallerDetails,
   useGetAdminCallers,
+  useGetAdminManualActions,
   useGetAdminOperationsStatus,
   useGetAdminRecommendations,
   useGetAdminWalletSession,
@@ -37,6 +40,7 @@ import {
 } from "lucide-react";
 import CopyAddressButton from "./CopyAddressButton";
 import OperationsPanel from "./OperationsPanel";
+import MarketChartDialog from "./MarketChartDialog";
 
 type SolanaProvider = {
   isPhantom?: boolean;
@@ -172,6 +176,17 @@ export default function AdminPanel() {
     kind: "success" | "warning";
     message: string;
   } | null>(null);
+  const [marketChartCallId, setMarketChartCallId] = useState<number | null>(null);
+  const [manualActionCallId, setManualActionCallId] = useState<number | null>(null);
+  const [manualActionType, setManualActionType] = useState<
+    "buy" | "sell" | "caller_reward"
+  >("buy");
+  const [manualActionAmount, setManualActionAmount] = useState("");
+  const [manualActionNote, setManualActionNote] = useState("");
+  const [manualActionFeedback, setManualActionFeedback] = useState<{
+    kind: "success" | "warning";
+    message: string;
+  } | null>(null);
 
   const session = useGetAdminWalletSession({
     query: { queryKey: getGetAdminWalletSessionQueryKey(), retry: false },
@@ -201,6 +216,17 @@ export default function AdminPanel() {
     },
   });
   const activeId = selectedId ?? callers.data?.entries[0]?.caller.id ?? 0;
+  const manualActions = useGetAdminManualActions(
+    { callerId: activeId },
+    {
+      query: {
+        enabled: isAuthenticated && activeId > 0,
+        queryKey: getGetAdminManualActionsQueryKey({ callerId: activeId }),
+        retry: false,
+        refetchInterval: 30_000,
+      },
+    },
+  );
   const details = useGetAdminCallerDetails(activeId, {
     query: {
       enabled: isAuthenticated && activeId > 0,
@@ -213,10 +239,12 @@ export default function AdminPanel() {
   const logout = useLogoutAdminWalletSession();
   const certify = useCertifyCaller();
   const manualPayoutCard = useSendManualPayoutCard();
+  const createManualAction = useCreateAdminManualAction();
   const accessExpired =
     isUnauthorized(callers.error) ||
     isUnauthorized(details.error) ||
     isUnauthorized(recommendations.error) ||
+    isUnauthorized(manualActions.error) ||
     isUnauthorized(operations.error);
 
   useEffect(() => {
@@ -228,6 +256,8 @@ export default function AdminPanel() {
     queryClient.removeQueries({
       predicate: (query) =>
         String(query.queryKey[0]).startsWith("/api/admin/callers") ||
+        String(query.queryKey[0]) === "/api/admin/manual-actions" ||
+        String(query.queryKey[0]).startsWith("/api/admin/calls/") ||
         String(query.queryKey[0]) === "/api/admin/recommendations" ||
         String(query.queryKey[0]) === "/api/admin/operations",
     });
@@ -239,6 +269,11 @@ export default function AdminPanel() {
     setSendPayoutPrivate(true);
     setSendPayoutServer(true);
     setManualPayoutFeedback(null);
+    setManualActionCallId(null);
+    setManualActionType("buy");
+    setManualActionAmount("");
+    setManualActionNote("");
+    setManualActionFeedback(null);
   }, [activeId]);
 
   async function signIn() {
@@ -291,6 +326,8 @@ export default function AdminPanel() {
       queryClient.removeQueries({
         predicate: (query) =>
           String(query.queryKey[0]).startsWith("/api/admin/callers") ||
+          String(query.queryKey[0]) === "/api/admin/manual-actions" ||
+          String(query.queryKey[0]).startsWith("/api/admin/calls/") ||
           String(query.queryKey[0]) === "/api/admin/recommendations" ||
           String(query.queryKey[0]) === "/api/admin/operations",
       });
@@ -422,6 +459,51 @@ export default function AdminPanel() {
         kind: "warning",
         message:
           error instanceof Error ? error.message : "The payment card could not be sent.",
+      });
+    }
+  }
+
+  async function saveManualAction() {
+    if (!data) return;
+    const callId = manualActionCallId ?? data.calls[0]?.id;
+    const amountUsd = Number(manualActionAmount);
+    if (!callId) {
+      setManualActionFeedback({
+        kind: "warning",
+        message: "Select a call before recording an action.",
+      });
+      return;
+    }
+    if (!Number.isFinite(amountUsd) || amountUsd <= 0 || amountUsd > 1_000_000_000) {
+      setManualActionFeedback({
+        kind: "warning",
+        message: "Enter a valid USD amount greater than $0 and no more than $1 billion.",
+      });
+      return;
+    }
+    setManualActionFeedback(null);
+    try {
+      await createManualAction.mutateAsync({
+        data: {
+          callId,
+          action: manualActionType,
+          amountUsd,
+          note: manualActionNote.trim() || undefined,
+        },
+      });
+      await queryClient.invalidateQueries({
+        queryKey: getGetAdminManualActionsQueryKey({ callerId: activeId }),
+      });
+      setManualActionAmount("");
+      setManualActionNote("");
+      setManualActionFeedback({
+        kind: "success",
+        message: "Manual action recorded. No trade, transfer, or payment card was sent.",
+      });
+    } catch (error) {
+      setManualActionFeedback({
+        kind: "warning",
+        message: error instanceof Error ? error.message : "The manual action could not be recorded.",
       });
     }
   }
@@ -791,6 +873,14 @@ export default function AdminPanel() {
                       </p>
                       <div className="flex gap-2">
                         <button
+                          type="button"
+                          data-testid={`button-chart-buy-call-${item.id}`}
+                          onClick={() => setMarketChartCallId(item.id)}
+                          className="rounded-lg border border-cyan-500/30 px-2.5 py-1.5 text-[10px] text-cyan-200 hover:bg-cyan-500/10"
+                        >
+                          View chart
+                        </button>
+                        <button
                           data-testid={`button-review-buy-caller-${item.id}`}
                           onClick={() => setSelectedId(item.caller.profileId)}
                           className="rounded-lg border border-slate-700 px-2.5 py-1.5 text-[10px] text-slate-300 hover:bg-slate-800"
@@ -1063,7 +1153,16 @@ export default function AdminPanel() {
                           {data.calls.map((call) => (
                             <tr key={call.id} data-testid={`row-admin-call-${call.id}`} className="border-b border-slate-800/70 last:border-0">
                               <td className="px-3 py-3">
-                                <b className="text-slate-200">{call.symbol}</b><span className="ml-2 text-slate-500">{call.name}</span>
+                                <button
+                                  type="button"
+                                  data-testid={`button-chart-call-${call.id}`}
+                                  aria-label={`View market-cap chart for ${call.symbol}`}
+                                  onClick={() => setMarketChartCallId(call.id)}
+                                  className="text-left"
+                                >
+                                  <b className="text-cyan-200 underline decoration-cyan-500/30 underline-offset-2">{call.symbol}</b>
+                                  <span className="ml-2 text-slate-500">{call.name}</span>
+                                </button>
                                 <span className="mt-1 flex items-center gap-1.5 font-mono text-[9px] text-slate-600">
                                   {short(call.mint, 8)}
                                   <CopyAddressButton address={call.mint} label="Copy contract address" compact />
@@ -1082,6 +1181,121 @@ export default function AdminPanel() {
                     </div>
                   ) : <p className="rounded-lg border border-dashed border-slate-800 p-6 text-center text-xs text-slate-500">No call history recorded.</p>}
                 </div>
+
+                <section className={`${panel} p-4 sm:p-5`} data-testid="admin-manual-action-log">
+                  <SectionHeading
+                    eyebrow="Admin log / recording only"
+                    title="Manual action log"
+                    count={manualActions.data?.entries.length ?? 0}
+                  />
+                  <p className="mb-4 text-[11px] leading-5 text-slate-500">
+                    Record a manual Buy, Sell, or Caller Reward for one of this caller’s coins. Saving only creates an audit record; it never submits a trade, transfer, or payment notification.
+                  </p>
+                  <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+                    <label className="text-[10px] text-slate-500">
+                      Call and coin
+                      <select
+                        data-testid="select-manual-action-call"
+                        value={manualActionCallId ?? data.calls[0]?.id ?? ""}
+                        onChange={(event) => setManualActionCallId(Number(event.target.value))}
+                        disabled={!data.calls.length}
+                        className="mt-1 block w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-200"
+                      >
+                        {data.calls.map((call) => (
+                          <option key={call.id} value={call.id}>
+                            ${call.symbol} · {formatDate(call.calledAt)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="text-[10px] text-slate-500">
+                      Action
+                      <select
+                        data-testid="select-manual-action-type"
+                        value={manualActionType}
+                        onChange={(event) => setManualActionType(event.target.value as typeof manualActionType)}
+                        className="mt-1 block w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-200"
+                      >
+                        <option value="buy">Buy</option>
+                        <option value="sell">Sell</option>
+                        <option value="caller_reward">Caller Reward</option>
+                      </select>
+                    </label>
+                    <label className="text-[10px] text-slate-500">
+                      Amount in USD
+                      <input
+                        type="number"
+                        min="0.01"
+                        max="1000000000"
+                        step="0.01"
+                        inputMode="decimal"
+                        data-testid="input-manual-action-amount"
+                        value={manualActionAmount}
+                        onChange={(event) => setManualActionAmount(event.target.value)}
+                        className="mt-1 block w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-200"
+                      />
+                    </label>
+                    <label className="text-[10px] text-slate-500">
+                      Note · optional
+                      <input
+                        maxLength={500}
+                        data-testid="input-manual-action-note"
+                        value={manualActionNote}
+                        onChange={(event) => setManualActionNote(event.target.value)}
+                        className="mt-1 block w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-200"
+                      />
+                    </label>
+                  </div>
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+                    {manualActionFeedback ? (
+                      <p
+                        role="status"
+                        data-testid="status-manual-action-feedback"
+                        className={`text-xs ${manualActionFeedback.kind === "success" ? "text-emerald-300" : "text-amber-200"}`}
+                      >
+                        {manualActionFeedback.message}
+                      </p>
+                    ) : (
+                      <span className="text-[10px] text-slate-600">Actor wallet and timestamp are recorded by the server.</span>
+                    )}
+                    <button
+                      type="button"
+                      data-testid="button-save-manual-action"
+                      disabled={createManualAction.isPending || !data.calls.length}
+                      onClick={() => void saveManualAction()}
+                      className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs font-medium text-amber-100 hover:bg-amber-500/20 disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      {createManualAction.isPending ? "Recording…" : "Record action"}
+                    </button>
+                  </div>
+                  {manualActions.isLoading ? (
+                    <p className="mt-4 text-xs text-slate-500" role="status" data-testid="status-manual-actions-loading">Loading manual records…</p>
+                  ) : manualActions.isError ? (
+                    <p className="mt-4 text-xs text-amber-200" role="alert" data-testid="status-manual-actions-error">Manual records could not be loaded.</p>
+                  ) : manualActions.data?.entries.length ? (
+                    <div className="mt-4 space-y-2 border-t border-slate-800 pt-3" data-testid="list-manual-actions">
+                      {manualActions.data.entries.map((entry) => (
+                        <article
+                          key={entry.id}
+                          data-testid={`row-manual-action-${entry.id}`}
+                          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-800 bg-slate-950/50 px-3 py-2"
+                        >
+                          <div className="text-xs text-slate-200">
+                            <b className="text-amber-200">{entry.action.replace("_", " ")}</b>
+                            <span className="ml-2">${entry.symbol} · {usd(entry.amountUsd)}</span>
+                            {entry.note && <p className="mt-1 text-[10px] text-slate-500">{entry.note}</p>}
+                          </div>
+                          <div className="text-right text-[9px] text-slate-500">
+                            <time>{formatDate(entry.createdAt)}</time>
+                            <span className="block font-mono">{short(entry.actorWallet, 10)}</span>
+                          </div>
+                        </article>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="mt-4 border-t border-slate-800 pt-3 text-xs text-slate-500" data-testid="status-manual-actions-empty">No manual actions recorded for this caller.</p>
+                  )}
+                </section>
 
                 <div className="grid gap-4 2xl:grid-cols-2">
                   <div className={`${panel} p-4 sm:p-5`}>
@@ -1232,6 +1446,10 @@ export default function AdminPanel() {
       )}
       </>
       )}
+      <MarketChartDialog
+        callId={marketChartCallId}
+        onClose={() => setMarketChartCallId(null)}
+      />
     </section>
   );
 }
