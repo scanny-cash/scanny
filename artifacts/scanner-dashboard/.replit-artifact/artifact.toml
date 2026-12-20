@@ -14,7 +14,7 @@ localPort = 18428
 run = "pnpm --filter @workspace/scanner-dashboard run dev"
 
 [services.production]
-run = "node serve.mjs"
+run = "node artifacts/scanner-dashboard/serve.mjs"
 build = "pnpm --filter @workspace/scanner-dashboard run build"
 
 [services.env]
