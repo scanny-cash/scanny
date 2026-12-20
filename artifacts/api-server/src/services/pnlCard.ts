@@ -604,7 +604,7 @@ function buildPnlCardSvg(
     : `<text x="${callerAvatarCenterX}" y="544" text-anchor="middle" fill="#ffffff" font-size="22" class="outlined">${escapeXml(caller.slice(1, 2).toUpperCase() || "?")}</text>`}
   <text x="${callerTextX}" y="548" fill="#ffffff" font-size="${callerFontSize}" class="outlined">${caller}</text>
   <text x="60" y="621" text-anchor="start" fill="#ffffff" font-size="20" class="outlined">Get paid to call coins on solana for FREE!</text>
-  <text x="1140" y="621" text-anchor="end" fill="#f2f4f7" font-size="18" class="outlined">25% earnings bonus with <tspan fill="url(#metallicInline)" style="fill:url(#metallicInline)">Scanny.bot/${referralCode}</tspan></text>
+  <text x="1140" y="621" text-anchor="end" fill="#f2f4f7" font-size="18" class="outlined">Scanny.bot/${referralCode}</text>
   </svg>`;
 }
 

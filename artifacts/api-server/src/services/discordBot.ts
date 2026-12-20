@@ -86,6 +86,8 @@ export interface BotCommandResult {
 
 let activeDiscordClient: Client | null = null;
 export const SCAN_DISMISS_WINDOW_MS = 15_000;
+const FEE_COLLECTION_SOLSCAN_URL =
+  "https://solscan.io/account/J4M4qoNc6DdacdWfjoYqJSBznJTr38S1QD6Kd55XNtDF";
 
 export function canDismissScan(
   messageCreatedAt: number,
@@ -1406,7 +1408,7 @@ export async function executeDiscordCommand(
             inline: false,
           },
         ],
-        footerText: "Certified callers earn 25% of realized net profit from the Solana vault",
+        footerText: "Certified caller payouts are recorded from the simulated Solana vault.",
         timestamp: new Date().toISOString(),
       },
       data: { timeframe: tf, guildId, count: entries.length },
@@ -1532,17 +1534,14 @@ export async function executeDiscordCommand(
     };
   }
 
-  if (cmd === "vaults" || cmd === "treasury") {
+  if (cmd === "vaults") {
     const overview = await getTreasuryOverview();
     return {
-      command: cmd,
+      command: "vaults",
       embed: {
-        title:
-          cmd === "treasury"
-            ? "Pump.fun Fee Collector & Single-Vault Allocation"
-            : "Single Solana Trading Vault (Simulation)",
+        title: "Single Solana Trading Vault",
         url: "https://solscan.io",
-        description: `Fee Collector: \`${overview.config.feeCollectorWallet}\`\nFee Rule: **100% allocated to one vault** • Caller Share: **${overview.config.callerProfitShareBps / 100}% of Realized Net Profit**`,
+        description: "Current vault metrics.",
         color: 0x8b5cf6,
         fields: overview.vaults.map((v) => ({
           name: `${v.name} (${v.slug})`,
@@ -1550,14 +1549,28 @@ export async function executeDiscordCommand(
             `Available: **${lamportsToSol(v.balanceLamports)} SOL**`,
             `In Positions: **${lamportsToSol(v.allocatedLamports)} SOL**`,
             `Realized PnL: **${lamportsToSol(v.realizedPnlLamports)} SOL**`,
-            `25% Payouts: **${lamportsToSol(v.totalCallerPayoutsLamports)} SOL**`,
+            `Caller Payouts: **${lamportsToSol(v.totalCallerPayoutsLamports)} SOL**`,
           ].join("\n"),
           inline: true,
         })),
-        footerText: `Total Deposited: ${overview.totals.totalDepositedSol} SOL • Carry Remainder: ${overview.totals.undistributedRemainderLamports} lamports`,
+        footerText: "",
         timestamp: new Date().toISOString(),
       },
-      data: { totals: overview.totals },
+    };
+  }
+
+  if (cmd === "treasury") {
+    return {
+      command: "treasury",
+      embed: {
+        title: "Fee Collection on Solscan",
+        url: FEE_COLLECTION_SOLSCAN_URL,
+        description: `[Open the fee-collection account on Solscan](${FEE_COLLECTION_SOLSCAN_URL})`,
+        color: 0x8b5cf6,
+        fields: [],
+        footerText: "",
+        timestamp: new Date().toISOString(),
+      },
     };
   }
 
@@ -1567,7 +1580,7 @@ export async function executeDiscordCommand(
       title: "Solana Memecoin Scanner & Vault Bot — Commands",
       url: "https://dexscreener.com/solana",
       description:
-        "Live Solana scanning + caller monetization through one simulated vault (25% realized net-profit share).",
+        "Live Solana scanning and caller analytics through one simulated vault.",
       color: 0x06b6d4,
       fields: [
         {
@@ -1585,7 +1598,7 @@ export async function executeDiscordCommand(
         {
           name: "Single-Vault Treasury",
           value:
-            "`/vaults` — Live balance, PnL, and 25% caller payouts\n`/treasury` — Pump.fun fee-collector allocation status",
+            "`/vaults` — Available balance, positions, realized PnL, and caller payouts\n`/treasury` — Open the fee-collection account on Solscan",
           inline: false,
         },
         {
@@ -1760,10 +1773,10 @@ export const SLASH_COMMANDS = [
     ),
   new SlashCommandBuilder()
     .setName("vaults")
-    .setDescription("View the Solana vault, PnL, and 25% caller payouts"),
+    .setDescription("View the Solana vault balance, positions, PnL, and recorded payouts"),
   new SlashCommandBuilder()
     .setName("treasury")
-    .setDescription("View Pump.fun fee-collector wallet and single-vault allocation"),
+    .setDescription("Open the fee-collection account on Solscan"),
   new SlashCommandBuilder()
     .setName("help")
     .setDescription("Show all available bot commands"),

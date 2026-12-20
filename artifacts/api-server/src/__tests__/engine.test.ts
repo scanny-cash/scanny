@@ -352,6 +352,8 @@ describe("Discord commands list", () => {
     expect(listedCommands).toContain("/status");
     expect(listedCommands).not.toContain("/hitrate");
     expect(listedCommands).toContain("/commands");
+    expect(listedCommands).not.toContain("25%");
+    expect(listedCommands).not.toContain("net-profit share");
     expect(listedCommands).not.toContain("/theses");
     expect(registeredNames).toContain("commands");
     expect(registeredNames).toContain("status");
@@ -359,6 +361,31 @@ describe("Discord commands list", () => {
     expect(registeredNames).not.toContain("theses");
     expect(registeredNames).toContain("pnl");
     expect(invalidPnl.content).toContain("Usage: `/pnl [solana_mint_address]`");
+  });
+
+  it("shows only the four vault metrics and links the fee collector on Solscan", async () => {
+    const ctx = {
+      discordUserId: "vault-command-test",
+      username: "vault_test",
+      displayName: "Vault Test",
+    };
+    const vaults = await executeDiscordCommand("/vaults", ctx);
+    const treasury = await executeDiscordCommand("/treasury", ctx);
+    const vaultField = vaults.embed?.fields[0];
+
+    expect(vaults.embed?.fields).toHaveLength(1);
+    expect(vaultField?.value).toContain("Available:");
+    expect(vaultField?.value).toContain("In Positions:");
+    expect(vaultField?.value).toContain("Realized PnL:");
+    expect(vaultField?.value).toContain("Caller Payouts:");
+    expect(vaultField?.value).not.toContain("%");
+    expect(vaultField?.value).not.toContain("Deposited");
+    expect(vaults.embed?.footerText).toBe("");
+    expect(treasury.embed?.description).not.toContain("%");
+    expect(treasury.embed?.url).toBe(
+      "https://solscan.io/account/J4M4qoNc6DdacdWfjoYqJSBznJTr38S1QD6Kd55XNtDF",
+    );
+    expect(treasury.embed?.description).toContain("[Open the fee-collection account");
   });
 
   it("saves one editable thesis per member and lists it within its server", async () => {
