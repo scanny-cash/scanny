@@ -269,9 +269,9 @@ describe("private Discord wallet replies", () => {
 });
 
 describe("scan dismissal", () => {
-  it("allows dismissal through 30 seconds, but not after", () => {
+  it("allows undo through 15 seconds, but not after", () => {
     const createdAt = 1_000_000;
-    expect(SCAN_DISMISS_WINDOW_MS).toBe(30_000);
+    expect(SCAN_DISMISS_WINDOW_MS).toBe(15_000);
     expect(canDismissScan(createdAt, createdAt + SCAN_DISMISS_WINDOW_MS)).toBe(
       true,
     );
@@ -382,7 +382,7 @@ describe("Discord commands list", () => {
 
     expect(result.command).toBe("commands");
     expect(listedCommands).toContain("/scan");
-    expect(listedCommands).toContain("within 30 seconds");
+    expect(listedCommands).toContain("within 15 seconds");
     expect(listedCommands).toContain("Same scan and caller tracking");
     expect(listedCommands.toLowerCase()).not.toContain("buy");
     expect(listedCommands).not.toContain("/holders");

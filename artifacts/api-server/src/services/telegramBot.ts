@@ -283,7 +283,7 @@ export function formatTelegramScanResult(
   if (dismissal) {
     inlineKeyboard.push([
       {
-        text: "Dismiss (30s)",
+        text: "❌",
         callback_data: `dismiss:${dismissal.scanId}:${dismissal.callId}`,
       },
     ]);
@@ -566,7 +566,7 @@ async function handleTelegramScanDismiss(
   if (!callbackData || !message?.message_id) {
     await telegramApi(token, "answerCallbackQuery", {
       callback_query_id: callback.id,
-      text: "This scan can no longer be dismissed.",
+      text: "This scan can no longer be undone.",
     });
     return;
   }
@@ -600,14 +600,14 @@ async function handleTelegramScanDismiss(
   ) {
     await telegramApi(token, "answerCallbackQuery", {
       callback_query_id: callback.id,
-      text: "Only the person who started this scan can dismiss it.",
+      text: "Only the person who started this scan can undo it.",
     });
     return;
   }
   if (!canDismissScan(scan.scannedAt.getTime())) {
     await telegramApi(token, "answerCallbackQuery", {
       callback_query_id: callback.id,
-      text: `Dismiss scans within ${SCAN_DISMISS_WINDOW_MS / 1000} seconds.`,
+      text: `Scans can only be undone within ${SCAN_DISMISS_WINDOW_MS / 1000} seconds.`,
     });
     return;
   }
@@ -646,7 +646,7 @@ async function handleTelegramScanDismiss(
 
   await telegramApi(token, "answerCallbackQuery", {
     callback_query_id: callback.id,
-    text: "Scan dismissed and removed from caller history.",
+      text: "Scan removed from caller history.",
   });
   try {
     await telegramApi(token, "deleteMessage", {

@@ -256,7 +256,7 @@ export default function App() {
         dismissToken,
         mint: scan.mint,
         symbol: scan.symbol,
-        expiresAt: expiresAt ?? Date.now() + 30_000,
+        expiresAt: expiresAt ?? Date.now() + 15_000,
       },
       ...current.filter((item) => item.scanId !== scanId),
     ]);
@@ -295,7 +295,7 @@ export default function App() {
         );
       }
       setActionMsg(
-        `Scan recorded for $${json.scan.symbol}. Dismiss it within 30 seconds to remove it.`,
+        `Scan recorded for $${json.scan.symbol}. You can undo it for 15 seconds.`,
       );
       await loadAll();
     } catch (err) {
@@ -337,7 +337,7 @@ export default function App() {
             : null,
         );
         setActionMsg(
-          `Scan recorded for $${json.scan.symbol}. Dismiss it within 30 seconds to remove it.`,
+          `Scan recorded for $${json.scan.symbol}. You can undo it for 15 seconds.`,
         );
         await loadAll();
       }
@@ -636,7 +636,7 @@ export default function App() {
                       Recent scans
                     </h3>
                     <p className="mt-1 text-[11px] text-slate-400">
-                      Dismiss a scan within 30 seconds to remove it from caller history.
+                      Undo a scan within 15 seconds to remove it from caller history.
                     </p>
                     <div className="mt-2 space-y-2">
                       {dismissibleScans.map((scan) => {
@@ -654,13 +654,15 @@ export default function App() {
                             </span>
                             <button
                               data-testid={`button-dismiss-scan-${scan.scanId}`}
+                              aria-label={`Remove ${scan.symbol} scan`}
+                              title="Remove scan"
                               disabled={dismissingScanId === scan.scanId}
                               onClick={() => void handleDismissScan(scan)}
-                              className="shrink-0 rounded-md border border-amber-500/40 px-2.5 py-1 text-xs font-medium text-amber-200 hover:bg-amber-500/10 disabled:opacity-50"
+                              className="shrink-0 rounded-md border border-amber-500/40 px-2.5 py-1 text-sm text-amber-200 hover:bg-amber-500/10 disabled:opacity-50"
                             >
                               {dismissingScanId === scan.scanId
-                                ? "Removing..."
-                                : "Dismiss"}
+                                ? "…"
+                                : "❌"}
                             </button>
                           </div>
                         );

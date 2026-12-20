@@ -84,7 +84,7 @@ export interface BotCommandResult {
 }
 
 let activeDiscordClient: Client | null = null;
-export const SCAN_DISMISS_WINDOW_MS = 30_000;
+export const SCAN_DISMISS_WINDOW_MS = 15_000;
 const FEE_COLLECTION_SOLSCAN_URL =
   "https://solscan.io/account/J4M4qoNc6DdacdWfjoYqJSBznJTr38S1QD6Kd55XNtDF";
 
@@ -1562,7 +1562,7 @@ export async function executeDiscordCommand(
         {
           name: "Scanning (Live Solana Data)",
           value:
-            "`/scan <mint>` — Full token scan; counts as caller activity unless dismissed within 30 seconds\n*Or paste any Solana CA directly in chat*",
+            "`/scan <mint>` — Full token scan; counts as caller activity unless removed within 15 seconds\n*Or paste any Solana CA directly in chat*",
           inline: false,
         },
         {
@@ -1639,7 +1639,6 @@ function toDiscordActionRow(
           `scan:dismiss:${scan.mint}:${scanHistoryId}:${callId ?? ""}`,
         )
         .setEmoji("❌")
-        .setLabel("Dismiss (30s)")
         .setStyle(ButtonStyle.Danger),
     );
   }
@@ -2090,7 +2089,7 @@ async function handleScanButton(interaction: ButtonInteraction): Promise<void> {
     const callId = Number(callIdText);
     if (!Number.isInteger(historyId) || historyId <= 0) {
       await interaction.reply({
-        content: "This scan can no longer be dismissed.",
+        content: "This scan can no longer be undone.",
         flags: MessageFlags.Ephemeral,
       });
       return;
@@ -2115,7 +2114,7 @@ async function handleScanButton(interaction: ButtonInteraction): Promise<void> {
       scanRecord.channelId !== interaction.channelId
     ) {
       await interaction.reply({
-        content: "Only the person who triggered this scan can dismiss it.",
+        content: "Only the person who started this scan can undo it.",
         flags: MessageFlags.Ephemeral,
       });
       return;
@@ -2123,7 +2122,7 @@ async function handleScanButton(interaction: ButtonInteraction): Promise<void> {
 
     if (!canDismissScan(scanRecord.scannedAt.getTime())) {
       await interaction.reply({
-        content: "Scans can only be dismissed within 30 seconds.",
+        content: "Scans can only be undone within 15 seconds.",
         flags: MessageFlags.Ephemeral,
       });
       return;
@@ -2168,7 +2167,7 @@ async function handleScanButton(interaction: ButtonInteraction): Promise<void> {
     }
 
     await interaction.reply({
-      content: "Scan dismissed and removed from caller history.",
+      content: "Scan removed from caller history.",
       flags: MessageFlags.Ephemeral,
     });
     await interaction.message.delete();
