@@ -718,7 +718,6 @@ export function buildScannerEmbed(
       currentMultiplier: number;
       peakMultiplier: number;
     };
-    vaultBuyTriggered?: boolean;
   },
   initialScan?: {
     fdvUsd: number | null;
@@ -820,10 +819,6 @@ export function buildScannerEmbed(
   const callFooterText = firstCall
     ? `🏆 @${firstCall.username} called at ${formatScanUsd(firstCall.entryMarketCapUsd)} · ${firstCall.callAge} · Current ${firstCall.currentMultiplier.toFixed(2)}x · Peak ${firstCall.peakMultiplier.toFixed(2)}x`
     : "";
-  const vaultBuyLine = callContext?.vaultBuyTriggered
-    ? "🟢 Single-vault simulated buy triggered"
-    : null;
-
   const chartLinks = [
     `[DEX](${scan.links.dexscreener})`,
     `[Photon](${scan.links.photon})`,
@@ -846,7 +841,6 @@ export function buildScannerEmbed(
     marketLines.join("\n"),
     holderLines.join("\n"),
     walletRiskLines.join("\n"),
-    vaultBuyLine,
     linkLines.join("\n"),
     scan.analyticsWarning,
     `\`\`\`${scan.mint}\`\`\``,

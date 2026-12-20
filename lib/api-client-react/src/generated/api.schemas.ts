@@ -13,6 +13,20 @@ export interface ErrorResponse {
   error: string;
 }
 
+export interface ScannerEventDismissInput {
+  /** @minimum 1 */
+  callId: number;
+  /**
+     * @minLength 64
+     * @maxLength 64
+     */
+  dismissToken: string;
+}
+
+export interface ScannerEventDismissResponse {
+  dismissed: boolean;
+}
+
 export interface AdminChallengeRequest {
   walletAddress: string;
 }

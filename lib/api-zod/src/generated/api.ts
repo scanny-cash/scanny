@@ -350,3 +350,27 @@ export const CertifyCallerResponse = zod.looseObject({
 })
 
 
+/**
+ * @summary Remove a scan and its caller event within the dismissal window
+ */
+export const DismissScannerEventParams = zod.object({
+  "scanId": zod.coerce.number().int()
+})
+
+export const dismissScannerEventBodyCallIdMin = 1;
+
+export const dismissScannerEventBodyDismissTokenMin = 64;
+export const dismissScannerEventBodyDismissTokenMax = 64;
+
+
+
+export const DismissScannerEventBody = zod.object({
+  "callId": zod.int().min(dismissScannerEventBodyCallIdMin),
+  "dismissToken": zod.string().min(dismissScannerEventBodyDismissTokenMin).max(dismissScannerEventBodyDismissTokenMax)
+})
+
+export const DismissScannerEventResponse = zod.object({
+  "dismissed": zod.boolean()
+})
+
+

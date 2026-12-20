@@ -1,5 +1,10 @@
 import { Router, type IRouter } from "express";
+import { createHmac, timingSafeEqual } from "node:crypto";
 import { db } from "@workspace/db";
+import {
+  DismissScannerEventBody,
+  DismissScannerEventResponse,
+} from "@workspace/api-zod";
 import {
   callersTable,
   callsTable,
@@ -10,11 +15,17 @@ import {
   vaultsTable,
 } from "@workspace/db/schema";
 import { and, desc, eq, isNull, or, sql } from "drizzle-orm";
-import { getGroupCallerByProfileId } from "../services/callerGroupService";
 import {
+  getGroupCallerByProfileId,
+  getOrCreateCallerGroupProfile,
+} from "../services/callerGroupService";
+import {
+  canDismissScan,
+  deleteDismissedScanHistoryEntry,
   executeDiscordCommand,
   getDiscordBotStatus,
   recordLiveScanAndCall,
+  SCAN_DISMISS_WINDOW_MS,
 } from "../services/discordBot";
 import { getTelegramBotStatus } from "../services/telegramBot";
 import {
@@ -27,6 +38,7 @@ import {
   evaluateCallerCertification,
   getFullLeaderboard,
   revokeCallerCertification,
+  syncCallerEligibility,
 } from "../services/certificationEngine";
 import { notifyCallerMonetized } from "../services/certificationNotifications";
 import {
@@ -38,6 +50,43 @@ import {
 } from "../services/treasuryVaultEngine";
 
 const router: IRouter = Router();
+
+type ScanDismissTokenClaims = {
+  scanId: number;
+  callId: number;
+  mint: string;
+  ownerId: string;
+  channelId: string;
+  guildId: string;
+  scannedAt: Date;
+};
+
+function createScanDismissToken(claims: ScanDismissTokenClaims): string {
+  const secret = process.env["SESSION_SECRET"];
+  if (!secret) {
+    throw new Error("SESSION_SECRET is required to issue scan dismissal tokens.");
+  }
+  const payload = JSON.stringify([
+    claims.scanId,
+    claims.callId,
+    claims.mint,
+    claims.ownerId,
+    claims.channelId,
+    claims.guildId,
+    claims.scannedAt.getTime(),
+  ]);
+  return createHmac("sha256", secret).update(payload).digest("hex");
+}
+
+function isValidScanDismissToken(
+  token: string,
+  claims: ScanDismissTokenClaims,
+): boolean {
+  if (!/^[a-f0-9]{64}$/i.test(token)) return false;
+  const expected = Buffer.from(createScanDismissToken(claims), "hex");
+  const received = Buffer.from(token, "hex");
+  return timingSafeEqual(expected, received);
+}
 
 // Ensure demo data & the single Solana vault exist on first request
 router.use(async (_req, _res, next) => {
@@ -116,9 +165,8 @@ router.get("/scanner/scans", async (_req, res, next) => {
 
 router.post("/scanner/scan", async (req, res, next) => {
   try {
-    const { mint, logAsCall = false, callerId } = req.body as {
+    const { mint, callerId } = req.body as {
       mint?: string;
-      logAsCall?: boolean;
       callerId?: number;
     };
 
@@ -170,13 +218,128 @@ router.post("/scanner/scan", async (req, res, next) => {
     const result = await recordLiveScanAndCall({
       mint,
       ctx,
-      logAsCall: Boolean(logAsCall),
     });
 
-    res.json(result);
+    const [scanRecord] = await db
+      .select({
+        id: tokenScansTable.id,
+        mint: tokenScansTable.mint,
+        scannedByDiscordId: tokenScansTable.scannedByDiscordId,
+        channelId: tokenScansTable.channelId,
+        guildId: tokenScansTable.guildId,
+        scannedAt: tokenScansTable.scannedAt,
+      })
+      .from(tokenScansTable)
+      .where(eq(tokenScansTable.id, result.scanHistoryId))
+      .limit(1);
+    res.json({
+      ...result,
+      callId: result.call.id,
+      dismissibleUntil: scanRecord
+        ? scanRecord.scannedAt.getTime() + SCAN_DISMISS_WINDOW_MS
+        : null,
+      dismissToken:
+        scanRecord?.scannedByDiscordId &&
+        scanRecord.channelId &&
+        scanRecord.guildId
+          ? createScanDismissToken({
+              scanId: scanRecord.id,
+              callId: result.call.id,
+              mint: scanRecord.mint,
+              ownerId: scanRecord.scannedByDiscordId,
+              channelId: scanRecord.channelId,
+              guildId: scanRecord.guildId,
+              scannedAt: scanRecord.scannedAt,
+            })
+          : null,
+    });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Scan failed";
     res.status(400).json({ error: message });
+  }
+});
+
+router.post("/scanner/scans/:scanId/dismiss", async (req, res, next) => {
+  try {
+    const scanId = Number(req.params["scanId"]);
+    const body = DismissScannerEventBody.safeParse(req.body);
+    if (
+      !Number.isInteger(scanId) ||
+      scanId <= 0 ||
+      !body.success
+    ) {
+      res.status(400).json({ error: "A valid scan dismissal request is required" });
+      return;
+    }
+    const { callId, dismissToken } = body.data;
+
+    const [scan] = await db
+      .select({
+        id: tokenScansTable.id,
+        mint: tokenScansTable.mint,
+        scannedByDiscordId: tokenScansTable.scannedByDiscordId,
+        channelId: tokenScansTable.channelId,
+        guildId: tokenScansTable.guildId,
+        scannedAt: tokenScansTable.scannedAt,
+      })
+      .from(tokenScansTable)
+      .where(eq(tokenScansTable.id, scanId))
+      .limit(1);
+    if (
+      !scan ||
+      !scan.guildId ||
+      !scan.channelId ||
+      !scan.scannedByDiscordId
+    ) {
+      res.status(404).json({ error: "Scan not found" });
+      return;
+    }
+    if (
+      !isValidScanDismissToken(dismissToken, {
+        scanId,
+        callId,
+        mint: scan.mint,
+        ownerId: scan.scannedByDiscordId,
+        channelId: scan.channelId,
+        guildId: scan.guildId,
+        scannedAt: scan.scannedAt,
+      })
+    ) {
+      res.status(403).json({ error: "This dismissal request is not valid" });
+      return;
+    }
+    if (!canDismissScan(scan.scannedAt.getTime())) {
+      res.status(410).json({ error: "This scan can no longer be dismissed" });
+      return;
+    }
+
+    const dismissed = await deleteDismissedScanHistoryEntry({
+      scanId,
+      mint: scan.mint,
+      discordUserId: scan.scannedByDiscordId,
+      channelId: scan.channelId,
+      callId,
+    });
+    if (!dismissed) {
+      res.status(409).json({ error: "This scan or call has already changed" });
+      return;
+    }
+
+    const [callerIdentity] = await db
+      .select()
+      .from(callersTable)
+      .where(eq(callersTable.discordUserId, scan.scannedByDiscordId))
+      .limit(1);
+    if (callerIdentity) {
+      const groupCaller = await getOrCreateCallerGroupProfile(
+        callerIdentity,
+        scan.guildId,
+      );
+      await syncCallerEligibility(groupCaller.id);
+    }
+    res.json(DismissScannerEventResponse.parse({ dismissed: true }));
+  } catch (err) {
+    next(err);
   }
 });
 
@@ -232,7 +395,46 @@ router.post("/discord/simulate", async (req, res, next) => {
     }
 
     const result = await executeDiscordCommand(input, ctx);
-    res.json(result);
+    const scanId =
+      typeof result.data?.scanId === "number" ? result.data.scanId : null;
+    const callId =
+      typeof result.data?.callId === "number" ? result.data.callId : null;
+    const [scanRecord] = scanId
+      ? await db
+          .select({
+            id: tokenScansTable.id,
+            mint: tokenScansTable.mint,
+            scannedByDiscordId: tokenScansTable.scannedByDiscordId,
+            channelId: tokenScansTable.channelId,
+            guildId: tokenScansTable.guildId,
+            scannedAt: tokenScansTable.scannedAt,
+          })
+          .from(tokenScansTable)
+          .where(eq(tokenScansTable.id, scanId))
+          .limit(1)
+      : [];
+    res.json({
+      ...result,
+      dismissibleUntil: scanRecord
+        ? scanRecord.scannedAt.getTime() + SCAN_DISMISS_WINDOW_MS
+        : null,
+      dismissToken:
+        scanRecord &&
+        callId !== null &&
+        scanRecord.scannedByDiscordId &&
+        scanRecord.channelId &&
+        scanRecord.guildId
+          ? createScanDismissToken({
+              scanId: scanRecord.id,
+              callId,
+              mint: scanRecord.mint,
+              ownerId: scanRecord.scannedByDiscordId,
+              channelId: scanRecord.channelId,
+              guildId: scanRecord.guildId,
+              scannedAt: scanRecord.scannedAt,
+            })
+          : null,
+    });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Command failed";
     res.status(400).json({ error: message });

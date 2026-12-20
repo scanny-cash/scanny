@@ -1,4 +1,5 @@
 import { useEffect, useState, useCallback } from "react";
+import { useDismissScannerEvent } from "@workspace/api-client-react";
 import AdminPanel from "./AdminPanel";
 import {
   Activity,
@@ -12,7 +13,6 @@ import {
   ShieldCheck,
   Split,
   Terminal,
-  TrendingUp,
   Users,
   Vault,
 } from "lucide-react";
@@ -36,6 +36,14 @@ const QUICK_MINTS = [
 ];
 
 type TabId = "scanner" | "leaderboard" | "vaults" | "treasury" | "admin";
+type DismissibleScan = {
+  scanId: number;
+  callId: number;
+  dismissToken: string;
+  mint: string;
+  symbol: string;
+  expiresAt: number;
+};
 
 function fmtUsd(n: number | null | undefined): string {
   if (n === null || n === undefined || Number.isNaN(n)) return "N/A";
@@ -169,6 +177,9 @@ export default function App() {
   const [scanError, setScanError] = useState<string | null>(null);
   const [lastScan, setLastScan] = useState<LiveTokenScan | null>(null);
   const [lastEmbed, setLastEmbed] = useState<DiscordEmbedPayload | null>(null);
+  const [dismissibleScans, setDismissibleScans] = useState<DismissibleScan[]>([]);
+  const [dismissNow, setDismissNow] = useState(Date.now());
+  const [dismissingScanId, setDismissingScanId] = useState<number | null>(null);
   const [botCommandInput, setBotCommandInput] = useState("/lb 30d");
   const [botReplyText, setBotReplyText] = useState<string | null>(null);
 
@@ -179,6 +190,7 @@ export default function App() {
   const [feeAmountSol, setFeeAmountSol] = useState("15");
   const [actionMsg, setActionMsg] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const dismissScanMutation = useDismissScannerEvent();
 
   const loadAll = useCallback(async () => {
     setRefreshing(true);
@@ -218,7 +230,39 @@ export default function App() {
     void loadAll();
   }, [loadAll]);
 
-  async function handleLiveScan(logAsCall: boolean) {
+  useEffect(() => {
+    if (dismissibleScans.length === 0) return;
+    const timer = window.setInterval(() => {
+      const now = Date.now();
+      setDismissNow(now);
+      setDismissibleScans((current) =>
+        current.filter((scan) => scan.expiresAt > now),
+      );
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [dismissibleScans.length]);
+
+  function rememberDismissibleScan(
+    scan: LiveTokenScan,
+    callId: number,
+    scanId: number,
+    dismissToken: string,
+    expiresAt: number | null,
+  ) {
+    setDismissibleScans((current) => [
+      {
+        scanId,
+        callId,
+        dismissToken,
+        mint: scan.mint,
+        symbol: scan.symbol,
+        expiresAt: expiresAt ?? Date.now() + 30_000,
+      },
+      ...current.filter((item) => item.scanId !== scanId),
+    ]);
+  }
+
+  async function handleLiveScan() {
     setScanLoading(true);
     setScanError(null);
     setBotReplyText(null);
@@ -228,7 +272,6 @@ export default function App() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           mint: mintInput.trim(),
-          logAsCall,
           callerId: selectedCallerId,
         }),
       });
@@ -236,15 +279,25 @@ export default function App() {
       if (!res.ok) throw new Error(json.error || "Scan failed");
       setLastScan(json.scan);
       setLastEmbed(json.embed);
-      if (logAsCall) {
-        const bought = json.vaultBuy?.executed;
-        setActionMsg(
-          bought
-            ? `Call logged for $${json.scan.symbol} — single-vault simulated buy executed.`
-            : `Call logged for $${json.scan.symbol} (analytics-only — caller not certified yet).`,
+      if (
+        typeof json.callId === "number" &&
+        typeof json.scanHistoryId === "number" &&
+        typeof json.dismissToken === "string"
+      ) {
+        rememberDismissibleScan(
+          json.scan,
+          json.callId,
+          json.scanHistoryId,
+          json.dismissToken,
+          typeof json.dismissibleUntil === "number"
+            ? json.dismissibleUntil
+            : null,
         );
-        await loadAll();
       }
+      setActionMsg(
+        `Scan recorded for $${json.scan.symbol}. Dismiss it within 30 seconds to remove it.`,
+      );
+      await loadAll();
     } catch (err) {
       setScanError(err instanceof Error ? err.message : "Scan failed");
     } finally {
@@ -268,11 +321,53 @@ export default function App() {
       if (json.scan) setLastScan(json.scan);
       if (json.embed) setLastEmbed(json.embed);
       setBotReplyText(json.content ?? null);
-      if (input.startsWith("/call")) await loadAll();
+      if (
+        json.scan &&
+        typeof json.data?.callId === "number" &&
+        typeof json.data?.scanId === "number" &&
+        typeof json.dismissToken === "string"
+      ) {
+        rememberDismissibleScan(
+          json.scan,
+          json.data.callId,
+          json.data.scanId,
+          json.dismissToken,
+          typeof json.dismissibleUntil === "number"
+            ? json.dismissibleUntil
+            : null,
+        );
+        setActionMsg(
+          `Scan recorded for $${json.scan.symbol}. Dismiss it within 30 seconds to remove it.`,
+        );
+        await loadAll();
+      }
     } catch (err) {
       setScanError(err instanceof Error ? err.message : "Command failed");
     } finally {
       setScanLoading(false);
+    }
+  }
+
+  async function handleDismissScan(scan: DismissibleScan) {
+    setDismissingScanId(scan.scanId);
+    setScanError(null);
+    try {
+      await dismissScanMutation.mutateAsync({
+        scanId: scan.scanId,
+        data: {
+          callId: scan.callId,
+          dismissToken: scan.dismissToken,
+        },
+      });
+      setDismissibleScans((current) =>
+        current.filter((item) => item.scanId !== scan.scanId),
+      );
+      setActionMsg("Scan removed from caller history.");
+      await loadAll();
+    } catch (err) {
+      setScanError(err instanceof Error ? err.message : "Dismissal failed");
+    } finally {
+      setDismissingScanId(null);
     }
   }
 
@@ -500,7 +595,7 @@ export default function App() {
                 />
 
                 <label className="mt-3 block text-xs font-medium text-slate-400">
-                  Acting Caller (for /call & Vault Buy Routing)
+                  Caller for scan tracking
                 </label>
                 <select
                   value={selectedCallerId}
@@ -514,28 +609,63 @@ export default function App() {
                   ))}
                 </select>
 
-                <div className="mt-4 flex flex-wrap gap-2">
+                <div className="mt-4">
                   <button
+                    data-testid="button-live-scan"
                     disabled={scanLoading}
-                    onClick={() => void handleLiveScan(false)}
-                    className="flex-1 inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-50 transition"
+                    onClick={() => void handleLiveScan()}
+                    className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-50 transition"
                   >
                     <Search className="h-3.5 w-3.5" />
-                    {scanLoading ? "Scanning Live..." : "Live Scan (/scan)"}
-                  </button>
-                  <button
-                    disabled={scanLoading}
-                    onClick={() => void handleLiveScan(true)}
-                    className="flex-1 inline-flex items-center justify-center gap-2 rounded-lg border border-cyan-500/40 bg-cyan-500/15 px-4 py-2 text-xs font-semibold text-cyan-200 hover:bg-cyan-500/25 disabled:opacity-50 transition"
-                  >
-                    <TrendingUp className="h-3.5 w-3.5" />
-                    Log Call (/call)
+                    {scanLoading ? "Scanning live..." : "Live Scan (counts as a call)"}
                   </button>
                 </div>
 
                 {scanError && (
-                  <div className="mt-3 rounded-lg border border-rose-500/30 bg-rose-500/10 p-2.5 text-xs text-rose-300">
+                  <div
+                    data-testid="status-scan-error"
+                    className="mt-3 rounded-lg border border-rose-500/30 bg-rose-500/10 p-2.5 text-xs text-rose-300"
+                  >
                     {scanError}
+                  </div>
+                )}
+
+                {dismissibleScans.length > 0 && (
+                  <div className="mt-4 rounded-lg border border-amber-500/30 bg-amber-500/5 p-3">
+                    <h3 className="text-xs font-semibold text-amber-200">
+                      Recent scans
+                    </h3>
+                    <p className="mt-1 text-[11px] text-slate-400">
+                      Dismiss a scan within 30 seconds to remove it from caller history.
+                    </p>
+                    <div className="mt-2 space-y-2">
+                      {dismissibleScans.map((scan) => {
+                        const secondsLeft = Math.max(
+                          0,
+                          Math.ceil((scan.expiresAt - dismissNow) / 1000),
+                        );
+                        return (
+                          <div
+                            key={scan.scanId}
+                            className="flex items-center justify-between gap-2 rounded-md bg-slate-950/70 px-2.5 py-2"
+                          >
+                            <span className="truncate font-mono text-xs text-slate-200">
+                              ${scan.symbol} · {secondsLeft}s
+                            </span>
+                            <button
+                              data-testid={`button-dismiss-scan-${scan.scanId}`}
+                              disabled={dismissingScanId === scan.scanId}
+                              onClick={() => void handleDismissScan(scan)}
+                              className="shrink-0 rounded-md border border-amber-500/40 px-2.5 py-1 text-xs font-medium text-amber-200 hover:bg-amber-500/10 disabled:opacity-50"
+                            >
+                              {dismissingScanId === scan.scanId
+                                ? "Removing..."
+                                : "Dismiss"}
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
                   </div>
                 )}
               </div>
@@ -615,7 +745,7 @@ export default function App() {
                     <DiscordEmbedCard embed={lastEmbed} />
                   ) : (
                     <div className="rounded-lg border border-dashed border-slate-700 p-8 text-center text-xs text-slate-400">
-                      Click <span className="text-emerald-400 font-semibold">Live Scan (/scan)</span> or any quick command on the left to inspect live Solana analytics and the Discord scan embed.
+                      Click <span className="text-emerald-400 font-semibold">Live Scan</span> or enter a scan command on the left to inspect live Solana analytics and the Discord scan embed.
                     </div>
                   )}
                 </div>

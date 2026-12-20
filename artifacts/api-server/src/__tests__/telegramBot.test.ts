@@ -111,6 +111,17 @@ describe("Telegram scan formatting", () => {
     expect(result.text).not.toContain("javascript:");
     expect(result.imageUrl).toBeNull();
   });
+
+  it("adds a short-lived dismissal action to tracked scans", () => {
+    const result = formatTelegramScanResult(makeScan(), undefined, {
+      scanId: 25,
+      callId: 42,
+    });
+
+    expect(result.replyMarkup.inline_keyboard[2]).toEqual([
+      { text: "Dismiss (30s)", callback_data: "dismiss:25:42" },
+    ]);
+  });
 });
 
 describe("Telegram payout wallet privacy", () => {

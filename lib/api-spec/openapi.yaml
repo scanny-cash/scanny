@@ -246,6 +246,59 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /scanner/scans/{scanId}/dismiss:
+    post:
+      operationId: dismissScannerEvent
+      summary: Remove a scan and its caller event within the dismissal window
+      parameters:
+        - name: scanId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ScannerEventDismissInput"
+      responses:
+        "200":
+          description: Scan and caller event removed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScannerEventDismissResponse"
+        "400":
+          description: Invalid dismissal request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Scan or caller not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Dismissal token is invalid
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Scan or caller event changed before dismissal
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "410":
+          description: Dismissal window has expired
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 components:
   securitySchemes:
     adminCookie:
@@ -266,6 +319,23 @@ components:
         error:
           type: string
       required: [error]
+    ScannerEventDismissInput:
+      type: object
+      properties:
+        callId:
+          type: integer
+          minimum: 1
+        dismissToken:
+          type: string
+          minLength: 64
+          maxLength: 64
+      required: [callId, dismissToken]
+    ScannerEventDismissResponse:
+      type: object
+      properties:
+        dismissed:
+          type: boolean
+      required: [dismissed]
     AdminChallengeRequest:
       type: object
       properties:

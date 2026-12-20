@@ -1,5 +1,15 @@
 import { logger } from "../lib/logger";
-import { executeDiscordCommand } from "./discordBot";
+import { db } from "@workspace/db";
+import { callersTable, tokenScansTable } from "@workspace/db/schema";
+import { eq } from "drizzle-orm";
+import {
+  canDismissScan,
+  deleteDismissedScanHistoryEntry,
+  executeDiscordCommand,
+  SCAN_DISMISS_WINDOW_MS,
+} from "./discordBot";
+import { getOrCreateCallerGroupProfile } from "./callerGroupService";
+import { syncCallerEligibility } from "./certificationEngine";
 import {
   extractSolanaAddresses,
   type LiveTokenAnalytics,
@@ -34,13 +44,22 @@ interface TelegramFile {
 
 interface TelegramMessage {
   text?: string;
+  message_id?: number;
   from?: TelegramUser;
   chat: { id: number; type: string };
+}
+
+interface TelegramCallbackQuery {
+  id: string;
+  from: TelegramUser;
+  data?: string;
+  message?: TelegramMessage;
 }
 
 interface TelegramUpdate {
   update_id: number;
   message?: TelegramMessage;
+  callback_query?: TelegramCallbackQuery;
 }
 
 interface TelegramApiResponse<T> {
@@ -167,7 +186,9 @@ export function formatTelegramResult(result: {
 }
 
 type TelegramInlineKeyboard = {
-  inline_keyboard: Array<Array<{ text: string; url: string }>>;
+  inline_keyboard: Array<
+    Array<{ text: string; url?: string; callback_data?: string }>
+  >;
 };
 
 export interface TelegramScanMessage {
@@ -179,6 +200,7 @@ export interface TelegramScanMessage {
 export function formatTelegramScanResult(
   scan: LiveTokenAnalytics,
   firstCallText?: string,
+  dismissal?: { scanId: number; callId: number },
 ): TelegramScanMessage {
   const priceChange = `${scan.priceChange24h > 0 ? "+" : ""}${scan.priceChange24h.toFixed(1)}%`;
   const pumpProgress =
@@ -248,21 +270,29 @@ export function formatTelegramScanResult(
       : null,
   ].filter((section): section is string => Boolean(section));
 
+  const inlineKeyboard: TelegramInlineKeyboard["inline_keyboard"] = [
+    [
+      { text: "📈 Chart", url: scan.links.dexscreener },
+      { text: "🧪 Pump.fun", url: scan.links.pumpfun },
+    ],
+    [
+      { text: "🛡 RugCheck", url: scan.links.rugcheck },
+      { text: "🔎 Solscan", url: scan.links.solscan },
+    ],
+  ];
+  if (dismissal) {
+    inlineKeyboard.push([
+      {
+        text: "Dismiss (30s)",
+        callback_data: `dismiss:${dismissal.scanId}:${dismissal.callId}`,
+      },
+    ]);
+  }
+
   return {
     text: sections.join("\n\n").slice(0, 3900),
     imageUrl: isSafeTelegramImageUrl(scan.imageUrl) ? scan.imageUrl : null,
-    replyMarkup: {
-      inline_keyboard: [
-        [
-          { text: "📈 Chart", url: scan.links.dexscreener },
-          { text: "🧪 Pump.fun", url: scan.links.pumpfun },
-        ],
-        [
-          { text: "🛡 RugCheck", url: scan.links.rugcheck },
-          { text: "🔎 Solscan", url: scan.links.solscan },
-        ],
-      ],
-    },
+    replyMarkup: { inline_keyboard: inlineKeyboard },
   };
 }
 
@@ -527,6 +557,110 @@ function getSafeTelegramError(err: unknown, token: string): string {
     .replace(/https:\/\/api\.telegram\.org\/bot[^/\s]+/g, "[Telegram API URL]");
 }
 
+async function handleTelegramScanDismiss(
+  token: string,
+  callback: TelegramCallbackQuery,
+): Promise<void> {
+  const callbackData = /^dismiss:(\d+):(\d+)$/.exec(callback.data ?? "");
+  const message = callback.message;
+  if (!callbackData || !message?.message_id) {
+    await telegramApi(token, "answerCallbackQuery", {
+      callback_query_id: callback.id,
+      text: "This scan can no longer be dismissed.",
+    });
+    return;
+  }
+
+  const scanId = Number(callbackData[1]);
+  const callId = Number(callbackData[2]);
+  const discordUserId = `telegram:${callback.from.id}`;
+  const channelId = `telegram:${message.chat.id}`;
+  const guildId =
+    message.chat.type === "group" || message.chat.type === "supergroup"
+      ? `telegram:${message.chat.id}`
+      : `telegram-private:${callback.from.id}`;
+
+  const [scan] = await db
+    .select({
+      id: tokenScansTable.id,
+      mint: tokenScansTable.mint,
+      scannedByDiscordId: tokenScansTable.scannedByDiscordId,
+      channelId: tokenScansTable.channelId,
+      guildId: tokenScansTable.guildId,
+      scannedAt: tokenScansTable.scannedAt,
+    })
+    .from(tokenScansTable)
+    .where(eq(tokenScansTable.id, scanId))
+    .limit(1);
+  if (
+    !scan ||
+    scan.scannedByDiscordId !== discordUserId ||
+    scan.channelId !== channelId ||
+    scan.guildId !== guildId
+  ) {
+    await telegramApi(token, "answerCallbackQuery", {
+      callback_query_id: callback.id,
+      text: "Only the person who started this scan can dismiss it.",
+    });
+    return;
+  }
+  if (!canDismissScan(scan.scannedAt.getTime())) {
+    await telegramApi(token, "answerCallbackQuery", {
+      callback_query_id: callback.id,
+      text: `Dismiss scans within ${SCAN_DISMISS_WINDOW_MS / 1000} seconds.`,
+    });
+    return;
+  }
+
+  const dismissed = await deleteDismissedScanHistoryEntry({
+    scanId,
+    mint: scan.mint,
+    discordUserId,
+    channelId,
+    callId,
+  });
+  if (!dismissed) {
+    await telegramApi(token, "answerCallbackQuery", {
+      callback_query_id: callback.id,
+      text: "This scan or caller record is no longer available.",
+    });
+    return;
+  }
+
+  try {
+    const [caller] = await db
+      .select()
+      .from(callersTable)
+      .where(eq(callersTable.discordUserId, discordUserId))
+      .limit(1);
+    if (caller && scan.guildId) {
+      const groupCaller = await getOrCreateCallerGroupProfile(caller, scan.guildId);
+      await syncCallerEligibility(groupCaller.id);
+    }
+  } catch (err) {
+    logger.warn(
+      { error: getSafeTelegramError(err, token), callId },
+      "Could not refresh Telegram caller status after dismissal",
+    );
+  }
+
+  await telegramApi(token, "answerCallbackQuery", {
+    callback_query_id: callback.id,
+    text: "Scan dismissed and removed from caller history.",
+  });
+  try {
+    await telegramApi(token, "deleteMessage", {
+      chat_id: message.chat.id,
+      message_id: message.message_id,
+    });
+  } catch (err) {
+    logger.warn(
+      { error: getSafeTelegramError(err, token), scanId },
+      "Could not delete dismissed Telegram scan message",
+    );
+  }
+}
+
 async function pollTelegramUpdates(token: string): Promise<void> {
   let offset = 0;
 
@@ -535,11 +669,15 @@ async function pollTelegramUpdates(token: string): Promise<void> {
       const updates = await telegramApi<TelegramUpdate[]>(token, "getUpdates", {
         offset,
         timeout: 30,
-        allowed_updates: ["message"],
+        allowed_updates: ["message", "callback_query"],
       });
 
       for (const update of updates) {
         offset = update.update_id + 1;
+        if (update.callback_query) {
+          await handleTelegramScanDismiss(token, update.callback_query);
+          continue;
+        }
         const message = update.message;
         if (!message?.text || message.from?.is_bot) continue;
 
@@ -592,9 +730,20 @@ async function pollTelegramUpdates(token: string): Promise<void> {
               });
             }
           } else if (result.scan) {
+            const callId =
+              typeof result.data?.callId === "number"
+                ? result.data.callId
+                : undefined;
+            const scanId =
+              typeof result.data?.scanId === "number"
+                ? result.data.scanId
+                : undefined;
             const scanMessage = formatTelegramScanResult(
               result.scan,
               result.embed?.footerText,
+              callId !== undefined && scanId !== undefined
+                ? { callId, scanId }
+                : undefined,
             );
             const keyboard = scanMessage.replyMarkup;
             let photoSent = false;

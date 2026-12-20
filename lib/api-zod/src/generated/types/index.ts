@@ -29,3 +29,5 @@ export * from './certifyCallerRequest';
 export * from './certifyCallerRequestAction';
 export * from './errorResponse';
 export * from './healthStatus';
+export * from './scannerEventDismissInput';
+export * from './scannerEventDismissResponse';

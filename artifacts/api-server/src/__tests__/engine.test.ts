@@ -99,7 +99,6 @@ describe("M1: Live Solana Scanner & Discord Formatting", () => {
         currentMultiplier: 1.5,
         peakMultiplier: 2.0,
       },
-      vaultBuyTriggered: true,
     });
 
     expect(embed.title).toBe("");
@@ -270,9 +269,9 @@ describe("private Discord wallet replies", () => {
 });
 
 describe("scan dismissal", () => {
-  it("allows dismissal through 15 seconds, but not after", () => {
+  it("allows dismissal through 30 seconds, but not after", () => {
     const createdAt = 1_000_000;
-    expect(SCAN_DISMISS_WINDOW_MS).toBe(15_000);
+    expect(SCAN_DISMISS_WINDOW_MS).toBe(30_000);
     expect(canDismissScan(createdAt, createdAt + SCAN_DISMISS_WINDOW_MS)).toBe(
       true,
     );
@@ -286,7 +285,17 @@ describe("scan dismissal", () => {
     const suffix = Date.now().toString().replaceAll("0", "2").replaceAll("1", "3");
     const mint = `${suffix}${"A".repeat(32 - suffix.length)}`;
     const discordUserId = `scan-dismiss-${suffix}`;
+    const guildId = `scan-dismiss-guild-${suffix}`;
     const channelId = `scan-dismiss-channel-${suffix}`;
+    const [caller] = await db
+      .insert(callersTable)
+      .values({
+        discordUserId,
+        username: "dismiss_tester",
+        displayName: "Dismiss Tester",
+        guildId,
+      })
+      .returning();
     const [scan] = await db
       .insert(tokenScansTable)
       .values({
@@ -296,10 +305,28 @@ describe("scan dismissal", () => {
         priceUsd: 0.01,
         marketCapUsd: 10_000,
         liquidityUsd: 2_000,
+        guildId,
         scannedByDiscordId: discordUserId,
         channelId,
       })
       .returning({ id: tokenScansTable.id });
+    const [call] = await db
+      .insert(callsTable)
+      .values({
+        callerId: caller!.id,
+        mint,
+        symbol: "TEST",
+        name: "Dismiss Test",
+        guildId,
+        channelId,
+        entryPriceUsd: 0.01,
+        entryMarketCapUsd: 10_000,
+        currentPriceUsd: 0.01,
+        currentMarketCapUsd: 10_000,
+        athPriceUsd: 0.01,
+        athMarketCapUsd: 10_000,
+      })
+      .returning({ id: callsTable.id });
 
     try {
       expect(
@@ -316,6 +343,7 @@ describe("scan dismissal", () => {
           mint,
           discordUserId,
           channelId,
+          callId: call!.id,
         }),
       ).toBe(true);
       const [remainingScan] = await db
@@ -323,10 +351,18 @@ describe("scan dismissal", () => {
         .from(tokenScansTable)
         .where(eq(tokenScansTable.id, scan!.id));
       expect(remainingScan).toBeUndefined();
+      const [remainingCall] = await db
+        .select()
+        .from(callsTable)
+        .where(eq(callsTable.id, call!.id));
+      expect(remainingCall).toBeUndefined();
     } finally {
       await db
         .delete(tokenScansTable)
         .where(eq(tokenScansTable.id, scan!.id));
+      await db
+        .delete(callersTable)
+        .where(eq(callersTable.discordUserId, discordUserId));
     }
   });
 });
@@ -340,13 +376,15 @@ describe("Discord commands list", () => {
     };
     const result = await executeDiscordCommand("/commands", ctx);
     const invalidPnl = await executeDiscordCommand("/pnl not-a-mint", ctx);
-    const listedCommands = result.embed?.fields
-      .map((field) => field.value)
-      .join("\n");
+    const listedCommands =
+      result.embed?.fields.map((field) => field.value).join("\n") ?? "";
     const registeredNames = SLASH_COMMANDS.map((command) => command.toJSON().name);
 
     expect(result.command).toBe("commands");
     expect(listedCommands).toContain("/scan");
+    expect(listedCommands).toContain("within 30 seconds");
+    expect(listedCommands).toContain("Same scan and caller tracking");
+    expect(listedCommands.toLowerCase()).not.toContain("buy");
     expect(listedCommands).not.toContain("/holders");
     expect(listedCommands).not.toContain("/x");
     expect(listedCommands).toContain("/pnl");
@@ -913,14 +951,15 @@ describe("Discord commands list", () => {
     vi.stubEnv("SOLANA_TRACKER_API_KEY", "");
 
     try {
-      // User calls coin X at $10k MC in Group A
+      // User scans coin X in Group A; scans now create caller records.
       scanSpy.mockResolvedValueOnce(makeLiveScan(0.01, 10_000));
-      await executeDiscordCommand(`/call ${mint}`, {
+      const scanResult = await executeDiscordCommand(`/scan ${mint}`, {
         discordUserId: sharedUserDiscordId,
         username: sharedUsername,
         displayName: "Multi User",
         guildId: groupA,
       });
+      expect(scanResult.data?.callId).toBeTypeOf("number");
 
       // Same user calls coin X at $15k MC in Group B
       scanSpy.mockResolvedValueOnce(makeLiveScan(0.015, 15_000));

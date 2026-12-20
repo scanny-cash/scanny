@@ -34,7 +34,9 @@ import type {
   AdminVerifyRequest,
   CertifyCallerRequest,
   ErrorResponse,
-  HealthStatus
+  HealthStatus,
+  ScannerEventDismissInput,
+  ScannerEventDismissResponse
 } from './api.schemas';
 
 import { customFetch } from '../custom-fetch';
@@ -889,5 +891,78 @@ export const useCertifyCaller = <TError = ErrorType<ErrorResponse>,
         TContext
       > => {
       return useMutation(getCertifyCallerMutationOptions(options), queryClient);
+    }
+
+export const getDismissScannerEventUrl = (scanId: number,) => {
+
+
+
+
+  return `/api/scanner/scans/${scanId}/dismiss`
+}
+
+/**
+ * @summary Remove a scan and its caller event within the dismissal window
+ */
+export const dismissScannerEvent = async (scanId: number,
+    scannerEventDismissInput: ScannerEventDismissInput, options?: Parameters<typeof customFetch>[1]): Promise<ScannerEventDismissResponse> => {
+
+  return customFetch<ScannerEventDismissResponse>(getDismissScannerEventUrl(scanId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(scannerEventDismissInput)
+  }
+);}
+
+
+
+
+
+export const getDismissScannerEventMutationKey = () => ['dismissScannerEvent'] as const;
+
+export const getDismissScannerEventMutationOptions = <TError = ErrorType<ErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof dismissScannerEvent>>, TError,DismissScannerEventMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof dismissScannerEvent>>, TError,DismissScannerEventMutationVariables, TContext> => {
+
+const mutationKey = getDismissScannerEventMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof dismissScannerEvent>>, DismissScannerEventMutationVariables> = (props) => {
+          const {scanId,data} = props ?? {};
+
+          return  dismissScannerEvent(scanId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DismissScannerEventMutationResult = NonNullable<Awaited<ReturnType<typeof dismissScannerEvent>>>
+    export type DismissScannerEventMutationBody = BodyType<ScannerEventDismissInput>
+    export type DismissScannerEventMutationError = ErrorType<ErrorResponse>
+    export type DismissScannerEventMutationVariables = {scanId: number;data: BodyType<ScannerEventDismissInput>}
+
+    /** @summary Remove a scan and its caller event within the dismissal window */
+export const useDismissScannerEvent = <TError = ErrorType<ErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof dismissScannerEvent>>, TError,DismissScannerEventMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof dismissScannerEvent>>,
+        TError,
+        DismissScannerEventMutationVariables,
+        TContext
+      > => {
+      return useMutation(getDismissScannerEventMutationOptions(options), queryClient);
     }
 
