@@ -238,11 +238,12 @@ describe("Telegram command normalization", () => {
 });
 
 describe("Telegram relay test setup", () => {
-  it("accepts only a negative Telegram group ID as the Phanes target", () => {
+  it("parses safe Telegram chat IDs for runtime group validation", () => {
     expect(parseTelegramRelayTargetChatId("-1001234567890")).toBe(
       -1001234567890,
     );
-    expect(parseTelegramRelayTargetChatId("123456789")).toBeNull();
+    expect(parseTelegramRelayTargetChatId("5325149486")).toBe(5325149486);
+    expect(parseTelegramRelayTargetChatId("0")).toBeNull();
     expect(parseTelegramRelayTargetChatId("not-a-chat-id")).toBeNull();
     expect(parseTelegramRelayTargetChatId(undefined)).toBeNull();
   });

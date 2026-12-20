@@ -39,6 +39,11 @@ interface TelegramMessage {
   chat: { id: number; type: string };
 }
 
+interface TelegramChatInfo {
+  id: number;
+  type: string;
+}
+
 interface TelegramCallbackQuery {
   id: string;
   from: TelegramUser;
@@ -139,7 +144,7 @@ export function parseTelegramRelayTargetChatId(
 ): number | null {
   if (!value?.trim()) return null;
   const chatId = Number(value.trim());
-  return Number.isSafeInteger(chatId) && chatId < 0 ? chatId : null;
+  return Number.isSafeInteger(chatId) && chatId !== 0 ? chatId : null;
 }
 
 export function parseTelegramRelayTestUserIds(
@@ -644,6 +649,12 @@ async function beginTelegramRelayTest(
       text: "Relay test isn't configured yet. Use /relayid in the Phanes group and in this private chat, then provide both IDs.",
     });
     return;
+  }
+  const targetChat = await telegramApi<TelegramChatInfo>(token, "getChat", {
+    chat_id: targetChatId,
+  });
+  if (targetChat.type !== "group" && targetChat.type !== "supergroup") {
+    throw new Error("The configured Phanes chat ID is not a group; no CA was sent.");
   }
 
   if (pendingTelegramRelayTests.has(targetChatId)) {
