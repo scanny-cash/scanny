@@ -8,7 +8,6 @@ import {
   EmbedBuilder,
   escapeMarkdown,
   ModalBuilder,
-  PermissionFlagsBits,
   TextInputBuilder,
   TextInputStyle,
   AttachmentBuilder,
@@ -60,7 +59,6 @@ import {
 } from "./marketChart";
 import {
   getCallThesisForUser,
-  listCallThesesForGuild,
   listLatestCallThesesForCoin,
   updateCallThesisPublicMessage,
   upsertCallThesis,
@@ -134,7 +132,7 @@ function buildDiscordScanHeading(scan: LiveTokenAnalytics): string {
 }
 
 export function isPrivateSlashCommand(commandName: string): boolean {
-  return commandName === "wallet" || commandName === "theses";
+  return commandName === "wallet";
 }
 
 export function maskPayoutWalletAddress(address: string): string {
@@ -1581,7 +1579,7 @@ export async function executeDiscordCommand(
         {
           name: "Caller Analytics, PnL & Certification",
           value:
-            "`/call <mint>` — Log a call (triggers a single-vault buy if certified)\n📝 Add thesis on a call — Submit or update your coin thesis\n`/pnl [mint]` — Live coin PnL; mint lookups use the first caller's entry and attribution\n`/status` — Check your caller status, hit rate, and certification progress\n`/lb [7d|30d|all]` — Top callers by hit rate and return\n`/earners [7d|30d|all]` — Top recorded caller payouts\n`/profile [user]` — Check a caller's certification gate progress\n`/wallet [address]` — Privately set or check your payout wallet\n`/theses [mint]` — Admin-only thesis review",
+            "`/call <mint>` — Log a call (triggers a single-vault buy if certified)\n📝 Add thesis on a call — Submit or update your coin thesis\n`/pnl [mint]` — Live coin PnL; mint lookups use the first caller's entry and attribution\n`/status` — Check your caller status, hit rate, and certification progress\n`/lb [7d|30d|all]` — Top callers by hit rate and return\n`/earners [7d|30d|all]` — Top recorded caller payouts\n`/profile [user]` — Check a caller's certification gate progress\n`/wallet [address]` — Privately set or check your payout wallet",
           inline: false,
         },
         {
@@ -1766,13 +1764,6 @@ export const SLASH_COMMANDS = [
   new SlashCommandBuilder()
     .setName("treasury")
     .setDescription("View Pump.fun fee-collector wallet and single-vault allocation"),
-  new SlashCommandBuilder()
-    .setName("theses")
-    .setDescription("Admin: review submitted coin theses")
-    .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
-    .addStringOption((opt) =>
-      opt.setName("mint").setDescription("Filter by Solana token mint"),
-    ),
   new SlashCommandBuilder()
     .setName("help")
     .setDescription("Show all available bot commands"),
@@ -2021,55 +2012,6 @@ async function handleSlashInteraction(
     "";
 
   try {
-    if (cmd === "theses") {
-      if (
-        !interaction.guildId ||
-        !interaction.memberPermissions?.has(PermissionFlagsBits.Administrator)
-      ) {
-        await interaction.editReply("Only server administrators can review theses.");
-        return;
-      }
-
-      const mint = interaction.options.getString("mint")?.trim();
-      if (mint && !isValidSolanaAddress(mint)) {
-        await interaction.editReply("That is not a valid Solana mint address.");
-        return;
-      }
-
-      const submissions = await listCallThesesForGuild(
-        interaction.guildId,
-        mint,
-      );
-      if (submissions.length === 0) {
-        await interaction.editReply(
-          mint
-            ? "No theses have been submitted for that mint in this server."
-            : "No coin theses have been submitted in this server yet.",
-        );
-        return;
-      }
-
-      const embed = new EmbedBuilder()
-        .setTitle(mint ? "Coin theses for this mint" : "Recent coin theses")
-        .setDescription("Latest submissions from this server.")
-        .setColor(0x5865f2)
-        .addFields(
-          submissions.map((submission) => ({
-            name: `${submission.symbol} · ${submission.submitterDisplayName} (@${submission.submitterUsername})`.slice(
-              0,
-              256,
-            ),
-            value: `Mint: ${submission.mint}\n${submission.thesis}`.slice(
-              0,
-              1024,
-            ),
-            inline: false,
-          })),
-        );
-      await interaction.editReply({ embeds: [embed] });
-      return;
-    }
-
     const res = await executeDiscordCommand(`/${cmd} ${arg}`.trim(), {
       discordUserId: interaction.user.id,
       username: interaction.user.username,

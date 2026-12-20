@@ -250,6 +250,7 @@ describe("M1: Caller Stats, Earners, and Private Payout Wallet Commands", () => 
 
       expect(isPrivateSlashCommand("wallet")).toBe(true);
       expect(isPrivateSlashCommand("status")).toBe(false);
+      expect(isPrivateSlashCommand("theses")).toBe(false);
     } finally {
       await db
         .delete(callersTable)
@@ -351,11 +352,11 @@ describe("Discord commands list", () => {
     expect(listedCommands).toContain("/status");
     expect(listedCommands).not.toContain("/hitrate");
     expect(listedCommands).toContain("/commands");
-    expect(listedCommands).toContain("/theses");
+    expect(listedCommands).not.toContain("/theses");
     expect(registeredNames).toContain("commands");
     expect(registeredNames).toContain("status");
     expect(registeredNames).not.toContain("hitrate");
-    expect(registeredNames).toContain("theses");
+    expect(registeredNames).not.toContain("theses");
     expect(registeredNames).toContain("pnl");
     expect(invalidPnl.content).toContain("Usage: `/pnl [solana_mint_address]`");
   });
