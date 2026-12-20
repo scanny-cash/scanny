@@ -148,7 +148,7 @@ export function verifyEarningsCardShareToken(
 export function createEarningsCardPreviewUrl(
   amountUsd: number,
   paidAt: Date | string,
-  publicBaseUrl: string | undefined = process.env["SCANNY_PUBLIC_URL"],
+  publicBaseUrl: string | undefined = PNL_CARD_ORIGIN,
 ): string | null {
   if (!publicBaseUrl) return null;
   const base = new URL(publicBaseUrl);

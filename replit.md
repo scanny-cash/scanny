@@ -8,10 +8,10 @@ A Solana Discord and Telegram scanner bot with a live caller feed, caller perfor
 
 ## Card sharing domain
 
-- `scannycards.fun` (including `www`) is reserved for public PnL card previews and PNGs only. Never serve dashboard HTML, frontend assets, or unrelated APIs on that host.
-- The dashboard production service must use `serve.mjs`, not static hosting: its server-side host restriction prevents the card domain from becoming another dashboard URL. The API separately allows only GET/HEAD PnL share routes on this domain.
-- PnL share URLs use `https://scannycards.fun`; earnings links continue using `SCANNY_PUBLIC_URL`. The custom domain needs purchase, DNS connection, and publishing before links work publicly.
-- The owner confirmed the domain is ready: PnL X drafts include public card previews on `scannycards.fun`. Earnings drafts remain text-only.
+- `scannycards.fun` (including `www`) is reserved for public PnL and earnings card previews and PNGs only. Never serve dashboard HTML, frontend assets, or unrelated APIs on that host.
+- The dashboard production service must use `serve.mjs`, not static hosting: its server-side host restriction prevents the card domain from becoming another dashboard URL. The API separately allows only GET/HEAD signed PnL and earnings share routes on this domain.
+- Both PnL and earnings share URLs use `https://scannycards.fun`, never the admin app origin.
+- The owner chose public-link previews for both card types. X drafts include a card link, not a native uploaded photo; X controls preview rendering.
 - The entire dashboard is gated by a connected, server-verified allowlisted admin wallet. All API routes require the admin session except health checks, the exact wallet-auth bootstrap routes, and signed card previews. Keep the public sign-in shell available; never treat a secret URL or wallet connection alone as authorization.
 
 ## Run & Operate
@@ -23,7 +23,7 @@ A Solana Discord and Telegram scanner bot with a live caller feed, caller perfor
 - `pnpm --filter @workspace/api-server exec vitest run` — Automated scanner, certification, wallet, and manual payment-card tests
 - `pnpm --filter @workspace/db run push-force` — Push Drizzle PostgreSQL schema
 - Required env: `DATABASE_URL` — PostgreSQL connection string; `SESSION_SECRET` — signs admin sessions (minimum 32 characters); `ADMIN_WALLET_ALLOWLIST` — comma-separated Solana public wallet addresses permitted to sign in
-- Optional env: `DISCORD_BOT_TOKEN` and `TELEGRAM_BOT_TOKEN` — Connect the bots to their live channels; bots are offline when their token is absent. `SOLANA_RPC_URL` — Custom Solana RPC endpoint (defaults to public mainnet-beta RPC); `SOLANA_TRACKER_API_KEY` — Adds holder-age, wallet-risk, and Pump.fun curve metrics to scan alerts; `SCANNY_PUBLIC_URL` — Public HTTPS origin used to build earnings- and PnL-card preview links for X
+- Optional env: `DISCORD_BOT_TOKEN` and `TELEGRAM_BOT_TOKEN` — Connect the bots to their live channels; bots are offline when their token is absent. `SOLANA_RPC_URL` — Custom Solana RPC endpoint (defaults to public mainnet-beta RPC); `SOLANA_TRACKER_API_KEY` — Adds holder-age, wallet-risk, and Pump.fun curve metrics to scan alerts. Card previews use the dedicated domain, not `SCANNY_PUBLIC_URL`.
 
 ## Where things live
 

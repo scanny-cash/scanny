@@ -10,7 +10,7 @@ export function isCardDomain(host, forwardedHost) {
   );
 }
 
-export function isPublicPnlRequest(method, path) {
+export function isPublicCardRequest(method, path) {
   return (method === "GET" || method === "HEAD") &&
-    /^\/api\/share\/pnl\/[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+(?:\/image\.png)?$/.test(path);
+    /^\/api\/share\/(?:pnl|earnings)\/[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+(?:\/image\.png)?$/.test(path);
 }

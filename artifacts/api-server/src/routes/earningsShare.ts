@@ -1,6 +1,7 @@
 import { Router, type IRouter } from "express";
 import { generateEarningsCardImage } from "../services/pnlCard";
 import { verifyEarningsCardShareToken } from "../services/earningsCardShare";
+import { PNL_CARD_ORIGIN } from "../../../../shared/cardDomainPolicy.mjs";
 
 const router: IRouter = Router();
 
@@ -61,29 +62,7 @@ router.get("/share/earnings/:token", (req, res): void => {
     return;
   }
 
-  const publicBaseUrl = process.env["SCANNY_PUBLIC_URL"];
-  if (!publicBaseUrl) {
-    res.status(503).type("text/plain").send("Share previews are not configured.");
-    return;
-  }
-
-  let base: URL;
-  try {
-    base = new URL(publicBaseUrl);
-    if (
-      base.protocol !== "https:" ||
-      base.pathname !== "/" ||
-      base.search ||
-      base.hash ||
-      base.username ||
-      base.password
-    ) {
-      throw new Error("Invalid public app origin");
-    }
-  } catch {
-    res.status(503).type("text/plain").send("Share previews are not configured.");
-    return;
-  }
+  const base = new URL(PNL_CARD_ORIGIN);
 
   const pageUrl = new URL(`/api/share/earnings/${token}`, base).toString();
   const imageUrl = new URL(

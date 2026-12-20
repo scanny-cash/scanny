@@ -23,13 +23,14 @@ afterAll(async () => {
 
 describe("card-only domain", () => {
   it.each(["/", "/admin", "/assets/app.js", "/api/overview", "/api/admin/auth/session",
-    "/api/calls", "/api/share/earnings/abc.def", "/api/share/pnl/abc.def/extra",
+    "/api/calls", "/api/share/earnings/abc.def/extra", "/api/share/pnl/abc.def/extra",
     "/api/share/pnl/abc.def%2fimage.png"])("blocks %s", async (path) => {
     const result = await fetch(base + path, { headers: { Host: "scannycards.fun" } });
     expect(result.status).toBe(404);
     expect(await result.text()).toBe("Not found");
   });
-  it.each(["/api/share/pnl/abc.def", "/api/share/pnl/abc.def/image.png"])(
+  it.each(["/api/share/pnl/abc.def", "/api/share/pnl/abc.def/image.png",
+    "/api/share/earnings/abc.def", "/api/share/earnings/abc.def/image.png"])(
     "allows only GET/HEAD card routes: %s", async (path) => {
       for (const method of ["GET", "HEAD"]) {
         const result = await fetch(base + path, { method, headers: { Host: "SCANNYCARDS.FUN:443" } });

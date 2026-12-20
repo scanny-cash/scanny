@@ -55,7 +55,7 @@ describe("manual payment card message", () => {
   });
 
   it.each(["Discord", "Telegram"] as const)(
-    "keeps %s earnings drafts text-only without a public domain",
+    "supports an explicitly text-only %s draft when no preview is passed",
     (platform) => {
       const intent = new URL(createEarningsShareUrl(50, platform));
       expect([...intent.searchParams.keys()]).toEqual(["text"]);

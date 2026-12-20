@@ -104,7 +104,7 @@ describe("earnings card share links", () => {
     expect(pageResponse.headers.get("content-type")).toContain("text/html");
     expect(page).toContain('name="twitter:card" content="summary_large_image"');
     expect(page).toContain(
-      `content="https://scanny.example/api/share/earnings/${token}/image.png"`,
+      `content="https://scannycards.fun/api/share/earnings/${token}/image.png"`,
     );
 
     const imageResponse = await fetch(
@@ -121,6 +121,12 @@ describe("earnings card share links", () => {
   it("does not serve an invalid public share token", async () => {
     const response = await fetch(`${baseUrl}/share/earnings/not-a-valid-token`);
     expect(response.status).toBe(404);
+  });
+
+  it("uses only the card domain even when the app origin points elsewhere", () => {
+    const preview = new URL(createEarningsCardPreviewUrl(50, new Date())!);
+    expect(preview.origin).toBe("https://scannycards.fun");
+    expect(preview.pathname).toMatch(/^\/api\/share\/earnings\//);
   });
 
   it("serves the PnL card as the X link preview image", async () => {

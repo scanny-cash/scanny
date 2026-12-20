@@ -6,6 +6,7 @@ import { sendTelegramManualPayoutCard } from "./telegramBot";
 import { generateEarningsCardImage } from "./pnlCard";
 import { recordOperationSignal } from "./operationsHealth";
 import {
+  createEarningsCardPreviewUrl,
   createEarningsShareUrl,
 } from "./earningsCardShare";
 
@@ -49,11 +50,11 @@ export async function sendManualPayoutCard(input: {
     amountUsd,
     paidAt,
   });
-  // Keep the button working without a public domain. Re-enable preview links
-  // only when the owner confirms the card-sharing domain is ready.
+  const previewUrl = createEarningsCardPreviewUrl(amountUsd, paidAt);
   const shareUrl = createEarningsShareUrl(
     amountUsd,
     isTelegram ? "Telegram" : "Discord",
+    previewUrl ?? undefined,
   );
   const cardCaption = formatManualPayoutCardMessage(
     isDiscord ? `<@${caller.discordUserId}>` : `@${caller.username}`,
