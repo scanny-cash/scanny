@@ -10,7 +10,13 @@ describe("manual payment card message", () => {
     expect(
       formatManualPayoutCardMessage("@caller", 1250),
     ).toBe(
-      "🎉 Congratulations @caller! Your payment of $1,250.00 has been sent. Your earnings card is attached. To include it in your X post, attach this image to the draft opened by Share on X.",
+      "🎉 Congratulations @caller! Your payment of $1,250.00 has been sent. Your earnings card is attached.",
+    );
+  });
+
+  it("explains the X image preview when sharing is configured", () => {
+    expect(formatManualPayoutCardMessage("@caller", 50, true)).toContain(
+      "Share on X opens an editable post with a preview link to this card.",
     );
   });
 
@@ -18,9 +24,13 @@ describe("manual payment card message", () => {
     ["Discord", "I just earned $1,250.00 calling coins on Discord via @ScannyBot!"],
     ["Telegram", "I just earned $1,250.00 calling coins on Telegram via @ScannyBot!"],
   ] as const)("creates a share draft for %s payouts", (platform, expectedText) => {
-    const shareUrl = createEarningsShareUrl(1250, platform);
+    const previewUrl = "https://scanny.example/api/share/earnings/signed-token";
+    const shareUrl = createEarningsShareUrl(1250, platform, previewUrl);
 
     expect(formatEarningsShareText(1250, platform)).toBe(expectedText);
-    expect(new URL(shareUrl).searchParams.get("text")).toBe(expectedText);
+    const intent = new URL(shareUrl);
+    expect(intent.origin + intent.pathname).toBe("https://x.com/intent/tweet");
+    expect(intent.searchParams.get("text")).toBe(expectedText);
+    expect(intent.searchParams.get("url")).toBe(previewUrl);
   });
 });

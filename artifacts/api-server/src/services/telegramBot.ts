@@ -537,7 +537,7 @@ export async function sendTelegramManualPayoutCard(
   rawChatId: string,
   image: Buffer,
   message: string,
-  shareUrl: string,
+  shareUrl: string | undefined,
 ): Promise<void> {
   const token = process.env["TELEGRAM_BOT_TOKEN"];
   if (!token) throw new Error("Telegram bot is not configured.");
@@ -550,11 +550,13 @@ export async function sendTelegramManualPayoutCard(
     chatId,
     { fileName: "scanny-payment-card.png", data: image },
     message,
-    {
-      replyMarkup: {
-        inline_keyboard: [[{ text: "Share on X", url: shareUrl }]],
-      },
-    },
+    shareUrl
+      ? {
+          replyMarkup: {
+            inline_keyboard: [[{ text: "Share on X", url: shareUrl }]],
+          },
+        }
+      : undefined,
   );
 }
 

@@ -13,7 +13,7 @@ A Solana Discord and Telegram scanner bot with a live caller feed, caller perfor
 - `pnpm --filter @workspace/api-server exec vitest run` — Automated scanner, certification, wallet, and manual payment-card tests
 - `pnpm --filter @workspace/db run push-force` — Push Drizzle PostgreSQL schema
 - Required env: `DATABASE_URL` — PostgreSQL connection string; `SESSION_SECRET` — signs admin sessions (minimum 32 characters); `ADMIN_WALLET_ALLOWLIST` — comma-separated Solana public wallet addresses permitted to sign in
-- Optional env: `DISCORD_BOT_TOKEN` and `TELEGRAM_BOT_TOKEN` — Connect the bots to their live channels; bots are offline when their token is absent. `SOLANA_RPC_URL` — Custom Solana RPC endpoint (defaults to public mainnet-beta RPC); `SOLANA_TRACKER_API_KEY` — Adds holder-age, wallet-risk, and Pump.fun curve metrics to scan alerts
+- Optional env: `DISCORD_BOT_TOKEN` and `TELEGRAM_BOT_TOKEN` — Connect the bots to their live channels; bots are offline when their token is absent. `SOLANA_RPC_URL` — Custom Solana RPC endpoint (defaults to public mainnet-beta RPC); `SOLANA_TRACKER_API_KEY` — Adds holder-age, wallet-risk, and Pump.fun curve metrics to scan alerts; `SCANNY_PUBLIC_URL` — Public HTTPS origin used to build earnings-card preview links for X
 
 ## Where things live
 

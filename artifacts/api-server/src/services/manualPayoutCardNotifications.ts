@@ -5,7 +5,10 @@ import { sendDiscordManualPayoutCard } from "./discordBot";
 import { sendTelegramManualPayoutCard } from "./telegramBot";
 import { generateEarningsCardImage } from "./pnlCard";
 import { recordOperationSignal } from "./operationsHealth";
-import { createEarningsShareUrl } from "./earningsCardShare";
+import {
+  createEarningsCardPreviewUrl,
+  createEarningsShareUrl,
+} from "./earningsCardShare";
 
 export type ManualPayoutCardDelivery = {
   status: "sent" | "partial" | "failed";
@@ -17,12 +20,16 @@ export type ManualPayoutCardDelivery = {
 export function formatManualPayoutCardMessage(
   recipient: string,
   amountUsd: number,
+  hasSharePreview = false,
 ): string {
   const amount = amountUsd.toLocaleString("en-US", {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   });
-  return `🎉 Congratulations ${recipient}! Your payment of $${amount} has been sent. Your earnings card is attached. To include it in your X post, attach this image to the draft opened by Share on X.`;
+  const shareNote = hasSharePreview
+    ? " Share on X opens an editable post with a preview link to this card."
+    : "";
+  return `🎉 Congratulations ${recipient}! Your payment of $${amount} has been sent. Your earnings card is attached.${shareNote}`;
 }
 
 export async function sendManualPayoutCard(input: {
@@ -38,17 +45,36 @@ export async function sendManualPayoutCard(input: {
     throw new Error("This caller does not have a supported bot account.");
   }
 
+  const paidAt = new Date();
   const image = await generateEarningsCardImage({
     amountUsd,
-    paidAt: new Date(),
+    paidAt,
   });
+  let shareUrl: string | undefined;
+  try {
+    const previewUrl = createEarningsCardPreviewUrl(amountUsd, paidAt);
+    if (previewUrl) {
+      shareUrl = createEarningsShareUrl(
+        amountUsd,
+        isTelegram ? "Telegram" : "Discord",
+        previewUrl,
+      );
+    }
+  } catch (error) {
+    logger.warn(
+      { error: error instanceof Error ? error.message : "Invalid share configuration" },
+      "Earnings card X sharing could not be configured",
+    );
+  }
+  if (!shareUrl) {
+    logger.warn(
+      "Earnings card X sharing is disabled until SCANNY_PUBLIC_URL is configured.",
+    );
+  }
   const cardCaption = formatManualPayoutCardMessage(
     isDiscord ? `<@${caller.discordUserId}>` : `@${caller.username}`,
     amountUsd,
-  );
-  const shareUrl = createEarningsShareUrl(
-    amountUsd,
-    isTelegram ? "Telegram" : "Discord",
+    Boolean(shareUrl),
   );
   let destination = null;
   if (sendServer) {

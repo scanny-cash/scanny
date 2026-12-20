@@ -1645,7 +1645,7 @@ export async function sendDiscordManualPayoutCard(
   discordUserId: string,
   image: Buffer,
   message: string,
-  shareUrl: string,
+  shareUrl: string | undefined,
   isPublic: boolean,
   guildId?: string,
   channelId?: string,
@@ -1656,12 +1656,14 @@ export async function sendDiscordManualPayoutCard(
   const attachment = new AttachmentBuilder(image, {
     name: "scanny-payment-card.png",
   });
-  const shareButton = new ActionRowBuilder<ButtonBuilder>().addComponents(
-    new ButtonBuilder()
-      .setLabel("Share on X")
-      .setStyle(ButtonStyle.Link)
-      .setURL(shareUrl),
-  );
+  const shareButton = shareUrl
+    ? new ActionRowBuilder<ButtonBuilder>().addComponents(
+        new ButtonBuilder()
+          .setLabel("Share on X")
+          .setStyle(ButtonStyle.Link)
+          .setURL(shareUrl),
+      )
+    : undefined;
 
   if (!isPublic) {
     const user = await activeDiscordClient.users.fetch(discordUserId);
@@ -1669,7 +1671,7 @@ export async function sendDiscordManualPayoutCard(
       content: message,
       allowedMentions: { users: [discordUserId], parse: [] },
       files: [attachment],
-      components: [shareButton],
+      ...(shareButton ? { components: [shareButton] } : {}),
     });
     return;
   }
@@ -1686,7 +1688,7 @@ export async function sendDiscordManualPayoutCard(
     content: message,
     files: [attachment],
     allowedMentions: { users: [discordUserId], parse: [] },
-    components: [shareButton],
+    ...(shareButton ? { components: [shareButton] } : {}),
   });
 }
 
