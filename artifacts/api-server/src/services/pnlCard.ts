@@ -672,7 +672,10 @@ function buildEarningsCardSvg(
   <text x="1140" y="217" text-anchor="end" fill="#f2f4f7" font-size="34" letter-spacing="1" class="outlined">${escapeXml(headline)}</text>
   <text x="1140" y="390" text-anchor="end" fill="#57f08a" font-size="${amountFontSize}" letter-spacing="-2" class="earnedAmount">${escapeXml(amount)}</text>
   ${payoutCount ? `<text x="1140" y="450" text-anchor="end" fill="#f2f4f7" font-size="25" letter-spacing="1" class="outlined">${escapeXml(payoutCount)}</text>` : ""}
-  <text x="1140" y="621" text-anchor="end" fill="#f2f4f7" font-size="20" class="outlined">SCANNY CALLER REWARDS</text>
+  <g transform="translate(774 600) scale(.9)" fill="#f2f4f7">
+    <path d="M18.901 1.153h3.68l-8.04 9.19 9.46 12.504h-7.406l-5.8-7.584-6.634 7.584H.48l8.6-9.83L.004 1.153H7.6l5.243 6.932zm-1.29 19.49h2.04L6.27 3.24H4.08z" />
+  </g>
+  <text x="1140" y="621" text-anchor="end" fill="#f2f4f7" font-size="20" class="outlined">@scannybot CALLER REWARDS</text>
   </svg>`;
 }
 
