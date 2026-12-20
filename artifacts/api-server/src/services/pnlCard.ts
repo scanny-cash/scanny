@@ -1,4 +1,6 @@
 import { readFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
 import { Resvg } from "@resvg/resvg-js";
 import { logger } from "../lib/logger";
@@ -36,17 +38,23 @@ export interface EarningsCardData {
 
 const CARD_WIDTH = 1200;
 const CARD_HEIGHT = 675;
+// The production bundle lives in dist/; source-based tests run in src/services/.
+// Resolve assets from the module, not the launcher's working directory.
+const bundledAssets = fileURLToPath(new URL("../assets/", import.meta.url));
+const assetsDirectory = existsSync(bundledAssets)
+  ? bundledAssets
+  : fileURLToPath(new URL("../../assets/", import.meta.url));
 const pnlBackgroundPath = resolve(
-  process.cwd(),
-  "assets/pnl-card-background.jpg",
+  assetsDirectory,
+  "pnl-card-background.jpg",
 );
 const earningsBackgroundPath = resolve(
-  process.cwd(),
-  "assets/earnings-card-background.jpg",
+  assetsDirectory,
+  "earnings-card-background.jpg",
 );
 const pnlFontPath = resolve(
-  process.cwd(),
-  "assets/fonts/DynaPuff-variable.ttf",
+  assetsDirectory,
+  "fonts/DynaPuff-variable.ttf",
 );
 let pnlBackgroundPromise: Promise<string> | undefined;
 let earningsBackgroundPromise: Promise<string> | undefined;

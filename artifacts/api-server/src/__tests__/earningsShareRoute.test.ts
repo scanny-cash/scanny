@@ -159,4 +159,20 @@ describe("earnings card share links", () => {
       Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
     );
   });
+
+  it("accepts PnL cards without optional image fields", () => {
+    const token = createPnlCardShareToken({
+      ...testPnlCard,
+      tokenMint: undefined,
+      tokenImageUrl: undefined,
+      tokenFallbackImageUrl: undefined,
+      callerAvatarUrl: undefined,
+      callerAvatarDataUri: undefined,
+    });
+    expect(verifyPnlCardShareToken(token)).toMatchObject({
+      tokenSymbol: "BONK",
+      tokenImageUrl: null,
+      callerAvatarUrl: null,
+    });
+  });
 });

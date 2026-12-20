@@ -215,6 +215,10 @@ export function createEarningsShareUrl(
 export function createPnlCardShareToken(data: PnlCardData): string {
   const card: PnlCardData = {
     ...data,
+    tokenMint: data.tokenMint ?? null,
+    tokenImageUrl: data.tokenImageUrl ?? null,
+    tokenFallbackImageUrl: data.tokenFallbackImageUrl ?? null,
+    callerAvatarUrl: data.callerAvatarUrl ?? null,
     tokenAvatarDataUri: null,
     callerAvatarDataUri:
       typeof data.callerAvatarDataUri === "string" &&

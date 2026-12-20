@@ -727,7 +727,9 @@ describe("Discord commands list", () => {
       expect(scanShareDraft.searchParams.get("text")).toBe(
         "I just scanned $TEST at $6.90K MC. Now $4.70K MC (0.68x from entry, -31.9%).",
       );
-      expect(scanShareDraft.searchParams.has("url")).toBe(false);
+      const scanPreviewUrl = new URL(scanShareDraft.searchParams.get("url")!);
+      expect(scanPreviewUrl.origin).toBe("https://scannycards.fun");
+      expect(scanPreviewUrl.pathname).toMatch(/^\/api\/share\/pnl\//);
       expect(result.data?.priceCurrentMultiplier).toBeCloseTo(1.08);
       expect(result.data?.firstCallerUsername).toBe("scan_only_test");
       expect(result.embed?.description).toContain("First scanned at");

@@ -11,7 +11,7 @@ A Solana Discord and Telegram scanner bot with a live caller feed, caller perfor
 - `scannycards.fun` (including `www`) is reserved for public PnL card previews and PNGs only. Never serve dashboard HTML, frontend assets, or unrelated APIs on that host.
 - The dashboard production service must use `serve.mjs`, not static hosting: its server-side host restriction prevents the card domain from becoming another dashboard URL. The API separately allows only GET/HEAD PnL share routes on this domain.
 - PnL share URLs use `https://scannycards.fun`; earnings links continue using `SCANNY_PUBLIC_URL`. The custom domain needs purchase, DNS connection, and publishing before links work publicly.
-- TEMPORARILY, all bot X drafts are text-only: do not include card-preview URLs. Keep the preview infrastructure, but re-enable links only when the owner explicitly says the domain is ready.
+- The owner confirmed the domain is ready: PnL X drafts include public card previews on `scannycards.fun`. Earnings drafts remain text-only.
 - The entire dashboard is gated by a connected, server-verified allowlisted admin wallet. All API routes require the admin session except health checks, the exact wallet-auth bootstrap routes, and signed card previews. Keep the public sign-in shell available; never treat a secret URL or wallet connection alone as authorization.
 
 ## Run & Operate
