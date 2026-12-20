@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { Resvg } from "@resvg/resvg-js";
 import { logger } from "../lib/logger";
 import { PNL_CANDLE_COUNT, type PnlChartCandle } from "./marketChart";
+import { normalizeImageToPng } from "./imageNormalization";
 
 export interface PnlCardData {
   tokenName: string;
@@ -31,6 +32,8 @@ export interface EarningsCardData {
   amountUsd: number;
   paidAt?: Date | string;
   isTotal?: boolean;
+  recipientName?: string | null;
+  recipientAvatarDataUri?: string | null;
 }
 
 const CARD_WIDTH = 1200;
@@ -104,7 +107,7 @@ export function normalizeTokenImageUrl(value: string): URL | null {
     if (
       (url.hostname === "dexscreener.com" ||
         url.hostname.endsWith(".dexscreener.com")) &&
-      /^(?:auto|webp)$/i.test(url.searchParams.get("format") ?? "")
+      /^(?:auto|webp|avif)$/i.test(url.searchParams.get("format") ?? "")
     ) {
       url.searchParams.set("format", "png");
     }
@@ -115,31 +118,58 @@ export function normalizeTokenImageUrl(value: string): URL | null {
 }
 
 async function fetchTokenImage(url: URL): Promise<Response> {
-  const signal = AbortSignal.timeout(2500);
   const redirectStatuses = new Set([301, 302, 303, 307, 308]);
+  const fetchOnce = async (): Promise<Response> => {
+    let currentUrl = new URL(url);
+    for (
+      let redirects = 0;
+      redirects <= MAX_TOKEN_IMAGE_REDIRECTS;
+      redirects += 1
+    ) {
+      const response = await fetch(currentUrl, {
+        signal: AbortSignal.timeout(2500),
+        redirect: "manual",
+        headers: {
+          Accept: "image/png,image/jpeg,image/webp,image/avif,image/gif",
+        },
+      });
+      if (!redirectStatuses.has(response.status)) return response;
 
-  for (let redirects = 0; redirects <= MAX_TOKEN_IMAGE_REDIRECTS; redirects += 1) {
-    const response = await fetch(url, {
-      signal,
-      redirect: "manual",
-      headers: { Accept: "image/png,image/jpeg" },
-    });
-    if (!redirectStatuses.has(response.status)) return response;
+      const location = response.headers.get("location");
+      await response.body?.cancel();
+      if (!location || redirects === MAX_TOKEN_IMAGE_REDIRECTS) {
+        throw new Error("Token image exceeded the redirect limit.");
+      }
 
-    const location = response.headers.get("location");
-    await response.body?.cancel();
-    if (!location || redirects === MAX_TOKEN_IMAGE_REDIRECTS) {
-      throw new Error("Token image exceeded the redirect limit.");
+      const redirectedUrl = normalizeTokenImageUrl(
+        new URL(location, currentUrl).href,
+      );
+      if (!redirectedUrl) {
+        throw new Error("Token image redirected to an unsupported host.");
+      }
+      currentUrl = redirectedUrl;
     }
+    throw new Error("Token image exceeded the redirect limit.");
+  };
 
-    const redirectedUrl = normalizeTokenImageUrl(new URL(location, url).href);
-    if (!redirectedUrl) {
-      throw new Error("Token image redirected to an unsupported host.");
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const response = await fetchOnce();
+      if (
+        attempt === 0 &&
+        (response.status === 429 || response.status >= 500)
+      ) {
+        await response.body?.cancel();
+        await new Promise((resolve) => setTimeout(resolve, 120));
+        continue;
+      }
+      return response;
+    } catch (error) {
+      if (attempt > 0) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 120));
     }
-    url = redirectedUrl;
   }
-
-  throw new Error("Token image exceeded the redirect limit.");
+  throw new Error("Token image request failed.");
 }
 
 async function readTokenImageWithinLimit(
@@ -182,6 +212,19 @@ function imageMatchesContentType(image: Buffer, contentType: string): boolean {
       image.length >= 12 &&
       image.toString("ascii", 0, 4) === "RIFF" &&
       image.toString("ascii", 8, 12) === "WEBP"
+    );
+  }
+  if (contentType === "image/gif") {
+    return (
+      image.length >= 6 &&
+      ["GIF87a", "GIF89a"].includes(image.toString("ascii", 0, 6))
+    );
+  }
+  if (contentType === "image/avif") {
+    return (
+      image.length >= 12 &&
+      image.toString("ascii", 4, 8) === "ftyp" &&
+      ["avif", "avis"].includes(image.toString("ascii", 8, 12))
     );
   }
   return false;
@@ -362,7 +405,9 @@ async function readBackgroundDataUri(path: string): Promise<string> {
   });
 }
 
-async function getTokenAvatarDataUri(data: PnlCardData): Promise<string | null> {
+async function getTokenAvatarDataUri(
+  data: PnlCardData,
+): Promise<string | null> {
   const inlineData = data.tokenAvatarDataUri?.trim();
   if (
     inlineData &&
@@ -422,14 +467,29 @@ async function getTokenAvatarDataUri(data: PnlCardData): Promise<string | null> 
         ?.split(";")[0]
         ?.trim()
         .toLowerCase();
-      if (!contentType || !["image/png", "image/jpeg"].includes(contentType)) {
+      if (
+        !contentType ||
+        ![
+          "image/png",
+          "image/jpeg",
+          "image/webp",
+          "image/avif",
+          "image/gif",
+        ].includes(contentType)
+      ) {
         logger.warn(
-          { tokenSymbol: data.tokenSymbol, imageHost: url.hostname, contentType },
+          {
+            tokenSymbol: data.tokenSymbol,
+            imageHost: url.hostname,
+            contentType,
+          },
           "PnL token image returned an unsupported content type",
         );
         continue;
       }
-      const declaredLength = Number(response.headers.get("content-length") ?? 0);
+      const declaredLength = Number(
+        response.headers.get("content-length") ?? 0,
+      );
       if (declaredLength > MAX_TOKEN_IMAGE_BYTES) {
         logger.warn(
           { tokenSymbol: data.tokenSymbol, imageHost: url.hostname, declaredLength },
@@ -448,15 +508,35 @@ async function getTokenAvatarDataUri(data: PnlCardData): Promise<string | null> 
       }
       if (!imageMatchesContentType(image, contentType)) {
         logger.warn(
-          { tokenSymbol: data.tokenSymbol, imageHost: url.hostname, contentType },
+          {
+            tokenSymbol: data.tokenSymbol,
+            imageHost: url.hostname,
+            contentType,
+          },
           "PnL token image data did not match its content type",
         );
         continue;
       }
-      return `data:${contentType};base64,${image.toString("base64")}`;
-    } catch (err) {
+      const png = await normalizeImageToPng(
+        image,
+        contentType,
+        MAX_TOKEN_IMAGE_BYTES,
+      );
+      if (!png) {
+        logger.warn(
+          {
+            tokenSymbol: data.tokenSymbol,
+            imageHost: url.hostname,
+            contentType,
+          },
+          "PnL token image could not be normalized",
+        );
+        continue;
+      }
+      return `data:image/png;base64,${png.toString("base64")}`;
+    } catch {
       logger.warn(
-        { err, tokenSymbol: data.tokenSymbol, imageHost: url.hostname },
+        { tokenSymbol: data.tokenSymbol, imageHost: url.hostname },
         "PnL token image could not be loaded",
       );
     }
@@ -646,6 +726,20 @@ function buildEarningsCardSvg(
   const headline = data.isTotal
     ? "TOTAL EARNED"
     : `ON ${formatEarningsDate(data.paidAt)}, YOU EARNED`;
+  const recipientName = data.recipientName?.trim() ?? "";
+  const recipientInitial = escapeXml(
+    Array.from(recipientName.replace(/[^a-z0-9]/gi, "").toUpperCase())
+      .slice(0, 1)
+      .join("") || "?",
+  );
+  const recipientAvatarDataUri =
+    data.recipientAvatarDataUri &&
+    data.recipientAvatarDataUri.length <= MAX_CALLER_AVATAR_BYTES * 2 &&
+    /^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(
+      data.recipientAvatarDataUri,
+    )
+      ? data.recipientAvatarDataUri
+      : null;
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${CARD_WIDTH}" height="${CARD_HEIGHT}" viewBox="0 0 ${CARD_WIDTH} ${CARD_HEIGHT}">
   <defs>
     <linearGradient id="earningsRightShade" x1="0" y1="0" x2="1" y2="0">
@@ -653,6 +747,9 @@ function buildEarningsCardSvg(
       <stop offset=".34" stop-color="#111318" stop-opacity=".36" />
       <stop offset="1" stop-color="#111318" stop-opacity=".78" />
     </linearGradient>
+    <clipPath id="earningsRecipientAvatarClip">
+      <circle cx="142" cy="548" r="42" />
+    </clipPath>
     <style>
       text { font-family: "DynaPuff", "DejaVu Sans", Arial, sans-serif; font-weight: 700; }
       .outlined { paint-order: stroke; stroke: #14161a; stroke-width: 3px; stroke-linejoin: round; }
@@ -662,6 +759,12 @@ function buildEarningsCardSvg(
   <image href="${backgroundDataUri}" x="0" y="0" width="${CARD_WIDTH}" height="${CARD_HEIGHT}" preserveAspectRatio="xMidYMid slice" />
   <rect width="${CARD_WIDTH}" height="${CARD_HEIGHT}" fill="#0c0e12" opacity=".10" />
   <rect x="330" y="0" width="870" height="${CARD_HEIGHT}" fill="url(#earningsRightShade)" />
+  <circle cx="142" cy="548" r="45" fill="#16181d" stroke="#f2f4f7" stroke-opacity=".75" stroke-width="3" />
+  ${
+    recipientAvatarDataUri
+      ? `<image href="${recipientAvatarDataUri}" x="100" y="506" width="84" height="84" preserveAspectRatio="xMidYMid slice" clip-path="url(#earningsRecipientAvatarClip)" />`
+      : `<text x="142" y="558" text-anchor="middle" fill="#ffffff" font-size="34" class="outlined">${recipientInitial}</text>`
+  }
   <text x="1140" y="217" text-anchor="end" fill="#f2f4f7" font-size="34" letter-spacing="1" class="outlined">${escapeXml(headline)}</text>
   <text x="1140" y="390" text-anchor="end" fill="#57f08a" font-size="${amountFontSize}" letter-spacing="-2" class="earnedAmount">${escapeXml(amount)}</text>
   <g transform="translate(812 600) scale(.9)" fill="#f2f4f7">

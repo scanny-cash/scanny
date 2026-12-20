@@ -1208,6 +1208,54 @@ describe("shareable PnL cards", () => {
     }
   });
 
+  it("retries one transient token-image error and falls back after oversized data", async () => {
+    const imageFixture = await readFile(
+      resolve(process.cwd(), "assets/pnl-card-background.jpg"),
+    );
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response("temporarily unavailable", { status: 503 }),
+      )
+      .mockResolvedValueOnce(
+        new Response(Buffer.alloc(2_000_001), {
+          status: 200,
+          headers: { "content-type": "image/jpeg" },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(imageFixture, {
+          status: 200,
+          headers: { "content-type": "image/jpeg" },
+        }),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    try {
+      const image = await generatePnlCardImage({
+        tokenName: "Token",
+        tokenSymbol: "TKN",
+        tokenImageUrl: "https://image.solanatracker.io/token.png",
+        tokenFallbackImageUrl: "https://cdn.dexscreener.com/token/logo.jpg",
+        peakMultiplier: "2.00",
+        entryMarketCap: "$10K",
+        currentMarketCap: "$20K",
+        peakMarketCap: "$25K",
+        trackingLabel: "Called",
+        callAge: "1h",
+        caller: "Caller (@caller)",
+        referralCode: "caller",
+      });
+
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+      expect(image.subarray(0, 8)).toEqual(
+        Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("prefers Solana Tracker metadata image and falls back across WebP or failed responses", async () => {
     const imageFixture = await readFile(
       resolve(process.cwd(), "assets/pnl-card-background.jpg"),

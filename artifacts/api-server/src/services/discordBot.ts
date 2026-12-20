@@ -58,6 +58,7 @@ import {
   upsertCallThesis,
 } from "./callThesisService";
 import { FEE_COLLECTION_SOLSCAN_URL } from "./treasuryConstants";
+import { getAttributedTelegramAvatarDataUri } from "./telegramAvatar";
 
 export interface BotCommandContext {
   discordUserId: string;
@@ -1197,6 +1198,10 @@ export async function executeDiscordCommand(
       firstCaller?.discordUserId === ctx.discordUserId
         ? ctx.callerAvatarDataUri
         : undefined;
+    const attributedTelegramAvatar =
+      await getAttributedTelegramAvatarDataUri(
+        firstCaller?.discordUserId,
+      );
     const cardCaller = firstCaller
       ? `${firstCaller.displayName || firstCaller.username} (@${firstCaller.username})`
       : "Unknown caller";
@@ -1220,7 +1225,7 @@ export async function executeDiscordCommand(
           caller: cardCaller,
           referralCode: firstCaller?.username ?? "scanny",
           callerAvatarUrl,
-          callerAvatarDataUri,
+          callerAvatarDataUri: attributedTelegramAvatar ?? callerAvatarDataUri,
         }),
       };
     } catch (err) {

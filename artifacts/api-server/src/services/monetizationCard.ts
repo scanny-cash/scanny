@@ -2,6 +2,11 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { Resvg } from "@resvg/resvg-js";
 
+export interface MonetizationCardData {
+  recipientName?: string | null;
+  recipientAvatarDataUri?: string | null;
+}
+
 const CARD_WIDTH = 1200;
 const CARD_HEIGHT = 675;
 const backgroundPath = resolve(
@@ -56,7 +61,24 @@ function renderConfetti(): string {
     .join("");
 }
 
-function buildMonetizationCardSvg(backgroundDataUri: string): string {
+function buildMonetizationCardSvg(
+  backgroundDataUri: string,
+  data: MonetizationCardData,
+): string {
+  const recipientInitial =
+    Array.from(
+      (data.recipientName ?? "").replace(/[^a-z0-9]/gi, "").toUpperCase(),
+    )
+      .slice(0, 1)
+      .join("") || "?";
+  const recipientAvatarDataUri =
+    data.recipientAvatarDataUri &&
+    data.recipientAvatarDataUri.length <= 2_000_000 &&
+    /^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(
+      data.recipientAvatarDataUri,
+    )
+      ? data.recipientAvatarDataUri
+      : null;
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${CARD_WIDTH}" height="${CARD_HEIGHT}" viewBox="0 0 ${CARD_WIDTH} ${CARD_HEIGHT}">
   <defs>
     <linearGradient id="welcomePanel" x1="0" y1="0" x2="1" y2="0">
@@ -68,6 +90,9 @@ function buildMonetizationCardSvg(backgroundDataUri: string): string {
       <stop offset=".42" stop-color="#ffd458" />
       <stop offset="1" stop-color="#d78b17" />
     </linearGradient>
+    <clipPath id="welcomeRecipientAvatarClip">
+      <circle cx="1118" cy="174" r="27" />
+    </clipPath>
     <style>
       text { font-family: "DynaPuff", "DejaVu Sans", Arial, sans-serif; font-weight: 700; }
       .outlined { paint-order: stroke fill; stroke: #19151a; stroke-width: 4px; stroke-linejoin: round; }
@@ -78,6 +103,12 @@ function buildMonetizationCardSvg(backgroundDataUri: string): string {
   <rect width="${CARD_WIDTH}" height="${CARD_HEIGHT}" fill="#10111a" opacity=".08" />
   <rect x="488" y="136" width="680" height="408" rx="38" fill="url(#welcomePanel)" stroke="#ffe08a" stroke-opacity=".78" stroke-width="3" />
   ${renderConfetti()}
+  <circle cx="1118" cy="174" r="30" fill="#16181d" stroke="#ffe08a" stroke-opacity=".85" stroke-width="2" />
+  ${
+    recipientAvatarDataUri
+      ? `<image href="${recipientAvatarDataUri}" x="1091" y="147" width="54" height="54" preserveAspectRatio="xMidYMid slice" clip-path="url(#welcomeRecipientAvatarClip)" />`
+      : `<text x="1118" y="183" text-anchor="middle" fill="#ffffff" font-size="24" class="outlined">${recipientInitial}</text>`
+  }
   <text x="828" y="245" text-anchor="middle" fill="#ffffff" font-size="27" letter-spacing="1" class="outlined">CONGRATULATIONS, YOU'VE BEEN</text>
   <text x="828" y="356" text-anchor="middle" fill="url(#welcomeGold)" font-size="75" letter-spacing="-2" class="hero">MONETIZED</text>
   <path d="M654 390 H1002" stroke="#ffe08a" stroke-opacity=".65" stroke-width="2" />
@@ -86,9 +117,11 @@ function buildMonetizationCardSvg(backgroundDataUri: string): string {
   </svg>`;
 }
 
-export async function generateMonetizationCardImage(): Promise<Buffer> {
+export async function generateMonetizationCardImage(
+  data: MonetizationCardData = {},
+): Promise<Buffer> {
   const backgroundDataUri = await getBackgroundDataUri();
-  const svg = buildMonetizationCardSvg(backgroundDataUri);
+  const svg = buildMonetizationCardSvg(backgroundDataUri, data);
   return new Resvg(svg, {
     fitTo: { mode: "width", value: CARD_WIDTH },
     font: {

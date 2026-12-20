@@ -12,6 +12,7 @@ import {
   sendTelegramMonetizationAnnouncement,
   sendTelegramMonetizationWelcome,
 } from "./telegramBot";
+import { getTelegramAvatarDataUri } from "./telegramAvatar";
 
 export type CertificationNotificationResult = {
   status: "sent" | "partial" | "failed" | "skipped";
@@ -104,7 +105,12 @@ export async function notifyCallerMonetized(
 
   let image: Buffer;
   try {
-    image = await generateMonetizationCardImage();
+    image = await generateMonetizationCardImage({
+      recipientName: caller.displayName || caller.username,
+      recipientAvatarDataUri: isTelegram
+        ? await getTelegramAvatarDataUri(caller.discordUserId)
+        : null,
+    });
   } catch {
     logger.warn(
       { callerId: caller.id, platform },
