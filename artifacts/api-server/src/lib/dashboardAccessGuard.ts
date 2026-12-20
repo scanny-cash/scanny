@@ -1,0 +1,23 @@
+import type { RequestHandler } from "express";
+import { requireAdminWallet } from "../services/adminWalletAuth";
+
+const publicAuthRoutes: Record<string, string[]> = {
+  "/admin/auth/session": ["GET", "HEAD"],
+  "/admin/auth/challenge": ["POST"],
+  "/admin/auth/verify": ["POST"],
+  "/admin/auth/logout": ["POST"],
+};
+
+export const dashboardAccessGuard: RequestHandler = (req, res, next) => {
+  const health = req.path === "/healthz" && ["GET", "HEAD"].includes(req.method);
+  const auth = publicAuthRoutes[req.path]?.includes(req.method);
+  // Preview handlers still verify their signed tokens. Nothing else under
+  // /api is public, including new routes added in the future.
+  const card = ["GET", "HEAD"].includes(req.method) &&
+    /^\/share\/(?:pnl|earnings)\/[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+(?:\/image\.png)?$/.test(req.path);
+  if (health || auth || card) {
+    next();
+    return;
+  }
+  requireAdminWallet(req, res, next);
+};

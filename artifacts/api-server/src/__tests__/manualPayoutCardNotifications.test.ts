@@ -54,6 +54,18 @@ describe("manual payment card message", () => {
     expect(intent.searchParams.has("url")).toBe(false);
   });
 
+  it.each(["Discord", "Telegram"] as const)(
+    "keeps %s earnings drafts text-only without a public domain",
+    (platform) => {
+      const intent = new URL(createEarningsShareUrl(50, platform));
+      expect([...intent.searchParams.keys()]).toEqual(["text"]);
+      expect(intent.searchParams.get("text")).toBe(
+        `I just earned $50.00 calling coins on ${platform} via @ScannyBot!`,
+      );
+      expect(intent.toString()).not.toContain("scannycards.fun");
+    },
+  );
+
   it("sanitizes the ticker before putting it in an X draft", () => {
     expect(
       formatPnlShareText({

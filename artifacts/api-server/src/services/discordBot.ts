@@ -58,7 +58,6 @@ import {
 import { FEE_COLLECTION_SOLSCAN_URL } from "./treasuryConstants";
 import { getAttributedTelegramAvatarDataUri } from "./telegramAvatar";
 import {
-  createPnlCardPreviewUrl,
   createXIntentUrl,
   formatPnlShareText,
 } from "./earningsCardShare";
@@ -1248,17 +1247,7 @@ export async function executeDiscordCommand(
     } catch (err) {
       logger.warn({ err, mint: selectedMint }, "PnL card image generation failed");
     }
-    let previewUrl: string | null = null;
-    if (imageAttachment) {
-      try {
-        previewUrl = createPnlCardPreviewUrl(pnlCardData);
-      } catch (err) {
-        logger.warn(
-          { err, mint: selectedMint },
-          "PnL card X image preview URL could not be created",
-        );
-      }
-    }
+    // Temporarily text-only until the owner confirms the card domain is ready.
     const xShareUrl = imageAttachment
       ? createXIntentUrl(
           formatPnlShareText({
@@ -1269,7 +1258,6 @@ export async function executeDiscordCommand(
             currentMultiplier: currentMarketCapMultiplier,
             returnPct: formatPct(marketCapReturnPct),
           }),
-          previewUrl ?? undefined,
         )
       : undefined;
     return {

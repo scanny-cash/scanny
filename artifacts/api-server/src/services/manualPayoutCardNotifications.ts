@@ -6,7 +6,6 @@ import { sendTelegramManualPayoutCard } from "./telegramBot";
 import { generateEarningsCardImage } from "./pnlCard";
 import { recordOperationSignal } from "./operationsHealth";
 import {
-  createEarningsCardPreviewUrl,
   createEarningsShareUrl,
 } from "./earningsCardShare";
 
@@ -50,31 +49,15 @@ export async function sendManualPayoutCard(input: {
     amountUsd,
     paidAt,
   });
-  let shareUrl: string | undefined;
-  try {
-    const previewUrl = createEarningsCardPreviewUrl(amountUsd, paidAt);
-    if (previewUrl) {
-      shareUrl = createEarningsShareUrl(
-        amountUsd,
-        isTelegram ? "Telegram" : "Discord",
-        previewUrl,
-      );
-    }
-  } catch (error) {
-    logger.warn(
-      { error: error instanceof Error ? error.message : "Invalid share configuration" },
-      "Earnings card X sharing could not be configured",
-    );
-  }
-  if (!shareUrl) {
-    logger.warn(
-      "Earnings card X sharing is disabled until SCANNY_PUBLIC_URL is configured.",
-    );
-  }
+  // Keep the button working without a public domain. Re-enable preview links
+  // only when the owner confirms the card-sharing domain is ready.
+  const shareUrl = createEarningsShareUrl(
+    amountUsd,
+    isTelegram ? "Telegram" : "Discord",
+  );
   const cardCaption = formatManualPayoutCardMessage(
     isDiscord ? `<@${caller.discordUserId}>` : `@${caller.username}`,
     amountUsd,
-    Boolean(shareUrl),
   );
   let destination = null;
   if (sendServer) {

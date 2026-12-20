@@ -3,6 +3,7 @@ import { logger } from "./lib/logger";
 import { startDiscordBotIfConfigured } from "./services/discordBot";
 import { startTelegramBotIfConfigured } from "./services/telegramBot";
 import { startTreasuryPaymentWatcher } from "./services/treasuryPaymentWatcher";
+import { startLiveWorkers } from "./services/liveWorkers";
 
 const rawPort = process.env["PORT"];
 
@@ -25,14 +26,17 @@ app.listen(port, (err) => {
   }
 
   logger.info({ port }, "Server listening");
-  void Promise.all([
-    startDiscordBotIfConfigured(),
-    startTelegramBotIfConfigured(),
-  ])
+  void startLiveWorkers(process.env["NODE_ENV"], {
+    startDiscord: startDiscordBotIfConfigured,
+    startTelegram: startTelegramBotIfConfigured,
+    startTreasuryWatcher: startTreasuryPaymentWatcher,
+  })
+    .then((started) => {
+      if (!started) {
+        logger.info("Live bots and treasury watcher are disabled outside production; preview API remains available.");
+      }
+    })
     .catch((bootErr) => {
       logger.error({ err: bootErr }, "Background bootstrap error");
-    })
-    .finally(() => {
-      startTreasuryPaymentWatcher();
     });
 });

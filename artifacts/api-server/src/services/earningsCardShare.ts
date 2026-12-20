@@ -204,7 +204,7 @@ export function createXIntentUrl(text: string, previewUrl?: string): string {
 export function createEarningsShareUrl(
   amountUsd: number,
   platform: EarningsSharePlatform,
-  previewUrl: string,
+  previewUrl?: string,
 ): string {
   return createXIntentUrl(
     formatEarningsShareText(amountUsd, platform),

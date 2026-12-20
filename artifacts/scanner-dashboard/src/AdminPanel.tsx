@@ -45,11 +45,13 @@ import MarketChartDialog from "./MarketChartDialog";
 type SolanaProvider = {
   isPhantom?: boolean;
   publicKey?: { toString(): string } | null;
-  connect: () => Promise<{ publicKey?: { toString(): string } }>;
+  connect: (options?: { onlyIfTrusted?: boolean }) => Promise<{ publicKey?: { toString(): string } }>;
   signMessage: (
     message: Uint8Array,
     display?: "utf8",
   ) => Promise<{ signature: Uint8Array }>;
+  on?: (event: string, handler: () => void) => void;
+  removeListener?: (event: string, handler: () => void) => void;
 };
 
 declare global {
