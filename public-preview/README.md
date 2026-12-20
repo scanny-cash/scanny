@@ -25,9 +25,10 @@ The source preview includes:
 
 - The caller callout card used by the dashboard.
 - The address-copy button used by the callout card.
+- A reusable coin market-cap chart that renders timestamped samples supplied through props.
 - The minimal display types those components need.
 
-It does not connect to live data or include bot/server code, admin or payment workflows, credentials, user records, or internal operational details. The UI uses Tailwind utility classes.
+The chart is presentation-only: it does not fetch data, call authenticated endpoints, or include live token histories. This repository does not include bot/server code, admin or payment workflows, credentials, user records, or internal operational details. The UI uses Tailwind utility classes. Public source can be copied, so only these isolated UI components and their display types are included.
 
 ## Check the code
 
@@ -39,4 +40,4 @@ pnpm build
 pnpm test
 ```
 
-The build compiles the published source components, and the tests cover the shared formatting logic. This preview does not simulate callers or transactions.
+The build compiles the published source components, and the tests cover shared formatting and chart geometry. This preview does not simulate callers or transactions.

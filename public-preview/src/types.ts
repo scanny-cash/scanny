@@ -1,6 +1,11 @@
 export type CertificationStatus =
   "unqualified" | "eligible" | "certified" | "revoked";
 
+export interface CoinChartPoint {
+  timestamp: string;
+  marketCapUsd: number;
+}
+
 export interface CalloutFeedEntry {
   mint: string;
   symbol: string;
