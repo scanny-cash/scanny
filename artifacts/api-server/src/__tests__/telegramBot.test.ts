@@ -4,13 +4,10 @@ import {
   formatTelegramRelayIdReply,
   formatTelegramScanResult,
   isTelegramRelayIdCommand,
-  isTelegramRelayTestCommand,
-  isTelegramRelayTestUserAllowed,
   isGroupPayoutWalletCommand,
+  isTelegramRelaySourceChat,
   normalizeTelegramCommand,
   parseTelegramRelayTargetChatId,
-  parseTelegramRelayTestMint,
-  parseTelegramRelayTestUserIds,
   routePrivateTelegramWalletReply,
 } from "../services/telegramBot";
 import type { LiveTokenAnalytics } from "../services/solanaScanner";
@@ -248,26 +245,19 @@ describe("Telegram relay test setup", () => {
     expect(parseTelegramRelayTargetChatId(undefined)).toBeNull();
   });
 
-  it("parses authorized Telegram user IDs without duplicates or invalid values", () => {
-    expect(parseTelegramRelayTestUserIds("12345, 67890,12345,nope,0")).toEqual([
-      12345,
-      67890,
-    ]);
-    expect(isTelegramRelayTestUserAllowed(67890, "12345,67890")).toBe(true);
-    expect(isTelegramRelayTestUserAllowed(98765, "12345,67890")).toBe(false);
-  });
-
-  it("accepts a raw CA or the private relay command, including bot suffixes", () => {
-    const mint = "HGB9ZmkrzbasajLaXjEbCYuAqemZbcifFXa8YYK5pump";
-    expect(parseTelegramRelayTestMint(mint)).toBe(mint);
-    expect(parseTelegramRelayTestMint(`/relaytest@scannybot ${mint}`)).toBe(
-      mint,
-    );
-    expect(parseTelegramRelayTestMint("/relaytest invalid")).toBeNull();
-    expect(isTelegramRelayTestCommand(`/relaytest@scannybot ${mint}`)).toBe(
+  it("only relays messages from the configured Telegram source group", () => {
+    expect(isTelegramRelaySourceChat(5580305742, "group", "5580305742")).toBe(
       true,
     );
-    expect(isTelegramRelayTestCommand("/scan")).toBe(false);
+    expect(
+      isTelegramRelaySourceChat(5580305742, "supergroup", "5580305742"),
+    ).toBe(true);
+    expect(isTelegramRelaySourceChat(123456, "group", "5580305742")).toBe(
+      false,
+    );
+    expect(
+      isTelegramRelaySourceChat(5580305742, "private", "5580305742"),
+    ).toBe(false);
   });
 
   it("returns chat and user IDs for one-time relay setup", () => {
