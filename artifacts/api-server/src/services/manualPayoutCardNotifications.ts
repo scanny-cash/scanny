@@ -1,4 +1,5 @@
 import type { GroupCaller } from "./callerGroupService";
+import { createCardShareRedirectUrl } from "./cardShareLinks";
 import { logger } from "../lib/logger";
 import { getCallerServerDestination } from "./certificationNotifications";
 import { sendDiscordManualPayoutCard } from "./discordBot";
@@ -51,11 +52,11 @@ export async function sendManualPayoutCard(input: {
     paidAt,
   });
   const previewUrl = createEarningsCardPreviewUrl(amountUsd, paidAt);
-  const shareUrl = createEarningsShareUrl(
+  const shareUrl = await createCardShareRedirectUrl(createEarningsShareUrl(
     amountUsd,
     isTelegram ? "Telegram" : "Discord",
     previewUrl ?? undefined,
-  );
+  ), "earnings");
   const cardCaption = formatManualPayoutCardMessage(
     isDiscord ? `<@${caller.discordUserId}>` : `@${caller.username}`,
     amountUsd,

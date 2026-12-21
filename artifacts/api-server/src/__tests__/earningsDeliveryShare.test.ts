@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { GroupCaller } from "../services/callerGroupService";
 import { verifyEarningsCardShareToken } from "../services/earningsCardShare";
+import { resolveCardShareRedirect } from "../services/cardShareLinks";
+import { db, cardShareLinksTable } from "@workspace/db";
+import { eq } from "drizzle-orm";
 
 const delivery = vi.hoisted(() => ({
   discord: vi.fn().mockResolvedValue(undefined),
@@ -50,8 +53,12 @@ describe("earnings card delivery share buttons", () => {
     expect(result.status).toBe("sent");
     const sender = platform === "Discord" ? delivery.discord : delivery.telegram;
     expect(sender).toHaveBeenCalledTimes(2);
+    const token = new URL(sender.mock.calls[0][3]).pathname.split("/").at(-2)!;
+    const target = await resolveCardShareRedirect(token, "earnings");
+    await db.delete(cardShareLinksTable).where(eq(cardShareLinksTable.token, token));
     for (const args of sender.mock.calls) {
-      const intent = new URL(args[3]);
+      expect(args[3].length).toBeLessThanOrEqual(512);
+      const intent = new URL(target!);
       expect(intent.searchParams.get("text")).toBe(
         `I just earned $125.50 calling coins on ${platform} via @ScannyBot!`,
       );

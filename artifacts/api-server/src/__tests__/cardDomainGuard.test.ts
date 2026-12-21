@@ -30,7 +30,8 @@ describe("card-only domain", () => {
     expect(await result.text()).toBe("Not found");
   });
   it.each(["/api/share/pnl/abc.def", "/api/share/pnl/abc.def/image.png",
-    "/api/share/earnings/abc.def", "/api/share/earnings/abc.def/image.png"])(
+    "/api/share/earnings/abc.def", "/api/share/earnings/abc.def/image.png",
+    "/api/share/pnl/abc.def/x", "/api/share/earnings/abc.def/x"])(
     "allows only GET/HEAD card routes: %s", async (path) => {
       for (const method of ["GET", "HEAD"]) {
         const result = await fetch(base + path, { method, headers: { Host: "SCANNYCARDS.FUN:443" } });

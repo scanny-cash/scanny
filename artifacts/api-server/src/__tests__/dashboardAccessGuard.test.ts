@@ -58,6 +58,8 @@ describe("site-wide admin authorization", () => {
     ["/share/pnl/abc.def", "GET"],
     ["/share/pnl/abc.def/image.png", "HEAD"],
     ["/share/earnings/abc.def", "GET"],
+    ["/share/pnl/abc.def/x", "GET"],
+    ["/share/earnings/abc.def/x", "HEAD"],
   ])("preserves the public bootstrap or card handler %s", async (path, method) => {
     expect((await fetch(base + path, { method })).status).toBe(200);
   });

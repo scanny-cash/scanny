@@ -14,7 +14,7 @@ export const dashboardAccessGuard: RequestHandler = (req, res, next) => {
   // Preview handlers still verify their signed tokens. Nothing else under
   // /api is public, including new routes added in the future.
   const card = ["GET", "HEAD"].includes(req.method) &&
-    /^\/share\/(?:pnl|earnings)\/[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+(?:\/image\.png)?$/.test(req.path);
+    /^\/share\/(?:pnl|earnings)\/[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+(?:\/image\.png|\/x)?$/.test(req.path);
   if (health || auth || card) {
     next();
     return;

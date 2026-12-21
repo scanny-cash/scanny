@@ -20,6 +20,7 @@ import {
   type ModalSubmitInteraction,
 } from "discord.js";
 import { db } from "@workspace/db";
+import { createCardShareRedirectUrl } from "./cardShareLinks";
 import {
   callerGroupProfilesTable,
   callersTable,
@@ -1256,8 +1257,10 @@ export async function executeDiscordCommand(
         logger.warn({ err, mint: selectedMint }, "PnL card preview link could not be created");
       }
     }
-    const xShareUrl = imageAttachment
-      ? createXIntentUrl(
+    let xShareUrl: string | undefined;
+    if (imageAttachment) {
+      try {
+        xShareUrl = await createCardShareRedirectUrl(createXIntentUrl(
           formatPnlShareText({
             symbol: scan.symbol,
             action: call || chatCaWasFirst ? "called" : "scanned",
@@ -1267,8 +1270,11 @@ export async function executeDiscordCommand(
             returnPct: formatPct(marketCapReturnPct),
           }),
           previewUrl ?? undefined,
-        )
-      : undefined;
+        ), "pnl");
+      } catch (err) {
+        logger.warn({ err, mint: selectedMint }, "PnL share button could not be created");
+      }
+    }
     return {
       command: "pnl",
       content: imageAttachment

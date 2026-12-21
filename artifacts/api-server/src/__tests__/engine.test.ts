@@ -8,9 +8,21 @@ import {
   callsTable,
   callThesesTable,
   tokenScansTable,
+  cardShareLinksTable,
   type Call,
 } from "@workspace/db/schema";
 import { and, eq } from "drizzle-orm";
+import { resolveCardShareRedirect } from "../services/cardShareLinks";
+
+async function readShareDraft(buttonUrl: string): Promise<URL> {
+  expect(buttonUrl.length).toBeLessThanOrEqual(512);
+  const token = new URL(buttonUrl).pathname.split("/").at(-2)!;
+  try {
+    return new URL((await resolveCardShareRedirect(token, "pnl"))!);
+  } finally {
+    await db.delete(cardShareLinksTable).where(eq(cardShareLinksTable.token, token));
+  }
+}
 import type { GroupCaller } from "../services/callerGroupService";
 import {
   canDismissScan,
@@ -712,7 +724,7 @@ describe("Discord commands list", () => {
       expect(result.data?.athMultiplier).toBeCloseTo(8_900 / 6_900);
       expect(result.data?.netReturnPct).toBeLessThan(0);
       expect(result.xShareUrl).toBeDefined();
-      const scanShareDraft = new URL(result.xShareUrl!);
+      const scanShareDraft = await readShareDraft(result.xShareUrl!);
       expect(scanShareDraft.searchParams.get("text")).toBe(
         "I just scanned $TEST at $6.90K MC. Now $4.70K MC (0.68x from entry, -31.9%).",
       );
@@ -804,7 +816,7 @@ describe("Discord commands list", () => {
       });
 
       expect(sharedResult.data?.source).toBe("call");
-      expect(new URL(sharedResult.xShareUrl!).searchParams.get("text")).toMatch(
+      expect((await readShareDraft(sharedResult.xShareUrl!)).searchParams.get("text")).toMatch(
         /^I just called \$TEST at /,
       );
       expect(sharedResult.data?.firstCallerUsername).toBe(firstCallerUsername);

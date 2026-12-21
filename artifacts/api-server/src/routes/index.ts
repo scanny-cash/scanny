@@ -4,6 +4,7 @@ import adminRouter from "./admin";
 import scannerRouter from "./scanner";
 import earningsShareRouter from "./earningsShare";
 import pnlShareRouter from "./pnlShare";
+import cardShareLinksRouter from "./cardShareLinks";
 import { dashboardAccessGuard } from "../lib/dashboardAccessGuard";
 
 const router: IRouter = Router();
@@ -12,6 +13,7 @@ router.use(dashboardAccessGuard);
 router.use(healthRouter);
 router.use(adminRouter);
 router.use(scannerRouter);
+router.use(cardShareLinksRouter);
 router.use(earningsShareRouter);
 router.use(pnlShareRouter);
 

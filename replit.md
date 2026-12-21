@@ -17,6 +17,7 @@ A Solana Discord and Telegram scanner bot with a live caller feed, caller perfor
 - The dashboard production service must use `serve.mjs`, not static hosting: its server-side host restriction prevents the card domain from becoming another dashboard URL. The API separately allows only GET/HEAD signed PnL and earnings share routes on this domain.
 - Both PnL and earnings share URLs use `https://scannycards.fun`, never the admin app origin.
 - The owner chose public-link previews for both card types. X drafts include a card link, not a native uploaded photo; X controls preview rendering.
+- Bot share buttons use short, random-capability `/api/share/{pnl|earnings}/{token}/x` redirects stored in the database so Discord's 512-character button URL limit cannot break card delivery. Redirects allow only X's draft endpoint and never point to the admin site.
 - The entire dashboard is gated by a connected, server-verified allowlisted admin wallet. All API routes require the admin session except health checks, the exact wallet-auth bootstrap routes, and signed card previews. Keep the public sign-in shell available; never treat a secret URL or wallet connection alone as authorization.
 
 ## Run & Operate
