@@ -42,7 +42,7 @@ import {
 } from "../services/solanaScanner";
 import * as solanaScanner from "../services/solanaScanner";
 import {
-  isOneTimeCertificationExceptionTarget,
+  canApproveCertificationException,
   buildLeaderboard,
   evaluateCallerCertification,
 } from "../services/certificationEngine";
@@ -335,23 +335,12 @@ describe("scan dismissal", () => {
   });
 });
 
-describe("one-time certification exception target", () => {
-  it("only matches the requested caller profile in its server", () => {
-    const target = {
-      id: 134,
-      username: "coupsol",
-      guildId: "1584028290581012674",
-    };
-    expect(isOneTimeCertificationExceptionTarget(target)).toBe(true);
-    expect(
-      isOneTimeCertificationExceptionTarget({ ...target, id: 135 }),
-    ).toBe(false);
-    expect(
-      isOneTimeCertificationExceptionTarget({ ...target, guildId: "other" }),
-    ).toBe(false);
-    expect(
-      isOneTimeCertificationExceptionTarget({ ...target, username: "someone-else" }),
-    ).toBe(false);
+describe("one-time certification exception availability", () => {
+  it.each(["unqualified", "eligible", "revoked"])("allows an explicit admin exception for %s callers", (status) => {
+    expect(canApproveCertificationException(status)).toBe(true);
+  });
+  it.each(["certified", "", "unknown"])("rejects duplicate or unsupported status %s", (status) => {
+    expect(canApproveCertificationException(status)).toBe(false);
   });
 });
 

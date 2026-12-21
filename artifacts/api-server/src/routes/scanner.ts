@@ -267,7 +267,7 @@ router.post(
         action === "approve"
           ? await approveCallerCertification(id, actor, reason ?? undefined)
           : action === "approve_exception"
-            ? await approveOneTimeCertificationException(id, actor)
+            ? await approveOneTimeCertificationException(id, actor, reason ?? undefined)
             : await revokeCallerCertification(id, actor, reason ?? undefined);
       const notification =
         action !== "revoke"

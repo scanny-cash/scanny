@@ -19,20 +19,8 @@ export const CERTIFICATION_RULES = {
   MIN_NET_POSITIVE_MULTIPLIER: 1.5,
 } as const;
 
-const ONE_TIME_EXCEPTION_TARGET = {
-  profileId: 134,
-  username: "coupsol",
-  guildId: "1584028290581012674",
-} as const;
-
-export function isOneTimeCertificationExceptionTarget(
-  caller: Pick<GroupCaller, "id" | "username" | "guildId">,
-): boolean {
-  return (
-    caller.id === ONE_TIME_EXCEPTION_TARGET.profileId &&
-    caller.username === ONE_TIME_EXCEPTION_TARGET.username &&
-    caller.guildId === ONE_TIME_EXCEPTION_TARGET.guildId
-  );
+export function canApproveCertificationException(status: string): boolean {
+  return ["unqualified", "eligible", "revoked"].includes(status);
 }
 
 export interface CallMetricInput {
@@ -341,14 +329,14 @@ export async function approveCallerCertification(
 }> {
   const { caller, evaluation } = await syncCallerEligibility(groupProfileId);
 
+  if (caller.certificationStatus === "certified") {
+    return { caller, evaluation, changed: false };
+  }
+
   if (!evaluation.meetsAllAutomatedCriteria) {
     throw new Error(
       `Caller @${caller.username} cannot be certified yet: ${evaluation.failureReasons.join("; ")}`,
     );
-  }
-
-  if (caller.certificationStatus === "certified") {
-    return { caller, evaluation, changed: false };
   }
 
   const previousStatus = caller.certificationStatus;
@@ -397,17 +385,18 @@ export async function approveCallerCertification(
 export async function approveOneTimeCertificationException(
   groupProfileId: number,
   actor: string,
+  auditReason?: string,
 ): Promise<{
   caller: GroupCaller;
   evaluation: CallerCertificationEvaluation;
   changed: boolean;
 }> {
   const caller = await getGroupCallerByProfileId(groupProfileId);
-  if (!caller || !isOneTimeCertificationExceptionTarget(caller)) {
-    throw new Error("This one-time exception is not available for that caller.");
+  if (!caller) {
+    throw new Error("Caller profile not found.");
   }
-  if (caller.certificationStatus !== "unqualified") {
-    throw new Error("This one-time exception is no longer available.");
+  if (!canApproveCertificationException(caller.certificationStatus)) {
+    throw new Error("This caller is already monetized or cannot receive an exception.");
   }
 
   const calls = await db
@@ -421,7 +410,7 @@ export async function approveOneTimeCertificationException(
     );
   const evaluation = evaluateCallerCertification(calls);
   const approvedAt = new Date();
-  const reason = "One-time exception explicitly approved by the workspace owner";
+  const reason = auditReason?.trim() || "One-time monetization exception approved by an admin";
 
   await db.transaction(async (tx) => {
     const [updated] = await tx
@@ -436,7 +425,7 @@ export async function approveOneTimeCertificationException(
       .where(
         and(
           eq(callerGroupProfilesTable.id, groupProfileId),
-          eq(callerGroupProfilesTable.certificationStatus, "unqualified"),
+          eq(callerGroupProfilesTable.certificationStatus, caller.certificationStatus),
         ),
       )
       .returning();
@@ -454,7 +443,7 @@ export async function approveOneTimeCertificationException(
       reason,
       metricsSnapshot: {
         ...evaluation,
-        exception: "one_time_owner_approval",
+        exception: "one_time_admin_approval",
       },
     });
   });

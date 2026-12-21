@@ -571,6 +571,65 @@ describe("Solana admin wallet authentication", () => {
       await db.delete(callersTable).where(eq(callersTable.id, testCaller!.id));
     }
   });
+
+  it("allows authenticated per-caller exceptions without changing the gate or other groups", async () => {
+    const { address } = makeWallet();
+    process.env["SESSION_SECRET"] = SESSION_SECRET;
+    process.env["ADMIN_WALLET_ALLOWLIST"] = address;
+    const unique = `exception_route_${Date.now()}_${Math.floor(Math.random() * 100000)}`;
+    const [caller] = await db.insert(callersTable).values({
+      discordUserId: unique, username: unique, displayName: "Exception Test",
+    }).returning();
+    const profile = await getOrCreateCallerGroupProfile(caller!, "exception-test-group");
+    const otherGroup = await getOrCreateCallerGroupProfile(caller!, "exception-other-group");
+    const server = app.listen(0, "127.0.0.1");
+    await new Promise<void>((resolve) => server.once("listening", resolve));
+    const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const headers = {
+      "content-type": "application/json", origin,
+      cookie: `scanny_admin_session=${createAdminSessionToken(address)}`,
+    };
+    const update = (action: string, id = profile.id) =>
+      fetch(`${origin}/api/callers/${id}/certify`, {
+        method: "POST", headers,
+        body: JSON.stringify({ action, reason: "Explicit test exception" }),
+      });
+    try {
+      // No calls: regular approval must still fail.
+      expect((await update("approve")).status).toBe(400);
+      const response = await update("approve_exception");
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({
+        changed: true,
+        caller: { certificationStatus: "certified", certifiedBy: address },
+        evaluation: { meetsAllAutomatedCriteria: false },
+        notification: { status: "skipped" },
+      });
+      expect((await update("approve", otherGroup.id)).status).toBe(400);
+      const [untouched] = await db.select().from(callerGroupProfilesTable)
+        .where(eq(callerGroupProfilesTable.id, otherGroup.id));
+      expect(untouched?.certificationStatus).toBe("unqualified");
+      expect((await update("approve_exception")).status).toBe(400);
+      // Resending the welcome must not re-apply the failed automated gate.
+      const resend = await update("approve");
+      expect(resend.status).toBe(200);
+      expect(await resend.json()).toMatchObject({ changed: false });
+      const audit = await db.select().from(certificationAuditLogTable)
+        .where(eq(certificationAuditLogTable.callerId, caller!.id));
+      expect(audit).toHaveLength(1);
+      expect(audit[0]).toMatchObject({
+        actor: address, reason: "Explicit test exception",
+        previousStatus: "unqualified", newStatus: "certified",
+        metricsSnapshot: { exception: "one_time_admin_approval" },
+      });
+    } finally {
+      await new Promise<void>((resolve, reject) =>
+        server.close((error) => error ? reject(error) : resolve()));
+      await db.delete(certificationAuditLogTable).where(eq(certificationAuditLogTable.callerId, caller!.id));
+      await db.delete(callerGroupProfilesTable).where(eq(callerGroupProfilesTable.callerId, caller!.id));
+      await db.delete(callersTable).where(eq(callersTable.id, caller!.id));
+    }
+  });
 });
 
 describe("caller certification persistence", () => {

@@ -6,6 +6,11 @@ A Solana Discord and Telegram scanner bot with a live caller feed, caller perfor
 
 - Use Scanny as the sole product name across bot commands, embeds, dashboard copy, and documentation. Do not attribute the experience to other bots.
 
+## Manual monetization exceptions
+
+- Admins can explicitly monetize any existing non-monetized caller profile by exception, bypassing the automated thresholds for that caller in that group only. This does not change anyone else's qualification rules.
+- Require confirmation, record the approving admin wallet and optional reason in the audit trail, and use the normal private welcome/public announcement delivery.
+
 ## Card sharing domain
 
 - `scannycards.fun` (including `www`) is reserved for public PnL and earnings card previews and PNGs only. Never serve dashboard HTML, frontend assets, or unrelated APIs on that host.

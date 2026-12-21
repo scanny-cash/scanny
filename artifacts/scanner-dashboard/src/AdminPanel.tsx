@@ -87,14 +87,6 @@ const isUnauthorized = (error: unknown) =>
   error !== null &&
   "status" in error &&
   (error as { status?: number }).status === 401;
-const isOneTimeExceptionTarget = (caller: {
-  id: number;
-  username: string;
-  guildId: string;
-}) =>
-  caller.id === 134 &&
-  caller.username === "coupsol" &&
-  caller.guildId === "1584028290581012674";
 
 function Status({ value }: { value: string }) {
   const tone: Record<string, string> = {
@@ -345,7 +337,7 @@ export default function AdminPanel() {
     if (
       action === "approve_exception" &&
       !window.confirm(
-        "This will certify @coupsol as a one-time exception and send the private welcome plus the public server announcement. Continue?",
+        `Monetize @${details.data.caller.username} as a one-time exception? This skips the call-count and hit-rate requirements for this caller in this group only, and sends the private welcome plus public announcement. Other callers' requirements stay unchanged.`,
       )
     ) {
       return;
@@ -1116,12 +1108,11 @@ export default function AdminPanel() {
                       </div>
                       <p className="mt-1">Since {formatDate(data.caller.createdAt)}</p>
                     </div>
-                    <div className="flex gap-2">
+                    <div className="flex flex-wrap gap-2">
                       <button data-testid="button-revoke-caller" disabled={certify.isPending || data.caller.certificationStatus !== "certified"} onClick={() => void updateCertification("revoke")} className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/25 px-3 py-2 text-xs text-rose-200 hover:bg-rose-500/10 disabled:cursor-not-allowed disabled:opacity-40">
                         <X className="h-3.5 w-3.5" /> Revoke
                       </button>
-                      {isOneTimeExceptionTarget(data.caller) &&
-                        data.caller.certificationStatus === "unqualified" && (
+                      {data.caller.certificationStatus !== "certified" && (
                           <button
                             data-testid="button-one-time-certification-exception"
                             disabled={certify.isPending}
@@ -1133,7 +1124,7 @@ export default function AdminPanel() {
                             ) : (
                               <AlertTriangle className="h-3.5 w-3.5" />
                             )}
-                            One-time exception
+                            Monetize by exception
                           </button>
                         )}
                       <button data-testid="button-approve-caller" disabled={certify.isPending} onClick={() => void updateCertification("approve")} className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs font-medium text-emerald-200 hover:bg-emerald-500/20 disabled:cursor-not-allowed disabled:opacity-40">
