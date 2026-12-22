@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { Resvg } from "@resvg/resvg-js";
+import { appAssetsDirectory } from "../lib/appAssets";
 
 export interface MonetizationCardData {
   recipientName?: string | null;
@@ -10,12 +11,12 @@ export interface MonetizationCardData {
 const CARD_WIDTH = 1200;
 const CARD_HEIGHT = 675;
 const backgroundPath = resolve(
-  process.cwd(),
-  "assets/monetization-card-background.png",
+  appAssetsDirectory,
+  "monetization-card-background.png",
 );
 const fontPath = resolve(
-  process.cwd(),
-  "assets/fonts/DynaPuff-variable.ttf",
+  appAssetsDirectory,
+  "fonts/DynaPuff-variable.ttf",
 );
 
 let backgroundDataUriPromise: Promise<string> | undefined;

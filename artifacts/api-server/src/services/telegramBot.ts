@@ -436,7 +436,7 @@ export async function sendTelegramMonetizationWelcome(
   telegramUserId: string,
   username: string,
   displayName: string,
-  image: Buffer,
+  image?: Buffer,
 ): Promise<{ messageSent: boolean; cardSent: boolean }> {
   const token = process.env["TELEGRAM_BOT_TOKEN"];
   const chatId = Number(telegramUserId);
@@ -449,6 +449,7 @@ export async function sendTelegramMonetizationWelcome(
     chat_id: chatId,
     text: `🎉 Congratulations ${callerTag}, you've been monetized!\n\nTo link your payout wallet, reply in this private chat with just the Solana address you want future earnings sent to. The bot will confirm with a masked address. Never share your seed phrase or private key. Payouts are sent manually after admin confirmation.`,
   });
+  if (!image) return { messageSent: true, cardSent: false };
   try {
     await telegramSendPhoto(
       token,
@@ -465,7 +466,7 @@ export async function sendTelegramMonetizationAnnouncement(
   groupChatId: string,
   username: string,
   displayName: string,
-  image: Buffer,
+  image?: Buffer,
 ): Promise<{ messageSent: boolean; cardSent: boolean }> {
   const token = process.env["TELEGRAM_BOT_TOKEN"];
   const chatId = Number(groupChatId);
@@ -478,6 +479,7 @@ export async function sendTelegramMonetizationAnnouncement(
     chat_id: chatId,
     text: `🎉 Congratulations ${callerTag}, you've been monetized!`,
   });
+  if (!image) return { messageSent: true, cardSent: false };
   try {
     await telegramSendPhoto(
       token,

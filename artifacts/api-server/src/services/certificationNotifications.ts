@@ -104,7 +104,7 @@ export async function notifyCallerMonetized(
     );
   }
 
-  let image: Buffer;
+  let image: Buffer | undefined;
   try {
     image = await generateMonetizationCardImage({
       recipientName: caller.displayName || caller.username,
@@ -112,21 +112,16 @@ export async function notifyCallerMonetized(
         ? await getTelegramAvatarDataUri(caller.discordUserId)
         : null,
     });
-  } catch {
+  } catch (err) {
     recordOperationSignal(
       "cardDelivery",
       false,
       "One or more card or notification deliveries failed.",
     );
     logger.warn(
-      { callerId: caller.id, platform },
+      { err, callerId: caller.id, platform },
       "Caller monetization welcome card could not be rendered",
     );
-    return {
-      status: "failed",
-      platform,
-      message: "The welcome card could not be created. Retry the notification later.",
-    };
   }
 
   let privateDelivery: MessageAndCardDelivery | null = null;
@@ -143,9 +138,9 @@ export async function notifyCallerMonetized(
             caller.discordUserId,
             image,
           );
-  } catch {
+  } catch (err) {
     logger.warn(
-      { callerId: caller.id, platform },
+      { err, callerId: caller.id, platform },
       "Private monetization welcome delivery failed",
     );
   }
@@ -167,9 +162,10 @@ export async function notifyCallerMonetized(
               caller.discordUserId,
               image,
             );
-    } catch {
+    } catch (err) {
       logger.warn(
         {
+          err,
           callerId: caller.id,
           platform,
           guildId: serverDestination.guildId,

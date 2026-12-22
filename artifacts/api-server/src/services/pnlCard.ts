@@ -1,8 +1,7 @@
 import { readFile } from "node:fs/promises";
-import { existsSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
 import { Resvg } from "@resvg/resvg-js";
+import { appAssetsDirectory as assetsDirectory } from "../lib/appAssets";
 import { logger } from "../lib/logger";
 import { PNL_CANDLE_COUNT, type PnlChartCandle } from "./marketChart";
 import { normalizeImageToPng } from "./imageNormalization";
@@ -38,12 +37,6 @@ export interface EarningsCardData {
 
 const CARD_WIDTH = 1200;
 const CARD_HEIGHT = 675;
-// The production bundle lives in dist/; source-based tests run in src/services/.
-// Resolve assets from the module, not the launcher's working directory.
-const bundledAssets = fileURLToPath(new URL("../assets/", import.meta.url));
-const assetsDirectory = existsSync(bundledAssets)
-  ? bundledAssets
-  : fileURLToPath(new URL("../../assets/", import.meta.url));
 const pnlBackgroundPath = resolve(
   assetsDirectory,
   "pnl-card-background.jpg",

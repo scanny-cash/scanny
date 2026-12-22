@@ -1639,7 +1639,7 @@ export function getDiscordBotStatus() {
 
 export async function sendDiscordMonetizationWelcome(
   discordUserId: string,
-  image: Buffer,
+  image?: Buffer,
 ): Promise<{ messageSent: boolean; cardSent: boolean }> {
   if (!activeDiscordClient?.isReady()) {
     throw new Error("Discord bot is not connected.");
@@ -1650,6 +1650,7 @@ export async function sendDiscordMonetizationWelcome(
       `🎉 Congratulations <@${discordUserId}>, you've been monetized!\n\nTo link your payout wallet, reply in this private chat with just the Solana address you want future earnings sent to. The bot will confirm with a masked address. Never share your seed phrase or private key. Payouts are sent manually after admin confirmation.`,
     allowedMentions: { users: [discordUserId], parse: [] },
   });
+  if (!image) return { messageSent: true, cardSent: false };
   try {
     await user.send({
       files: [new AttachmentBuilder(image, { name: "scanny-monetized.png" })],
@@ -1664,7 +1665,7 @@ export async function sendDiscordMonetizationAnnouncement(
   guildId: string,
   channelId: string,
   discordUserId: string,
-  image: Buffer,
+  image?: Buffer,
 ): Promise<{ messageSent: boolean; cardSent: boolean }> {
   if (!activeDiscordClient?.isReady()) {
     throw new Error("Discord bot is not connected.");
@@ -1678,6 +1679,7 @@ export async function sendDiscordMonetizationAnnouncement(
     content: `🎉 Congratulations <@${discordUserId}>, you've been monetized!`,
     allowedMentions: { users: [discordUserId], parse: [] },
   });
+  if (!image) return { messageSent: true, cardSent: false };
   try {
     await channel.send({
       files: [new AttachmentBuilder(image, { name: "scanny-monetized.png" })],
