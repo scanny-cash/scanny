@@ -571,96 +571,49 @@ function buildPnlCardSvg(
   data: PnlCardData,
   backgroundDataUri: string,
   callerAvatarDataUri: string | null,
-  tokenAvatarDataUri: string | null,
+  _tokenAvatarDataUri: string | null,
 ): string {
-  const tokenName = escapeXml(shorten(data.tokenName.trim() || "Unknown token", 36).toUpperCase());
+  const tokenName = escapeXml(shorten(data.tokenName.trim() || "Unknown token", 30).toUpperCase());
   const tokenSymbol = escapeXml(shorten(data.tokenSymbol.trim() || "UNKNOWN", 14).toUpperCase());
-  const safeTokenInitials = escapeXml(tokenInitials(data.tokenSymbol));
-  const caller = escapeXml(shorten(callerHandle(data.caller.trim() || "Caller"), 32));
-  const callerFontSize = Math.min(
-    33,
-    Math.max(22, Math.floor(500 / Math.max(12, caller.length * 0.68))),
-  );
-  const callerWidth = caller.length * callerFontSize * 0.68;
-  const callerAvatarX = Math.max(520, Math.floor(1110 - callerWidth - 16 - 44));
-  const callerAvatarCenterX = callerAvatarX + 22;
-  const callerTextX = callerAvatarX + 60;
-  const heroMultiplier = formatHeroMultiplier(data.peakMultiplier);
-  const safeHeroMultiplier = escapeXml(heroMultiplier);
-  const parsedMultiplier = Number.parseFloat(heroMultiplier.replace(/[^0-9.]/g, ""));
-  const heroColor = Number.isFinite(parsedMultiplier) && parsedMultiplier >= 1.5 ? "#57f08a" : "#ffffff";
-  const titleSize = Math.min(
-    58,
-    Math.max(32, Math.floor(680 / Math.max(10, tokenName.length * 0.66))),
-  );
-  const heroSize = Math.min(
-    150,
-    Math.max(64, Math.floor(650 / Math.max(4, heroMultiplier.length * 0.7))),
-  );
-  const trimmedTrackingLabel = data.trackingLabel.replace(/^first\s+/i, "").trim();
-  const trackingLabel = trimmedTrackingLabel
-    ? `${trimmedTrackingLabel[0]!.toUpperCase()}${trimmedTrackingLabel.slice(1)}`
-    : "Scanned";
-  const callLine = `${trackingLabel} at ${data.entryMarketCap} | ${data.callAge}`;
-  const callLineMarkup = `<tspan fill="#f2f4f7">${escapeXml(`${trackingLabel} at `)}</tspan><tspan fill="url(#metallicInline)" style="fill:url(#metallicInline)">${escapeXml(data.entryMarketCap)}</tspan><tspan fill="#f2f4f7">${escapeXml(` | ${data.callAge}`)}</tspan>`;
-  const callLineSize = Math.min(
-    30,
-    Math.max(19, Math.floor(700 / Math.max(24, callLine.length * 0.62))),
-  );
-  const peakLabel = data.peakLabel ?? "Peak";
-  const currentAndPeak = `Current ${data.currentMarketCap} | ${peakLabel} ${data.peakMarketCap}`;
-  const currentAndPeakSize = Math.min(
-    23,
-    Math.max(15, Math.floor(700 / Math.max(30, currentAndPeak.length * 0.64))),
-  );
+  const caller = escapeXml(shorten(callerHandle(data.caller.trim() || "Caller"), 28));
+  const hero = escapeXml(formatHeroMultiplier(data.peakMultiplier));
+  const titleSize = Math.min(50, Math.max(30, Math.floor(820 / Math.max(10, tokenName.length * 0.7))));
+  const heroSize = Math.min(176, Math.max(80, Math.floor(700 / Math.max(4, hero.length * 0.68))));
+  const trimmed = data.trackingLabel.replace(/^first\s+/i, "").trim();
+  const label = trimmed ? `${trimmed[0]!.toUpperCase()}${trimmed.slice(1)}` : "Called";
+  const callLine = escapeXml(`${label} at ${data.entryMarketCap} | ${data.callAge}`);
+  const peakLine = escapeXml(`Current ${data.currentMarketCap} | ${data.peakLabel ?? "Peak"} ${data.peakMarketCap}`);
+  const nameWidth = caller.length * 32 * 0.62;
+  const avatarCx = Math.max(560, Math.round(1112 - nameWidth - 42));
+  const initial = escapeXml(caller.replace(/^@/, "").slice(0, 1).toUpperCase() || "?");
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${CARD_WIDTH}" height="${CARD_HEIGHT}" viewBox="0 0 ${CARD_WIDTH} ${CARD_HEIGHT}">
   <defs>
-    <linearGradient id="rightShade" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0" stop-color="#0b0d10" stop-opacity="0" />
-      <stop offset=".34" stop-color="#111318" stop-opacity=".36" />
+    <linearGradient id="shade">
+      <stop offset="0" stop-color="#111318" stop-opacity="0" />
+      <stop offset=".4" stop-color="#111318" stop-opacity=".42" />
       <stop offset="1" stop-color="#111318" stop-opacity=".78" />
     </linearGradient>
-    <linearGradient id="metallicInline" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#ffffff" />
-      <stop offset=".35" stop-color="#cfd6de" />
-      <stop offset=".65" stop-color="#f4f6f9" />
-      <stop offset="1" stop-color="#9ca5b0" />
-    </linearGradient>
-    <clipPath id="callerAvatarClip">
-      <circle cx="${callerAvatarCenterX}" cy="536" r="22" />
-    </clipPath>
-    <clipPath id="tokenAvatarClip">
-      <rect x="565" y="11" width="70" height="70" rx="5" />
-    </clipPath>
+    <clipPath id="av"><circle cx="${avatarCx}" cy="556" r="26" /></clipPath>
     <style>
       text { font-family: "DynaPuff", "DejaVu Sans", Arial, sans-serif; font-weight: 700; }
-      .outlined { paint-order: stroke; stroke: #14161a; stroke-width: 3px; stroke-linejoin: round; }
-      .heroMultiplier { paint-order: stroke fill; stroke: #22262c; stroke-width: 4px; stroke-linejoin: round; }
+      .ol { paint-order: stroke; stroke: #14161c; stroke-width: 4px; stroke-linejoin: round; }
     </style>
   </defs>
-  <image href="${backgroundDataUri}" x="0" y="0" width="${CARD_WIDTH}" height="${CARD_HEIGHT}" preserveAspectRatio="xMidYMid slice" />
-  <rect width="${CARD_WIDTH}" height="${CARD_HEIGHT}" fill="#0c0e12" opacity=".12" />
-  <rect x="330" y="0" width="870" height="${CARD_HEIGHT}" fill="url(#rightShade)" />
-  <rect x="562" y="8" width="76" height="76" rx="8" fill="#16181d" stroke="url(#metallicInline)" stroke-width="3" />
-  ${tokenAvatarDataUri
-    ? `<image href="${tokenAvatarDataUri}" x="565" y="11" width="70" height="70" preserveAspectRatio="xMidYMid meet" clip-path="url(#tokenAvatarClip)" />`
-    : `<text x="600" y="54" text-anchor="middle" fill="#ffffff" font-size="24" class="outlined">${safeTokenInitials}</text>`}
-  <text x="1116" y="132" text-anchor="end" fill="#ffffff" font-size="${titleSize}" class="outlined">${tokenName}</text>
-  <text x="1114" y="178" text-anchor="end" fill="#ffffff" font-size="25" letter-spacing="3" class="outlined">$${tokenSymbol}</text>
-  <text x="1114" y="344" text-anchor="end" fill="#ffffff" font-size="${heroSize}" letter-spacing="-3" class="heroMultiplier">${safeHeroMultiplier}</text>
-  <text x="1110" y="411" text-anchor="end" fill="#f2f4f7" font-size="${callLineSize}" class="outlined">${callLineMarkup}</text>
-  <text x="1110" y="458" text-anchor="end" fill="#ffffff" font-size="${currentAndPeakSize}" class="outlined">${escapeXml(currentAndPeak)}</text>
-  <line x1="680" y1="482" x2="1110" y2="482" stroke="url(#metallicInline)" stroke-opacity=".68" stroke-width="2" />
-  <circle cx="${callerAvatarCenterX}" cy="536" r="24" fill="#16181d" stroke="url(#metallicInline)" stroke-width="2" />
-  ${callerAvatarDataUri
-    ? `<image href="${callerAvatarDataUri}" x="${callerAvatarX}" y="514" width="44" height="44" preserveAspectRatio="xMidYMid slice" clip-path="url(#callerAvatarClip)" />`
-    : `<text x="${callerAvatarCenterX}" y="544" text-anchor="middle" fill="#ffffff" font-size="22" class="outlined">${escapeXml(caller.slice(1, 2).toUpperCase() || "?")}</text>`}
-  <text x="${callerTextX}" y="548" fill="#ffffff" font-size="${callerFontSize}" class="outlined">${caller}</text>
-  <text x="60" y="621" text-anchor="start" fill="#ffffff" font-size="20" class="outlined">Get paid to call coins on solana for FREE!</text>
-  <g transform="translate(972 603) scale(.78)" fill="#f2f4f7">
-    <path d="M18.901 1.153h3.68l-8.04 9.19 9.46 12.504h-7.406l-5.8-7.584-6.634 7.584H.48l8.6-9.83L.004 1.153H7.6l5.243 6.932zm-1.29 19.49h2.04L6.27 3.24H4.08z" />
+  <image href="${backgroundDataUri}" width="${CARD_WIDTH}" height="${CARD_HEIGHT}" preserveAspectRatio="xMidYMid slice" />
+  <rect x="330" width="870" height="${CARD_HEIGHT}" fill="url(#shade)" />
+  <g text-anchor="end" fill="#f7f7fa">
+    <text class="ol" x="1112" y="138" font-size="${titleSize}">${tokenName}</text>
+    <text class="ol" x="1112" y="186" font-size="30" letter-spacing="3">$${tokenSymbol}</text>
+    <text class="ol" x="1112" y="366" font-size="${heroSize}" letter-spacing="-3">${hero}</text>
+    <text class="ol" x="1112" y="432" font-size="34">${callLine}</text>
+    <text class="ol" x="1112" y="478" font-size="28">${peakLine}</text>
   </g>
-  <text x="995" y="621" text-anchor="start" fill="#f2f4f7" font-size="18" class="outlined">@scannycash</text>
+  <path d="M680 504H1112" stroke="#e4e8ee" stroke-opacity=".7" stroke-width="2" />
+  <circle cx="${avatarCx}" cy="556" r="26" fill="#ffd66b" stroke="#16181d" stroke-width="3" />
+  ${callerAvatarDataUri
+    ? `<image href="${callerAvatarDataUri}" x="${avatarCx - 26}" y="530" width="52" height="52" preserveAspectRatio="xMidYMid slice" clip-path="url(#av)" />`
+    : `<text x="${avatarCx}" y="566" text-anchor="middle" font-size="26" fill="#211f30">${initial}</text>`}
+  <text class="ol" x="1112" y="567" text-anchor="end" font-size="32" fill="#f7f7fa">${caller}</text>
   </svg>`;
 }
 
@@ -703,35 +656,27 @@ function buildEarningsCardSvg(
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   })}`;
-  const amountFontSize = Math.min(
-    142,
-    Math.max(76, Math.floor(700 / Math.max(4, amount.length * 0.62))),
-  );
-  const headline = data.isTotal
-    ? "TOTAL EARNED"
-    : `ON ${formatEarningsDate(data.paidAt)}, YOU EARNED`;
+  const amountSize = Math.min(156, Math.max(76, Math.floor(720 / Math.max(4, amount.length * 0.62))));
+  const headline = data.isTotal ? "TOTAL EARNED" : "YOU EARNED";
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${CARD_WIDTH}" height="${CARD_HEIGHT}" viewBox="0 0 ${CARD_WIDTH} ${CARD_HEIGHT}">
   <defs>
-    <linearGradient id="earningsRightShade" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0" stop-color="#0b0d10" stop-opacity="0" />
-      <stop offset=".34" stop-color="#111318" stop-opacity=".36" />
+    <linearGradient id="shade">
+      <stop offset="0" stop-color="#111318" stop-opacity="0" />
+      <stop offset=".45" stop-color="#111318" stop-opacity=".4" />
       <stop offset="1" stop-color="#111318" stop-opacity=".78" />
     </linearGradient>
     <style>
       text { font-family: "DynaPuff", "DejaVu Sans", Arial, sans-serif; font-weight: 700; }
-      .outlined { paint-order: stroke; stroke: #14161a; stroke-width: 3px; stroke-linejoin: round; }
-      .earnedAmount { paint-order: stroke fill; stroke: #14351f; stroke-width: 5px; stroke-linejoin: round; }
+      .ol { paint-order: stroke; stroke: #14161c; stroke-width: 4px; stroke-linejoin: round; }
     </style>
   </defs>
-  <image href="${backgroundDataUri}" x="0" y="0" width="${CARD_WIDTH}" height="${CARD_HEIGHT}" preserveAspectRatio="xMidYMid slice" />
-  <rect width="${CARD_WIDTH}" height="${CARD_HEIGHT}" fill="#0c0e12" opacity=".10" />
-  <rect x="330" y="0" width="870" height="${CARD_HEIGHT}" fill="url(#earningsRightShade)" />
-  <text x="1140" y="217" text-anchor="end" fill="#f2f4f7" font-size="34" letter-spacing="1" class="outlined">${escapeXml(headline)}</text>
-  <text x="1140" y="390" text-anchor="end" fill="#57f08a" font-size="${amountFontSize}" letter-spacing="-2" class="earnedAmount">${escapeXml(amount)}</text>
-  <g transform="translate(792 600) scale(.9)" fill="#f2f4f7">
-    <path d="M18.901 1.153h3.68l-8.04 9.19 9.46 12.504h-7.406l-5.8-7.584-6.634 7.584H.48l8.6-9.83L.004 1.153H7.6l5.243 6.932zm-1.29 19.49h2.04L6.27 3.24H4.08z" />
+  <image href="${backgroundDataUri}" width="${CARD_WIDTH}" height="${CARD_HEIGHT}" preserveAspectRatio="xMidYMid slice" />
+  <rect x="330" width="870" height="${CARD_HEIGHT}" fill="url(#shade)" />
+  <g text-anchor="end">
+    <text class="ol" x="1120" y="232" font-size="42" fill="#f7f7fa">${headline}</text>
+    <text class="ol" x="1120" y="394" font-size="${amountSize}" letter-spacing="-2" fill="#57f08a">${escapeXml(amount)}</text>
+    <text class="ol" x="1120" y="470" font-size="29" fill="#f7f7fa">Scanny Caller Rewards</text>
   </g>
-  <text x="822" y="621" text-anchor="start" fill="#f2f4f7" font-size="20" class="outlined">@scannycash CALLER REWARDS</text>
   </svg>`;
 }
 

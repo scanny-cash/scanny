@@ -65,57 +65,28 @@ function renderConfetti(): string {
 
 function buildMonetizationCardSvg(
   backgroundDataUri: string,
-  data: MonetizationCardData,
+  _data: MonetizationCardData,
 ): string {
-  const recipientInitial =
-    Array.from(
-      (data.recipientName ?? "").replace(/[^a-z0-9]/gi, "").toUpperCase(),
-    )
-      .slice(0, 1)
-      .join("") || "?";
-  const recipientAvatarDataUri =
-    data.recipientAvatarDataUri &&
-    data.recipientAvatarDataUri.length <= 2_000_000 &&
-    /^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(
-      data.recipientAvatarDataUri,
-    )
-      ? data.recipientAvatarDataUri
-      : null;
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${CARD_WIDTH}" height="${CARD_HEIGHT}" viewBox="0 0 ${CARD_WIDTH} ${CARD_HEIGHT}">
   <defs>
-    <linearGradient id="welcomePanel" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0" stop-color="#161620" stop-opacity=".62" />
-      <stop offset="1" stop-color="#11121b" stop-opacity=".84" />
-    </linearGradient>
-    <linearGradient id="welcomeGold" x1="0" y1="0" x2="0" y2="1">
+    <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="#fff1a3" />
-      <stop offset=".42" stop-color="#ffd458" />
+      <stop offset=".45" stop-color="#ffd458" />
       <stop offset="1" stop-color="#d78b17" />
     </linearGradient>
-    <clipPath id="welcomeRecipientAvatarClip">
-      <circle cx="1118" cy="174" r="27" />
-    </clipPath>
     <style>
       text { font-family: "DynaPuff", "DejaVu Sans", Arial, sans-serif; font-weight: 700; }
-      .outlined { paint-order: stroke fill; stroke: #19151a; stroke-width: 4px; stroke-linejoin: round; }
-      .hero { paint-order: stroke fill; stroke: #4b2b16; stroke-width: 7px; stroke-linejoin: round; }
+      .ol { paint-order: stroke; stroke: #14161c; stroke-width: 4px; stroke-linejoin: round; }
     </style>
   </defs>
-  <image href="${backgroundDataUri}" x="0" y="0" width="${CARD_WIDTH}" height="${CARD_HEIGHT}" preserveAspectRatio="xMidYMid slice" />
-  <rect width="${CARD_WIDTH}" height="${CARD_HEIGHT}" fill="#10111a" opacity=".08" />
-  <rect x="488" y="136" width="680" height="408" rx="38" fill="url(#welcomePanel)" stroke="#ffe08a" stroke-opacity=".78" stroke-width="3" />
+  <image href="${backgroundDataUri}" width="${CARD_WIDTH}" height="${CARD_HEIGHT}" preserveAspectRatio="xMidYMid slice" />
+  <rect x="478" y="146" width="680" height="388" rx="38" fill="#14141d" fill-opacity=".74" stroke="#ffe08a" stroke-opacity=".8" stroke-width="3" />
   ${renderConfetti()}
-  <circle cx="1118" cy="174" r="30" fill="#16181d" stroke="#ffe08a" stroke-opacity=".85" stroke-width="2" />
-  ${
-    recipientAvatarDataUri
-      ? `<image href="${recipientAvatarDataUri}" x="1091" y="147" width="54" height="54" preserveAspectRatio="xMidYMid slice" clip-path="url(#welcomeRecipientAvatarClip)" />`
-      : `<text x="1118" y="183" text-anchor="middle" fill="#ffffff" font-size="24" class="outlined">${recipientInitial}</text>`
-  }
-  <text x="828" y="245" text-anchor="middle" fill="#ffffff" font-size="27" letter-spacing="1" class="outlined">CONGRATULATIONS, YOU'VE BEEN</text>
-  <text x="828" y="356" text-anchor="middle" fill="url(#welcomeGold)" font-size="75" letter-spacing="-2" class="hero">MONETIZED</text>
-  <path d="M654 390 H1002" stroke="#ffe08a" stroke-opacity=".65" stroke-width="2" />
-  <text x="828" y="434" text-anchor="middle" fill="#f7f2df" font-size="18" letter-spacing="2" class="outlined">WELCOME TO SCANNY CALLER REWARDS</text>
-  <text x="828" y="481" text-anchor="middle" fill="#e6e1ed" font-size="16" class="outlined">Connect your payout wallet in a private bot chat</text>
+  <g text-anchor="middle" fill="#fbf8ee">
+    <text class="ol" x="818" y="246" font-size="31">CONGRATULATIONS, YOU'VE BEEN</text>
+    <text x="818" y="366" font-size="98" letter-spacing="-2" fill="url(#gold)" stroke="#4b2b16" stroke-width="7" stroke-linejoin="round" paint-order="stroke">MONETIZED</text>
+    <text class="ol" x="818" y="452" font-size="27">Welcome to Scanny Caller Rewards</text>
+  </g>
   </svg>`;
 }
 
