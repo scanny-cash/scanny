@@ -722,6 +722,7 @@
 
 .guide-footer p {
   max-width: 38rem;
+  flex: 1 1 20rem;
   font-size: 0.9rem;
 }
 
