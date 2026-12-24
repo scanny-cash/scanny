@@ -42,7 +42,7 @@ describe("earnings PnL card", () => {
     );
   });
 
-  it("renders 50-frame 20fps animated WebP (Discord/web) and GIF (Telegram) cards", async () => {
+  it("renders crisp 1200x675 PNG cards for PnL, earnings, and monetization", async () => {
     const samplePnl = {
       tokenSymbol: "BONK",
       tokenName: "Bonk",
@@ -56,31 +56,22 @@ describe("earnings PnL card", () => {
       referralCode: "caller",
     };
 
-    const [pnlWebp, earningsWebp, monetizedWebp, pnlGif] = await Promise.all([
-      generatePnlCardImage(samplePnl, { format: "webp" }),
-      generateEarningsCardImage(
-        { amountUsd: 500, paidAt: "2026-12-19T20:00:00.000Z" },
-        { format: "webp" },
-      ),
-      generateMonetizationCardImage({ recipientName: "Caller" }, { format: "webp" }),
-      generatePnlCardImage(samplePnl, { format: "gif" }),
+    const [pnlPng, earningsPng, monetizedPng] = await Promise.all([
+      generatePnlCardImage(samplePnl),
+      generateEarningsCardImage({
+        amountUsd: 500,
+        paidAt: "2026-12-19T20:00:00.000Z",
+      }),
+      generateMonetizationCardImage({ recipientName: "Caller" }),
     ]);
 
-    for (const webp of [pnlWebp, earningsWebp, monetizedWebp]) {
-      expect(webp.subarray(0, 4).toString("ascii")).toBe("RIFF");
-      expect(webp.subarray(8, 12).toString("ascii")).toBe("WEBP");
-      const meta = await sharp(webp, { animated: true }).metadata();
-      expect(meta.width).toBe(800);
-      expect(meta.pageHeight).toBe(450);
-      expect(meta.pages).toBe(50);
-      expect(meta.loop).toBe(0);
+    for (const png of [pnlPng, earningsPng, monetizedPng]) {
+      expect(png.subarray(0, 8)).toEqual(
+        Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+      );
+      const meta = await sharp(png).metadata();
+      expect(meta.width).toBe(1200);
+      expect(meta.height).toBe(675);
     }
-
-    expect(pnlGif.subarray(0, 6).toString("ascii")).toBe("GIF89a");
-    const gifMeta = await sharp(pnlGif, { animated: true }).metadata();
-    expect(gifMeta.width).toBe(800);
-    expect(gifMeta.pageHeight).toBe(450);
-    expect(gifMeta.pages).toBe(50);
-    expect(gifMeta.loop).toBe(0);
-  }, 20_000);
+  });
 });

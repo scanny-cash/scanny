@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { Resvg } from "@resvg/resvg-js";
 import { appAssetsDirectory as assetsDirectory } from "../lib/appAssets";
@@ -5,7 +6,6 @@ import { logger } from "../lib/logger";
 import {
   CHROME_CARD_HEIGHT,
   CHROME_CARD_WIDTH,
-  compositeChromeCard,
   type ChromeCardFormat,
 } from "./chromeCardBase";
 import { PNL_CANDLE_COUNT, type PnlChartCandle } from "./marketChart";
@@ -42,10 +42,32 @@ export interface EarningsCardData {
 
 const CARD_WIDTH = CHROME_CARD_WIDTH;
 const CARD_HEIGHT = CHROME_CARD_HEIGHT;
+const pnlBackgroundPath = resolve(assetsDirectory, "pnl-card-background.jpg");
+const earningsBackgroundPath = resolve(
+  assetsDirectory,
+  "earnings-card-background.jpg",
+);
 const pnlFontPath = resolve(
   assetsDirectory,
   "fonts/DynaPuff-variable.ttf",
 );
+
+let pnlBackgroundDataUriPromise: Promise<string> | undefined;
+let earningsBackgroundDataUriPromise: Promise<string> | undefined;
+
+function getPnlBackgroundDataUri(): Promise<string> {
+  pnlBackgroundDataUriPromise ??= readFile(pnlBackgroundPath).then(
+    (buf) => `data:image/jpeg;base64,${buf.toString("base64")}`,
+  );
+  return pnlBackgroundDataUriPromise;
+}
+
+function getEarningsBackgroundDataUri(): Promise<string> {
+  earningsBackgroundDataUriPromise ??= readFile(earningsBackgroundPath).then(
+    (buf) => `data:image/jpeg;base64,${buf.toString("base64")}`,
+  );
+  return earningsBackgroundDataUriPromise;
+}
 const MAX_CALLER_AVATAR_BYTES = 1_000_000;
 const MAX_TOKEN_IMAGE_BYTES = 2_000_000;
 const MAX_TOKEN_IMAGE_REDIRECTS = 3;
@@ -545,8 +567,9 @@ async function getCallerAvatarDataUri(data: PnlCardData): Promise<string | null>
   }
 }
 
-function buildPnlCardOverlaySvg(
+function buildPnlCardSvg(
   data: PnlCardData,
+  backgroundDataUri: string,
   callerAvatarDataUri: string | null,
   tokenAvatarDataUri: string | null,
 ): string {
@@ -592,6 +615,11 @@ function buildPnlCardOverlaySvg(
   );
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${CARD_WIDTH}" height="${CARD_HEIGHT}" viewBox="0 0 ${CARD_WIDTH} ${CARD_HEIGHT}">
   <defs>
+    <linearGradient id="rightShade" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#0b0d10" stop-opacity="0" />
+      <stop offset=".34" stop-color="#111318" stop-opacity=".36" />
+      <stop offset="1" stop-color="#111318" stop-opacity=".78" />
+    </linearGradient>
     <linearGradient id="metallicInline" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#ffffff" />
       <stop offset=".35" stop-color="#cfd6de" />
@@ -607,16 +635,19 @@ function buildPnlCardOverlaySvg(
     <style>
       text { font-family: "DynaPuff", "DejaVu Sans", Arial, sans-serif; font-weight: 700; }
       .outlined { paint-order: stroke; stroke: #14161a; stroke-width: 3px; stroke-linejoin: round; }
-      .heroMultiplier { paint-order: stroke fill; stroke: #14281c; stroke-width: 6px; stroke-linejoin: round; }
+      .heroMultiplier { paint-order: stroke fill; stroke: #22262c; stroke-width: 4px; stroke-linejoin: round; }
     </style>
   </defs>
-  <rect x="562" y="8" width="76" height="76" rx="10" fill="#16181d" stroke="url(#metallicInline)" stroke-width="3" />
+  <image href="${backgroundDataUri}" x="0" y="0" width="${CARD_WIDTH}" height="${CARD_HEIGHT}" preserveAspectRatio="xMidYMid slice" />
+  <rect width="${CARD_WIDTH}" height="${CARD_HEIGHT}" fill="#0c0e12" opacity=".12" />
+  <rect x="330" y="0" width="870" height="${CARD_HEIGHT}" fill="url(#rightShade)" />
+  <rect x="562" y="8" width="76" height="76" rx="8" fill="#16181d" stroke="url(#metallicInline)" stroke-width="3" />
   ${tokenAvatarDataUri
     ? `<image href="${tokenAvatarDataUri}" x="565" y="11" width="70" height="70" preserveAspectRatio="xMidYMid meet" clip-path="url(#tokenAvatarClip)" />`
     : `<text x="600" y="54" text-anchor="middle" fill="#ffffff" font-size="24" class="outlined">${safeTokenInitials}</text>`}
   <text x="1116" y="132" text-anchor="end" fill="#ffffff" font-size="${titleSize}" class="outlined">${tokenName}</text>
   <text x="1114" y="178" text-anchor="end" fill="#ffffff" font-size="25" letter-spacing="3" class="outlined">$${tokenSymbol}</text>
-  <text x="1114" y="344" text-anchor="end" fill="${heroColor}" font-size="${heroSize}" letter-spacing="-3" class="heroMultiplier">${safeHeroMultiplier}</text>
+  <text x="1114" y="344" text-anchor="end" fill="#ffffff" font-size="${heroSize}" letter-spacing="-3" class="heroMultiplier">${safeHeroMultiplier}</text>
   <text x="1110" y="411" text-anchor="end" fill="#f2f4f7" font-size="${callLineSize}" class="outlined">${callLineMarkup}</text>
   <text x="1110" y="458" text-anchor="end" fill="#ffffff" font-size="${currentAndPeakSize}" class="outlined">${escapeXml(currentAndPeak)}</text>
   <line x1="680" y1="482" x2="1110" y2="482" stroke="url(#metallicInline)" stroke-opacity=".68" stroke-width="2" />
@@ -635,14 +666,21 @@ function buildPnlCardOverlaySvg(
 
 export async function generatePnlCardImage(
   data: PnlCardData,
-  options?: { format?: ChromeCardFormat },
+  _options?: { format?: ChromeCardFormat },
 ): Promise<Buffer> {
-  const [callerAvatarDataUri, tokenAvatarDataUri] = await Promise.all([
-    getCallerAvatarDataUri(data),
-    getTokenAvatarDataUri(data),
-  ]);
-  const svg = buildPnlCardOverlaySvg(data, callerAvatarDataUri, tokenAvatarDataUri);
-  const overlayPng = new Resvg(svg, {
+  const [backgroundDataUri, callerAvatarDataUri, tokenAvatarDataUri] =
+    await Promise.all([
+      getPnlBackgroundDataUri(),
+      getCallerAvatarDataUri(data),
+      getTokenAvatarDataUri(data),
+    ]);
+  const svg = buildPnlCardSvg(
+    data,
+    backgroundDataUri,
+    callerAvatarDataUri,
+    tokenAvatarDataUri,
+  );
+  return new Resvg(svg, {
     fitTo: { mode: "width", value: CARD_WIDTH },
     font: {
       loadSystemFonts: true,
@@ -652,10 +690,12 @@ export async function generatePnlCardImage(
   })
     .render()
     .asPng();
-  return compositeChromeCard("neutral", overlayPng, options?.format ?? "png");
 }
 
-function buildEarningsOverlaySvg(data: EarningsCardData): string {
+function buildEarningsCardSvg(
+  data: EarningsCardData,
+  backgroundDataUri: string,
+): string {
   if (!Number.isFinite(data.amountUsd) || data.amountUsd < 0) {
     throw new Error("Earnings card amount must be a finite, non-negative USD value.");
   }
@@ -672,18 +712,26 @@ function buildEarningsOverlaySvg(data: EarningsCardData): string {
     : `ON ${formatEarningsDate(data.paidAt)}, YOU EARNED`;
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${CARD_WIDTH}" height="${CARD_HEIGHT}" viewBox="0 0 ${CARD_WIDTH} ${CARD_HEIGHT}">
   <defs>
+    <linearGradient id="earningsRightShade" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#0b0d10" stop-opacity="0" />
+      <stop offset=".34" stop-color="#111318" stop-opacity=".36" />
+      <stop offset="1" stop-color="#111318" stop-opacity=".78" />
+    </linearGradient>
     <style>
       text { font-family: "DynaPuff", "DejaVu Sans", Arial, sans-serif; font-weight: 700; }
       .outlined { paint-order: stroke; stroke: #14161a; stroke-width: 3px; stroke-linejoin: round; }
       .earnedAmount { paint-order: stroke fill; stroke: #14351f; stroke-width: 5px; stroke-linejoin: round; }
     </style>
   </defs>
-  <text x="1126" y="220" text-anchor="end" fill="#f2f4f7" font-size="34" letter-spacing="1" class="outlined">${escapeXml(headline)}</text>
-  <text x="1126" y="392" text-anchor="end" fill="#57f08a" font-size="${amountFontSize}" letter-spacing="-2" class="earnedAmount">${escapeXml(amount)}</text>
-  <g transform="translate(792 596) scale(.9)" fill="#f2f4f7">
+  <image href="${backgroundDataUri}" x="0" y="0" width="${CARD_WIDTH}" height="${CARD_HEIGHT}" preserveAspectRatio="xMidYMid slice" />
+  <rect width="${CARD_WIDTH}" height="${CARD_HEIGHT}" fill="#0c0e12" opacity=".10" />
+  <rect x="330" y="0" width="870" height="${CARD_HEIGHT}" fill="url(#earningsRightShade)" />
+  <text x="1140" y="217" text-anchor="end" fill="#f2f4f7" font-size="34" letter-spacing="1" class="outlined">${escapeXml(headline)}</text>
+  <text x="1140" y="390" text-anchor="end" fill="#57f08a" font-size="${amountFontSize}" letter-spacing="-2" class="earnedAmount">${escapeXml(amount)}</text>
+  <g transform="translate(792 600) scale(.9)" fill="#f2f4f7">
     <path d="M18.901 1.153h3.68l-8.04 9.19 9.46 12.504h-7.406l-5.8-7.584-6.634 7.584H.48l8.6-9.83L.004 1.153H7.6l5.243 6.932zm-1.29 19.49h2.04L6.27 3.24H4.08z" />
   </g>
-  <text x="822" y="617" text-anchor="start" fill="#f2f4f7" font-size="20" class="outlined">@scannycash CALLER REWARDS</text>
+  <text x="822" y="621" text-anchor="start" fill="#f2f4f7" font-size="20" class="outlined">@scannycash CALLER REWARDS</text>
   </svg>`;
 }
 
@@ -701,9 +749,11 @@ function formatEarningsDate(value: Date | string | undefined): string {
 
 export async function generateEarningsCardImage(
   data: EarningsCardData,
-  options?: { format?: ChromeCardFormat },
+  _options?: { format?: ChromeCardFormat },
 ): Promise<Buffer> {
-  const overlayPng = new Resvg(buildEarningsOverlaySvg(data), {
+  const backgroundDataUri = await getEarningsBackgroundDataUri();
+  const svg = buildEarningsCardSvg(data, backgroundDataUri);
+  return new Resvg(svg, {
     fitTo: { mode: "width", value: CARD_WIDTH },
     font: {
       loadSystemFonts: true,
@@ -713,5 +763,4 @@ export async function generateEarningsCardImage(
   })
     .render()
     .asPng();
-  return compositeChromeCard("win", overlayPng, options?.format ?? "png");
 }
