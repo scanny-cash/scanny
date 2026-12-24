@@ -277,14 +277,15 @@ describe("Telegram payout wallet privacy", () => {
     expect(isGroupPayoutWalletCommand("/scan", "group")).toBe(false);
   });
 
-  it("routes a raw Solana address to wallet setup only in private chats", () => {
-    const wallet = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
-    expect(routePrivateTelegramWalletReply(wallet, "private")).toBe(
-      `/wallet ${wallet}`,
+  it("keeps raw Solana addresses as token scans in both private chats and groups", () => {
+    const mint = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
+    expect(routePrivateTelegramWalletReply(mint, "private")).toBe(mint);
+    expect(routePrivateTelegramWalletReply(mint, "group")).toBe(mint);
+    expect(routePrivateTelegramWalletReply(`/wallet ${mint}`, "private")).toBe(
+      `/wallet ${mint}`,
     );
-    expect(routePrivateTelegramWalletReply(wallet, "group")).toBe(wallet);
-    expect(routePrivateTelegramWalletReply(`/scan ${wallet}`, "private")).toBe(
-      `/scan ${wallet}`,
+    expect(routePrivateTelegramWalletReply(`/scan ${mint}`, "private")).toBe(
+      `/scan ${mint}`,
     );
   });
 });

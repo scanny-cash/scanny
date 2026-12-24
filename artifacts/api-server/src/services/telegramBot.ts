@@ -158,16 +158,11 @@ export function isGroupPayoutWalletCommand(
 
 export function routePrivateTelegramWalletReply(
   input: string,
-  chatType: string,
+  _chatType: string,
 ): string {
-  const trimmed = input.trim();
-  if (chatType !== "private" || trimmed.startsWith("/")) {
-    return normalizeTelegramCommand(trimmed);
-  }
-  const addresses = extractSolanaAddresses(trimmed);
-  return addresses.length === 1 && addresses[0] === trimmed
-    ? `/wallet ${trimmed}`
-    : trimmed;
+  // Never hijack a pasted Solana CA into /wallet — raw CAs must scan tokens in
+  // both groups and DMs. Users explicitly send /wallet <address> to set payouts.
+  return normalizeTelegramCommand(input.trim());
 }
 
 export function formatTelegramResult(result: {
@@ -457,7 +452,7 @@ export async function sendTelegramMonetizationWelcome(
   const callerTag = /^telegram_\d+$/.test(username) ? displayName : `@${username}`;
   await telegramApi(token, "sendMessage", {
     chat_id: chatId,
-    text: `🎉 Congratulations ${callerTag}, you've been monetized!\n\nTo link your payout wallet, reply in this private chat with just the Solana address you want future earnings sent to. The bot will confirm with a masked address. Never share your seed phrase or private key. Payouts are sent manually after admin confirmation.`,
+    text: `🎉 Congratulations ${callerTag}, you've been monetized!\n\nTo link your payout wallet, send /wallet <Solana address> in this private chat. The bot will confirm with a masked address. Never share your seed phrase or private key. Payouts are sent manually after admin confirmation.`,
   });
   if (!image) return { messageSent: true, cardSent: false };
   try {

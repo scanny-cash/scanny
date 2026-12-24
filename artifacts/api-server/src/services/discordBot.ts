@@ -1728,7 +1728,7 @@ export async function sendDiscordMonetizationWelcome(
   const user = await activeDiscordClient.users.fetch(discordUserId);
   await user.send({
     content:
-      `🎉 Congratulations <@${discordUserId}>, you've been monetized!\n\nTo link your payout wallet, reply in this private chat with just the Solana address you want future earnings sent to. The bot will confirm with a masked address. Never share your seed phrase or private key. Payouts are sent manually after admin confirmation.`,
+      `🎉 Congratulations <@${discordUserId}>, you've been monetized!\n\nTo link your payout wallet, send \`/wallet <Solana address>\` in this private chat. The bot will confirm with a masked address. Never share your seed phrase or private key. Payouts are sent manually after admin confirmation.`,
     allowedMentions: { users: [discordUserId], parse: [] },
   });
   if (!image) return { messageSent: true, cardSent: false };
@@ -1928,35 +1928,35 @@ export async function startDiscordBotIfConfigured(): Promise<void> {
       if (message.channel.isDMBased()) {
         const input = message.content.trim();
         const requestsWallet = /^\/wallet(?:\s|$)/i.test(input);
-        const walletAddress = parsePrivateWalletReply(input);
-        if (!walletAddress) {
-          if (requestsWallet) {
+        if (requestsWallet) {
+          const walletAddress = parsePrivateWalletReply(input);
+          if (!walletAddress) {
             await message.reply(
-              "Reply with just a valid Solana payout wallet address. Never send a seed phrase or private key.",
+              "Send `/wallet <Solana address>` with a valid Solana payout wallet address. Never send a seed phrase or private key.",
+            );
+            return;
+          }
+
+          try {
+            const result = await executeDiscordCommand(`/wallet ${walletAddress}`, {
+              discordUserId: message.author.id,
+              username: message.author.username,
+              displayName: message.author.displayName,
+              avatarUrl: message.author.displayAvatarURL({ size: 64 }),
+              channelId: message.channelId,
+              guildId: `discord-dm:${message.author.id}`,
+            });
+            await message.reply({
+              content: result.content ?? "Payout wallet updated.",
+              allowedMentions: { parse: [] },
+            });
+          } catch {
+            await message.reply(
+              "I couldn't save that payout wallet. Check the address and try again.",
             );
           }
           return;
         }
-
-        try {
-          const result = await executeDiscordCommand(`/wallet ${walletAddress}`, {
-            discordUserId: message.author.id,
-            username: message.author.username,
-            displayName: message.author.displayName,
-            avatarUrl: message.author.displayAvatarURL({ size: 64 }),
-            channelId: message.channelId,
-            guildId: `discord-dm:${message.author.id}`,
-          });
-          await message.reply({
-            content: result.content ?? "Payout wallet updated.",
-            allowedMentions: { parse: [] },
-          });
-        } catch {
-          await message.reply(
-            "I couldn't save that payout wallet. Check the address and try again.",
-          );
-        }
-        return;
       }
       const addresses = extractSolanaAddresses(message.content);
       if (addresses.length === 0) return;
