@@ -9,6 +9,7 @@ const X_URL = "https://x.com/scannycash";
 const HIT = 1.5;
 
 const FACE = "/images/scanny-face.jpg";
+const CLOSING_HEAD = "/images/scanny-shades-head.png";
 
 function DiscordIcon() {
   return (
@@ -550,7 +551,7 @@ function MonetizedCard() {
 
 function EarningsCard() {
   return (
-    <Example caption="Not a real payout or a typical amount.">
+    <Example caption="Example">
       <svg
         className="share-card"
         viewBox="0 0 1200 675"
@@ -648,10 +649,7 @@ export default function LandingPage() {
 
       <div className="guide">
         <header className="guide-header">
-          <div className="guide-brand">
-            <img src={FACE} width="48" height="48" alt="" />
-            Scanny
-          </div>
+          <div className="guide-brand">Scanny</div>
 
           <div className="guide-controls">
             <a
@@ -742,7 +740,7 @@ export default function LandingPage() {
             <div className="step-text">
               <h2 id="monetized-title">Get monetized</h2>
               <p>Monetized callers can earn rewards for their calls.</p>
-              <p className="note">Every caller is reviewed first, so it isn&apos;t automatic.</p>
+              <p className="note">Subject to Review.</p>
             </div>
             <Arrow />
             <div className="step-image">
@@ -763,7 +761,7 @@ export default function LandingPage() {
           </section>
 
           <section className="closing" aria-labelledby="closing-title">
-            <img src={FACE} width="116" height="116" alt="Scanny, smiling" />
+            <img src={CLOSING_HEAD} width="132" height="132" alt="Scanny, smiling" />
             <h2 id="closing-title">Your group&apos;s next call could be on the record</h2>
             <InviteLinks place="bottom" includeX />
             <div className="mt-3 flex justify-center">

@@ -673,13 +673,11 @@
 }
 
 .closing > img {
-  width: 116px;
-  height: 116px;
+  width: 132px;
+  height: 132px;
   margin: 0 auto 22px;
-  border-radius: 50%;
-  object-fit: cover;
-  object-position: top;
-  background: hsl(var(--guide-card));
+  object-fit: contain;
+  background: transparent;
 }
 
 .closing .invites {
