@@ -193,6 +193,11 @@
   transform: translateY(-1px);
 }
 
+.guide-icon-btn svg {
+  width: 15px;
+  height: 15px;
+}
+
 .guide-auth-alert {
   margin: 0 0 24px;
   padding: 12px 16px;

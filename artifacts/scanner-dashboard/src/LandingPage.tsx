@@ -653,14 +653,15 @@ export default function LandingPage() {
 
           <div className="guide-controls">
             <a
-              className="guide-pill"
+              className="guide-icon-btn"
               href={X_URL}
               target="_blank"
               rel="noopener noreferrer"
+              aria-label="Follow Scanny on X"
+              title="Follow Scanny on X"
               data-testid="link-x-header"
             >
               <XIcon />
-              @scannycash
             </a>
             <button
               type="button"
