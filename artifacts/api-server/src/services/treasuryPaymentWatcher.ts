@@ -12,7 +12,7 @@ import type { GroupCaller } from "./callerGroupService";
 import { sendManualPayoutCard } from "./manualPayoutCardNotifications";
 import { TREASURY_WALLET_ADDRESS } from "./treasuryConstants";
 
-const WATCHER_STATE_ID = "mainnet-treasury";
+const WATCHER_STATE_ID = `mainnet-treasury:${TREASURY_WALLET_ADDRESS}`;
 const POLL_INTERVAL_MS = 30_000;
 const SOL_LAMPORTS = 1_000_000_000;
 const SOL_USD_PAIR_TOKEN = "So11111111111111111111111111111111111111112";

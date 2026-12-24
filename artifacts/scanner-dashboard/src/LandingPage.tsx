@@ -9,7 +9,30 @@ const X_URL = "https://x.com/scannycash";
 const HIT = 1.5;
 
 const FACE = "/images/scanny-face.jpg";
-const CLOSING_HEAD = "/images/scanny-shades-head.png";
+
+const MONETIZED_CONFETTI = [
+  { x: 590, y: 105, color: "#ff7a45", rotate: -24, shape: "rect" },
+  { x: 691, y: 143, color: "#31e3df", rotate: 28, shape: "circle" },
+  { x: 793, y: 95, color: "#ffd166", rotate: 15, shape: "rect" },
+  { x: 894, y: 128, color: "#d99aff", rotate: -39, shape: "circle" },
+  { x: 1017, y: 91, color: "#65e88c", rotate: 31, shape: "rect" },
+  { x: 1102, y: 158, color: "#ff7a45", rotate: -17, shape: "circle" },
+  { x: 572, y: 505, color: "#ffd166", rotate: 34, shape: "circle" },
+  { x: 705, y: 549, color: "#ff7a45", rotate: -32, shape: "rect" },
+  { x: 852, y: 526, color: "#65e88c", rotate: 22, shape: "circle" },
+  { x: 1009, y: 550, color: "#31e3df", rotate: -18, shape: "rect" },
+  { x: 1123, y: 492, color: "#d99aff", rotate: 39, shape: "circle" },
+  { x: 537, y: 220, color: "#ffd166", rotate: -31, shape: "rect" },
+  { x: 1140, y: 236, color: "#65e88c", rotate: 19, shape: "rect" },
+  { x: 548, y: 420, color: "#d99aff", rotate: 26, shape: "circle" },
+  { x: 1070, y: 201, color: "#ff7a45", rotate: -14, shape: "circle" },
+  { x: 638, y: 507, color: "#31e3df", rotate: 37, shape: "rect" },
+  { x: 1050, y: 500, color: "#ffd166", rotate: -28, shape: "rect" },
+  { x: 760, y: 116, color: "#ff7a45", rotate: 12, shape: "circle" },
+  { x: 952, y: 529, color: "#d99aff", rotate: -11, shape: "circle" },
+  { x: 1128, y: 403, color: "#31e3df", rotate: 33, shape: "rect" },
+  { x: 610, y: 170, color: "#65e88c", rotate: -22, shape: "rect" },
+] as const;
 
 function DiscordIcon() {
   return (
@@ -527,6 +550,32 @@ function MonetizedCard() {
           strokeOpacity=".8"
           strokeWidth="3"
         />
+        {MONETIZED_CONFETTI.map((piece, idx) =>
+          piece.shape === "circle" ? (
+            <circle
+              key={idx}
+              cx={piece.x}
+              cy={piece.y}
+              r="8"
+              fill={piece.color}
+              stroke="#171820"
+              strokeWidth="2"
+            />
+          ) : (
+            <rect
+              key={idx}
+              x={piece.x - 5}
+              y={piece.y - 11}
+              width="10"
+              height="22"
+              rx="2"
+              fill={piece.color}
+              stroke="#171820"
+              strokeWidth="2"
+              transform={`rotate(${piece.rotate} ${piece.x} ${piece.y})`}
+            />
+          ),
+        )}
         <g textAnchor="middle" fill="#fbf8ee">
           <text className="ol" x="818" y="246" fontSize="31">CONGRATULATIONS, YOU&apos;VE BEEN</text>
           <text
@@ -762,7 +811,6 @@ export default function LandingPage() {
           </section>
 
           <section className="closing" aria-labelledby="closing-title">
-            <img src={CLOSING_HEAD} width="132" height="132" alt="Scanny, smiling" />
             <h2 id="closing-title">Your group&apos;s next call could be on the record</h2>
             <div className="closing-actions">
               <a

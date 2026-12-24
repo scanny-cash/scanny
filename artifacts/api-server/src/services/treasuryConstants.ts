@@ -1,3 +1,3 @@
 export const TREASURY_WALLET_ADDRESS =
-  "J4M4qoNc6DdacdWfjoYqJSBznJTr38S1QD6Kd55XNtDF";
+  "HVWyCKiCoLkQu1W73b35q3xJhhsu4rZrCMa2EPHibgGF";
 export const FEE_COLLECTION_SOLSCAN_URL = `https://solscan.io/account/${TREASURY_WALLET_ADDRESS}`;

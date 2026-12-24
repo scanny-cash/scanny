@@ -498,7 +498,7 @@ describe("Discord commands list", () => {
     expect(treasury.embed?.description).not.toContain("%");
     expect(treasury.embed?.title).toBe("Open treasury on Solscan");
     expect(treasury.embed?.url).toBe(
-      "https://solscan.io/account/J4M4qoNc6DdacdWfjoYqJSBznJTr38S1QD6Kd55XNtDF",
+      "https://solscan.io/account/HVWyCKiCoLkQu1W73b35q3xJhhsu4rZrCMa2EPHibgGF",
     );
     expect(treasury.embed?.description).toBe("");
     expect(treasury.embed?.timestamp).toBe("");
