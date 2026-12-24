@@ -1,14 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Moon, Pause, Play, Send, Sun, Wallet } from "lucide-react";
+import { Moon, Pause, Play, Send, Sun } from "lucide-react";
 import "./lander.css";
-
-export interface LandingPageProps {
-  onWalletSignIn: () => void;
-  busy: boolean;
-  isLoading: boolean;
-  error: string | null;
-  sessionError: boolean;
-}
 
 const DISCORD_URL =
   "https://discord.com/oauth2/authorize?client_id=1585112363684864002";
@@ -658,13 +650,7 @@ function ShareButton() {
   );
 }
 
-export default function LandingPage({
-  onWalletSignIn,
-  busy,
-  isLoading,
-  error,
-  sessionError,
-}: LandingPageProps) {
+export default function LandingPage() {
   const [theme, setTheme] = useState<"light" | "dark">("light");
   const [motionPaused, setMotionPaused] = useState(false);
 
@@ -694,24 +680,6 @@ export default function LandingPage({
               <XIcon />
               @scannycash
             </a>
-            <a
-              className="guide-pill guide-pill-discord"
-              href="/api/admin/auth/discord/login"
-              data-testid="button-site-discord-login"
-            >
-              <DiscordIcon />
-              Sign in
-            </a>
-            <button
-              type="button"
-              className="guide-pill guide-pill-wallet"
-              onClick={onWalletSignIn}
-              disabled={busy || isLoading}
-              data-testid="button-site-wallet-login"
-            >
-              <Wallet size={14} aria-hidden="true" />
-              {busy ? "Verifying…" : "Wallet"}
-            </button>
             <button
               type="button"
               className="guide-icon-btn"
@@ -741,12 +709,6 @@ export default function LandingPage({
             </button>
           </div>
         </header>
-
-        {(error || sessionError) && (
-          <div className="guide-auth-alert" role="alert">
-            {error ?? "Could not check dashboard session status. Try signing in again."}
-          </div>
-        )}
 
         <main>
           <section className="step step-add" aria-labelledby="add-title">

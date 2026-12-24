@@ -9,6 +9,12 @@ import {
 } from "@workspace/api-client-react";
 import { LogOut } from "lucide-react";
 import LandingPage from "./LandingPage";
+import LoginPage from "./LoginPage";
+
+function isLoginPathname(pathname: string, search: string): boolean {
+  const normalized = pathname.replace(/\/+$/, "") || "/";
+  return normalized === "/login" || new URLSearchParams(search).has("discord_error");
+}
 
 const signedOutSession = {
   authenticated: false,
@@ -42,7 +48,18 @@ export default function SiteAccessGate({ children }: { children: ReactNode }) {
   const [connectedWallet, setConnectedWallet] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [showLogin, setShowLogin] = useState(() =>
+    isLoginPathname(window.location.pathname, window.location.search),
+  );
   const generation = useRef(0);
+
+  useEffect(() => {
+    const syncRoute = () => {
+      setShowLogin(isLoginPathname(window.location.pathname, window.location.search));
+    };
+    window.addEventListener("popstate", syncRoute);
+    return () => window.removeEventListener("popstate", syncRoute);
+  }, []);
 
   // A wallet session only counts while that wallet is still connected; a
   // Discord session has no wallet and is trusted from the server cookie alone.
@@ -169,16 +186,30 @@ export default function SiteAccessGate({ children }: { children: ReactNode }) {
     }
   }
 
+  useEffect(() => {
+    if (permitted && window.location.pathname.replace(/\/+$/, "") === "/login") {
+      window.history.replaceState(null, "", "/");
+      setShowLogin(false);
+    }
+  }, [permitted]);
+
   if (!permitted) {
-    return (
-      <LandingPage
-        onWalletSignIn={() => void signIn()}
-        busy={busy}
-        isLoading={session.isLoading}
-        error={error}
-        sessionError={session.isError}
-      />
-    );
+    if (showLogin) {
+      return (
+        <LoginPage
+          onWalletSignIn={() => void signIn()}
+          onBackToSite={() => {
+            window.history.pushState(null, "", "/");
+            setShowLogin(false);
+          }}
+          busy={busy}
+          isLoading={session.isLoading}
+          error={error}
+          sessionError={session.isError}
+        />
+      );
+    }
+    return <LandingPage />;
   }
 
   const role = session.data?.role ?? "viewer";

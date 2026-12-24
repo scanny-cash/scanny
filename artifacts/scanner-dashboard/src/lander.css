@@ -814,3 +814,70 @@
     transition: none;
   }
 }
+
+/* ---------- Dedicated /login admin & caller sign-in page ---------- */
+.login-shell {
+  display: grid;
+  place-items: center;
+  padding: 24px 20px;
+}
+
+.login-wrap {
+  width: min(460px, 100%);
+}
+
+.login-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 18px;
+}
+
+.login-card {
+  padding: 36px 28px 32px;
+  border: 3px solid hsl(var(--guide-fg));
+  border-radius: 28px;
+  background: hsl(var(--guide-card));
+  text-align: center;
+}
+
+.login-avatar {
+  width: 84px;
+  height: 84px;
+  margin: 0 auto 16px;
+  border-radius: 50%;
+  object-fit: cover;
+  object-position: top;
+  border: 2.5px solid hsl(var(--guide-fg));
+  background: hsl(var(--guide-muted));
+}
+
+.login-title {
+  margin: 0;
+  font-family: var(--guide-font-display);
+  font-size: 2rem;
+  font-weight: 600;
+  line-height: 1.1;
+}
+
+.login-subtitle {
+  margin: 12px 0 0;
+  color: hsl(var(--guide-muted-fg));
+  font-size: 0.95rem;
+  line-height: 1.5;
+}
+
+.login-alert {
+  margin: 18px 0 0;
+  text-align: left;
+}
+
+.login-actions {
+  display: grid;
+  gap: 12px;
+  margin-top: 24px;
+}
+
+.login-btn {
+  width: 100%;
+}

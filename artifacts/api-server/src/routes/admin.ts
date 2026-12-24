@@ -246,7 +246,9 @@ router.get("/admin/auth/discord", (req, res): void => {
 router.get("/admin/auth/discord/callback", async (req, res): Promise<void> => {
   const origin = getRequestOrigin(req);
   const fail = (reason: string) => {
-    const target = origin ? `${origin}/?discord_error=${encodeURIComponent(reason)}` : "/";
+    const target = origin
+      ? `${origin}/login?discord_error=${encodeURIComponent(reason)}`
+      : "/login";
     res.redirect(302, target);
   };
   const state = typeof req.query["state"] === "string" ? req.query["state"] : "";
