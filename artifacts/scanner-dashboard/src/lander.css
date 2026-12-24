@@ -690,6 +690,26 @@
   margin-top: 26px;
 }
 
+.closing-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  max-width: 540px;
+  margin: 28px auto 0;
+}
+
+.closing-actions .invite {
+  width: 100%;
+  white-space: nowrap;
+}
+
+@media (max-width: 540px) {
+  .closing-actions {
+    grid-template-columns: 1fr;
+    max-width: 320px;
+  }
+}
+
 .guide-footer {
   display: flex;
   flex-wrap: wrap;

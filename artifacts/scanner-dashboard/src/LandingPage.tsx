@@ -764,8 +764,37 @@ export default function LandingPage() {
           <section className="closing" aria-labelledby="closing-title">
             <img src={CLOSING_HEAD} width="132" height="132" alt="Scanny, smiling" />
             <h2 id="closing-title">Your group&apos;s next call could be on the record</h2>
-            <InviteLinks place="bottom" includeX />
-            <div className="mt-3 flex justify-center">
+            <div className="closing-actions">
+              <a
+                className="invite invite-discord"
+                href={DISCORD_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                data-testid="link-discord-bottom"
+              >
+                <DiscordIcon />
+                Add to Discord
+              </a>
+              <a
+                className="invite invite-telegram"
+                href={TELEGRAM_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                data-testid="link-telegram-bottom"
+              >
+                <TelegramIcon />
+                Add to Telegram
+              </a>
+              <a
+                className="invite invite-x"
+                href={X_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                data-testid="link-x-bottom"
+              >
+                <XIcon />
+                Follow @scannycash
+              </a>
               <ShareButton />
             </div>
           </section>
