@@ -482,149 +482,32 @@ function ScanExample() {
 const ENTRY_K = 42.6;
 const cap = (multiple: number) => `$${(ENTRY_K * multiple).toFixed(1)}K`;
 
-function PnlCard({ peak }: { peak: number }) {
-  const current = 1 + (peak - 1) * 0.72;
+function PnlCard(_props: { peak: number }) {
   return (
     <Example>
-      <svg
-        className="share-card"
-        viewBox="0 0 1200 675"
-        role="img"
-        aria-label={`Example PnL card: mossy called Pocket Lobster at ${cap(1)} and it peaked at ${peak.toFixed(1)}x`}
-      >
-        <defs>
-          <linearGradient id="pnl-shade">
-            <stop offset="0" stopColor="#111318" stopOpacity="0" />
-            <stop offset=".4" stopColor="#111318" stopOpacity=".42" />
-            <stop offset="1" stopColor="#111318" stopOpacity=".78" />
-          </linearGradient>
-        </defs>
-        <image href="/images/pnl-card-background.jpg" width="1200" height="675" />
-        <rect x="330" width="870" height="675" fill="url(#pnl-shade)" />
-        <g textAnchor="end" fill="#f7f7fa">
-          <text className="ol" x="1112" y="138" fontSize="50">POCKET LOBSTER</text>
-          <text className="ol" x="1112" y="186" fontSize="30" letterSpacing="3">$PINCH</text>
-          <text className="ol" x="1112" y="366" fontSize="176" letterSpacing="-3">
-            {peak.toFixed(1)}x
-          </text>
-          <text className="ol" x="1112" y="432" fontSize="34">Called at {cap(1)}</text>
-          <text className="ol" x="1112" y="478" fontSize="28">
-            Current {cap(current)} | Peak {cap(peak)}
-          </text>
-        </g>
-        <path d="M680 504H1112" stroke="#e4e8ee" strokeOpacity=".7" strokeWidth="2" />
-        <circle cx="944" cy="556" r="26" fill="#ffd66b" stroke="#16181d" strokeWidth="3" />
-        <text x="944" y="566" textAnchor="middle" fontSize="26" fill="#211f30">M</text>
-        <text className="ol" x="1112" y="567" textAnchor="end" fontSize="32" fill="#f7f7fa">@mossy</text>
-      </svg>
+      <img className="share-card" src="/cards/pnl.webp" width={1200} height={675} alt="Example PnL card: @mossy called Pocket Lobster at $42.6K and it peaked at 3.20x" />
     </Example>
   );
 }
+
 
 function MonetizedCard() {
   return (
     <Example>
-      <svg
-        className="share-card"
-        viewBox="0 0 1200 675"
-        role="img"
-        aria-label="Example welcome card: Congratulations, you've been monetized"
-      >
-        <defs>
-          <linearGradient id="guide-gold" x2="0" y2="1">
-            <stop offset="0" stopColor="#fff1a3" />
-            <stop offset=".45" stopColor="#ffd458" />
-            <stop offset="1" stopColor="#d78b17" />
-          </linearGradient>
-        </defs>
-        <image href="/images/monetization-card-background.jpg" width="1200" height="675" />
-        <rect
-          x="478"
-          y="146"
-          width="680"
-          height="388"
-          rx="38"
-          fill="#14141d"
-          fillOpacity=".74"
-          stroke="#ffe08a"
-          strokeOpacity=".8"
-          strokeWidth="3"
-        />
-        {MONETIZED_CONFETTI.map((piece, idx) =>
-          piece.shape === "circle" ? (
-            <circle
-              key={idx}
-              cx={piece.x}
-              cy={piece.y}
-              r="8"
-              fill={piece.color}
-              stroke="#171820"
-              strokeWidth="2"
-            />
-          ) : (
-            <rect
-              key={idx}
-              x={piece.x - 5}
-              y={piece.y - 11}
-              width="10"
-              height="22"
-              rx="2"
-              fill={piece.color}
-              stroke="#171820"
-              strokeWidth="2"
-              transform={`rotate(${piece.rotate} ${piece.x} ${piece.y})`}
-            />
-          ),
-        )}
-        <g textAnchor="middle" fill="#fbf8ee">
-          <text className="ol" x="818" y="246" fontSize="31">CONGRATULATIONS, YOU&apos;VE BEEN</text>
-          <text
-            x="818"
-            y="366"
-            fontSize="98"
-            letterSpacing="-2"
-            fill="url(#guide-gold)"
-            stroke="#4b2b16"
-            strokeWidth="7"
-            strokeLinejoin="round"
-            paintOrder="stroke"
-          >
-            MONETIZED
-          </text>
-          <text className="ol" x="818" y="452" fontSize="27">Welcome to Scanny Caller Rewards</text>
-        </g>
-      </svg>
+      <img className="share-card" src="/cards/monetized.webp" width={1200} height={675} alt="Example welcome card: Congratulations, you've been monetized" />
     </Example>
   );
 }
 
+
 function EarningsCard() {
   return (
     <Example caption="Example">
-      <svg
-        className="share-card"
-        viewBox="0 0 1200 675"
-        role="img"
-        aria-label="Example earnings card showing a made-up amount of $87.50"
-      >
-        <defs>
-          <linearGradient id="earn-shade">
-            <stop offset="0" stopColor="#111318" stopOpacity="0" />
-            <stop offset=".45" stopColor="#111318" stopOpacity=".4" />
-            <stop offset="1" stopColor="#111318" stopOpacity=".78" />
-          </linearGradient>
-        </defs>
-        <image href="/images/earnings-card-background.jpg" width="1200" height="675" />
-        <rect x="330" width="870" height="675" fill="url(#earn-shade)" />
-        <g textAnchor="end">
-          <text className="ol" x="1120" y="232" fontSize="42" fill="#f7f7fa">YOU EARNED</text>
-          <text className="ol" x="1120" y="394" fontSize="156" letterSpacing="-2" fill="#57f08a">$87.50</text>
-          <text className="ol" x="1120" y="470" fontSize="29" fill="#f7f7fa">Scanny Caller Rewards</text>
-        </g>
-      </svg>
+      <img className="share-card" src="/cards/earnings.webp" width={1200} height={675} alt="Example earnings card showing a made-up amount of $87.50" />
     </Example>
   );
 }
+
 
 function PeakPlay() {
   const [peak, setPeak] = useState(3.2);
