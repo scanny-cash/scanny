@@ -18,6 +18,7 @@ export const AdminOperationSystemId = {
   dexScreener: 'dexScreener',
   rugCheck: 'rugCheck',
   solanaTracker: 'solanaTracker',
+  webacy: 'webacy',
   chartData: 'chartData',
   treasuryWatcher: 'treasuryWatcher',
   cardDelivery: 'cardDelivery',

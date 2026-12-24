@@ -14,7 +14,7 @@ A Solana Discord and Telegram scanner bot with a live caller feed, caller perfor
 ## Card sharing domain
 
 - `scannycards.fun` (including `www`) is reserved for public PnL and earnings card previews and PNGs only. Never serve dashboard HTML, frontend assets, or unrelated APIs on that host.
-- The dashboard production service must use `serve.mjs`, not static hosting: its server-side host restriction prevents the card domain from becoming another dashboard URL. The API separately allows only GET/HEAD signed PnL and earnings share routes on this domain.
+- Production is one Railway service. See `docs/RAILWAY.md`. The API process serves the dashboard after `/api` and still 404s dashboard HTML, assets, and non-share APIs on the card host. `serve.mjs` is the local preview server only. The API allows only GET/HEAD signed PnL and earnings share routes on this domain.
 - Both PnL and earnings share URLs use `https://scannycards.fun`, never the admin app origin.
 - The owner chose public-link previews for both card types. X drafts include a card link, not a native uploaded photo; X controls preview rendering.
 - Bot share buttons use short, random-capability `/api/share/{pnl|earnings}/{token}/x` redirects stored in the database so Discord's 512-character button URL limit cannot break card delivery. Redirects allow only X's draft endpoint and never point to the admin site.
@@ -22,14 +22,15 @@ A Solana Discord and Telegram scanner bot with a live caller feed, caller perfor
 
 ## Run & Operate
 
+- Production: `docs/RAILWAY.md`. One linux/amd64 image, start command `node artifacts/api-server/dist/index.mjs`, image `NODE_ENV=production`, listen on Railway `PORT`. Dashboard host and `scannycards.fun` (including `www`) point at that same service with `targetPort` equal to `PORT`.
 - Live Discord/Telegram consumers and the treasury watcher start only with `NODE_ENV=production`. Development serves the preview API without consuming live messages or watching payments, even when live credentials are present. Never run a second production-mode process using the same bot credentials.
 
 - `pnpm --filter @workspace/api-server run dev` — API server & Discord bot (port 8080)
 - `pnpm --filter @workspace/scanner-dashboard run dev` — Web dashboard (Vite React)
 - `pnpm --filter @workspace/api-server exec vitest run` — Automated scanner, certification, wallet, and manual payment-card tests
-- `pnpm --filter @workspace/db run push-force` — Push Drizzle PostgreSQL schema
-- Required env: `DATABASE_URL` — PostgreSQL connection string; `SESSION_SECRET` — signs admin sessions (minimum 32 characters); `ADMIN_WALLET_ALLOWLIST` — comma-separated Solana public wallet addresses permitted to sign in
-- Optional env: `DISCORD_BOT_TOKEN` and `TELEGRAM_BOT_TOKEN` — Connect the bots to their live channels; bots are offline when their token is absent. `SOLANA_RPC_URL` — Custom Solana RPC endpoint (defaults to public mainnet-beta RPC); `SOLANA_TRACKER_API_KEY` — Adds holder-age, wallet-risk, and Pump.fun curve metrics to scan alerts. Card previews use the dedicated domain, not `SCANNY_PUBLIC_URL`.
+- `pnpm --filter @workspace/db run push` — Push Drizzle PostgreSQL schema. On Railway, run it inside the service network (`docs/RAILWAY.md`). Do not use `push-force` to drop legacy vault tables.
+- Required env: `DATABASE_URL` — PostgreSQL connection string; `SESSION_SECRET` — signs admin sessions (minimum 32 characters); `ADMIN_WALLET_ALLOWLIST` — comma-separated Solana public wallet addresses permitted to sign in; `PORT` — the process exits if this is unset (Railway must set it; use it as `targetPort`)
+- Optional env: `DISCORD_BOT_TOKEN` and `TELEGRAM_BOT_TOKEN` — Connect the bots to their live channels; bots are offline when their token is absent. `SOLANA_RPC_URL` — Custom Solana RPC endpoint (defaults to public mainnet-beta RPC); `WEBACY_API_KEY` — Webacy / dd.xyz trading-lite metrics (holders, snipers, bundlers, dev %). `SOLANA_TRACKER_API_KEY` is unused for scans (optional for PnL chart history only). Card previews use the dedicated domain, not `SCANNY_PUBLIC_URL`.
 
 ## Where things live
 

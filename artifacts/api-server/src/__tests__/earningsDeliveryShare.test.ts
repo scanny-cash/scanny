@@ -60,10 +60,10 @@ describe("earnings card delivery share buttons", () => {
       expect(args[3].length).toBeLessThanOrEqual(512);
       const intent = new URL(target!);
       expect(intent.searchParams.get("text")).toBe(
-        `I just earned $125.50 calling coins on ${platform} via @ScannyBot!`,
+        `I just earned $125.50 calling coins on ${platform} via @scannycash!`,
       );
       const preview = new URL(intent.searchParams.get("url")!);
-      expect(preview.origin).toBe("https://scannycards.fun");
+      expect(preview.origin).toBe("https://scanny.cash");
       expect(preview.pathname).toMatch(/^\/api\/share\/earnings\//);
       expect(verifyEarningsCardShareToken(preview.pathname.split("/").at(-1)!))
         .toMatchObject({ amountUsd: 125.5 });

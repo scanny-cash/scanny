@@ -7,7 +7,23 @@ import {
   useLogoutAdminWalletSession,
   useVerifyAdminWalletSignature,
 } from "@workspace/api-client-react";
-import { ShieldCheck, Wallet } from "lucide-react";
+import { LogOut } from "lucide-react";
+import LandingPage from "./LandingPage";
+
+const signedOutSession = {
+  authenticated: false,
+  walletAddress: null,
+  role: null,
+  discordUserId: null,
+  discordUsername: null,
+  guildIds: [],
+};
+
+const ROLE_LABEL: Record<string, string> = {
+  team: "Scanny team",
+  owner: "Server owner",
+  viewer: "Viewer",
+};
 
 export default function SiteAccessGate({ children }: { children: ReactNode }) {
   const client = useQueryClient();
@@ -27,9 +43,18 @@ export default function SiteAccessGate({ children }: { children: ReactNode }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const generation = useRef(0);
-  const permitted = session.data?.authenticated === true &&
-    !session.isError && connectedWallet !== null &&
-    connectedWallet === session.data.walletAddress;
+
+  // A wallet session only counts while that wallet is still connected; a
+  // Discord session has no wallet and is trusted from the server cookie alone.
+  const isDiscordSession =
+    session.data?.authenticated === true &&
+    !session.data.walletAddress &&
+    Boolean(session.data.discordUserId);
+  const permitted =
+    !session.isError &&
+    session.data?.authenticated === true &&
+    (isDiscordSession ||
+      (connectedWallet !== null && connectedWallet === session.data.walletAddress));
 
   const clearPrivateCache = useCallback(() => {
     void client.cancelQueries({
@@ -44,16 +69,16 @@ export default function SiteAccessGate({ children }: { children: ReactNode }) {
     generation.current++;
     setConnectedWallet(null);
     clearPrivateCache();
-    client.setQueryData(getGetAdminWalletSessionQueryKey(), { authenticated: false, walletAddress: null });
+    client.setQueryData(getGetAdminWalletSessionQueryKey(), signedOutSession);
     try {
       await logout.mutateAsync();
     } catch {
-      setError("Access is locked here. The server could not confirm sign-out; retry before leaving this device.");
+      setError(
+        "Access is locked here. The server could not confirm sign-out; retry before leaving this device.",
+      );
     }
   }
 
-  // Restore only a trusted wallet connection, never show private content merely
-  // because an old authenticated cookie exists.
   const authenticatedWallet = session.data?.authenticated ? session.data.walletAddress : null;
   useEffect(() => {
     if (!authenticatedWallet) {
@@ -64,11 +89,18 @@ export default function SiteAccessGate({ children }: { children: ReactNode }) {
     const provider = window.phantom?.solana ?? window.solana;
     if (!provider) return;
     let cancelled = false;
-    void provider.connect({ onlyIfTrusted: true }).then((connection) => {
-      const address = connection.publicKey?.toString() ?? provider.publicKey?.toString();
-      if (!cancelled && address === authenticatedWallet) setConnectedWallet(address);
-    }).catch(() => { /* A manual connection is required when trust has expired. */ });
-    return () => { cancelled = true; };
+    void provider
+      .connect({ onlyIfTrusted: true })
+      .then((connection) => {
+        const address = connection.publicKey?.toString() ?? provider.publicKey?.toString();
+        if (!cancelled && address === authenticatedWallet) setConnectedWallet(address);
+      })
+      .catch(() => {
+        /* A manual connection is required when trust has expired. */
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [authenticatedWallet, clearPrivateCache]);
 
   useEffect(() => {
@@ -78,8 +110,10 @@ export default function SiteAccessGate({ children }: { children: ReactNode }) {
       generation.current++;
       setConnectedWallet(null);
       clearPrivateCache();
-      client.setQueryData(getGetAdminWalletSessionQueryKey(), { authenticated: false, walletAddress: null });
-      void fetch("/api/admin/auth/logout", { method: "POST", credentials: "same-origin" }).catch(() => {});
+      client.setQueryData(getGetAdminWalletSessionQueryKey(), signedOutSession);
+      void fetch("/api/admin/auth/logout", { method: "POST", credentials: "same-origin" }).catch(
+        () => {},
+      );
     };
     const checkAccount = () => {
       if (provider.publicKey?.toString() !== connectedWallet) lock();
@@ -94,6 +128,13 @@ export default function SiteAccessGate({ children }: { children: ReactNode }) {
     };
   }, [connectedWallet, clearPrivateCache, client]);
 
+  // Surface a failed Discord redirect (bad state, exchange failed, …).
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const discordError = params.get("discord_error");
+    if (discordError) setError(`Discord sign-in failed (${discordError}). Try again.`);
+  }, []);
+
   async function signIn() {
     const attempt = ++generation.current;
     setBusy(true);
@@ -106,11 +147,16 @@ export default function SiteAccessGate({ children }: { children: ReactNode }) {
       if (!walletAddress) throw new Error("The wallet did not provide an address.");
       const issued = await challenge.mutateAsync({ data: { walletAddress } });
       const signed = await provider.signMessage(new TextEncoder().encode(issued.message), "utf8");
-      await verify.mutateAsync({ data: { walletAddress, nonce: issued.nonce, signature: Array.from(signed.signature) } });
+      await verify.mutateAsync({
+        data: { walletAddress, nonce: issued.nonce, signature: Array.from(signed.signature) },
+      });
       const confirmed = await session.refetch();
-      if (!confirmed.data?.authenticated || confirmed.data.walletAddress !== walletAddress ||
-          provider.publicKey?.toString() !== walletAddress) {
-        throw new Error("The server could not verify this connected wallet as an approved admin.");
+      if (
+        !confirmed.data?.authenticated ||
+        confirmed.data.walletAddress !== walletAddress ||
+        provider.publicKey?.toString() !== walletAddress
+      ) {
+        throw new Error("The server could not verify this connected wallet.");
       }
       if (attempt === generation.current) setConnectedWallet(walletAddress);
     } catch (err) {
@@ -125,30 +171,33 @@ export default function SiteAccessGate({ children }: { children: ReactNode }) {
 
   if (!permitted) {
     return (
-      <main className="flex min-h-screen items-center justify-center bg-[#060913] p-6 text-slate-100">
-        <section className="w-full max-w-md rounded-xl border border-slate-800 bg-slate-900/60 p-8" data-testid="site-access-gate">
-          <ShieldCheck className="mb-5 h-9 w-9 text-cyan-300" />
-          <h1 className="text-2xl font-bold">Scanny Admin</h1>
-          <p className="mt-3 text-sm leading-6 text-slate-400">This site is private. Connect an approved admin wallet and sign the verification message to continue.</p>
-          <p className="mt-2 text-xs text-slate-500">Connecting a wallet alone does not grant access. No transaction or payment is required.</p>
-          {error && <p role="alert" className="mt-4 text-sm text-rose-300">{error}</p>}
-          {session.isError && <p role="alert" className="mt-4 text-sm text-rose-300">Unable to check access. Please retry.</p>}
-          <button onClick={() => void signIn()} disabled={busy || session.isLoading}
-            data-testid="button-site-wallet-login"
-            className="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-cyan-400 px-4 py-3 text-sm font-semibold text-slate-950 disabled:opacity-50">
-            <Wallet className="h-4 w-4" />
-            {busy ? "Verifying wallet…" : session.isLoading ? "Checking access…" : "Connect admin wallet"}
-          </button>
-        </section>
-      </main>
+      <LandingPage
+        onWalletSignIn={() => void signIn()}
+        busy={busy}
+        isLoading={session.isLoading}
+        error={error}
+        sessionError={session.isError}
+      />
     );
   }
 
+  const role = session.data?.role ?? "viewer";
   return (
     <>
-      <div className="flex items-center justify-end gap-4 border-b border-slate-800 bg-[#080d1a] px-6 py-2 text-xs text-slate-400">
-        <span>Admin wallet verified</span>
-        <button className="text-cyan-300" onClick={() => void signOut()}>Lock and sign out</button>
+      <div className="flex items-center justify-end gap-4 border-b border-scanny-border/70 bg-scanny-bg-elevated/80 px-4 py-2 text-[11px] text-scanny-muted sm:px-6">
+        <span data-testid="text-site-session-role">
+          {isDiscordSession
+            ? `Signed in as ${session.data?.discordUsername ?? "Discord user"} · ${
+                ROLE_LABEL[role] ?? role
+              }`
+            : `Wallet verified · ${ROLE_LABEL[role] ?? role}`}
+        </span>
+        <button
+          className="inline-flex min-h-9 items-center gap-1.5 text-scanny-muted transition hover:text-scanny-cyan"
+          onClick={() => void signOut()}
+        >
+          <LogOut className="h-3.5 w-3.5" /> Sign out
+        </button>
       </div>
       {children}
     </>

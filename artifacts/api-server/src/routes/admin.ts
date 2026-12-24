@@ -24,15 +24,27 @@ import {
   ADMIN_CHALLENGE_TTL_MS,
   clearAdminSessionCookie,
   createAdminChallenge,
-  getAdminWalletFromRequest,
+  getAdminActor,
+  getAdminSessionFromRequest,
+  getRequestOrigin,
   getTrustedAdminOrigin,
-  isAdminWalletAllowed,
   isValidSolanaPublicKey,
+  requireAdminRole,
   requireAdminWallet,
   requireSameOrigin,
+  roleForWallet,
   setAdminSessionCookie,
   verifyAdminWalletSignature,
 } from "../services/adminWalletAuth";
+import {
+  createOAuthState,
+  discordAuthorizeUrl,
+  exchangeDiscordCode,
+  isDiscordOAuthConfigured,
+  resolveDiscordIdentity,
+  verifyOAuthState,
+} from "../services/discordOAuth";
+import { discordInstallUrl, getInstalledGuilds, leaveDiscordGuild } from "../services/discordBot";
 import {
   evaluateCallerCertification,
   getFullLeaderboard,
@@ -61,15 +73,8 @@ router.post(
   requireSameOrigin,
   async (req, res): Promise<void> => {
     const walletAddress = req.body?.walletAddress;
-    if (
-      typeof walletAddress !== "string" ||
-      !isValidSolanaPublicKey(walletAddress)
-    ) {
+    if (!isValidSolanaPublicKey(walletAddress)) {
       res.status(400).json({ error: "A valid Solana wallet address is required" });
-      return;
-    }
-    if (!isAdminWalletAllowed(walletAddress)) {
-      res.status(403).json({ error: "This wallet is not authorized for admin access" });
       return;
     }
     if ((process.env["SESSION_SECRET"]?.length ?? 0) < 32) {
@@ -139,10 +144,6 @@ router.post(
       res.status(400).json({ error: "Invalid wallet verification request" });
       return;
     }
-    if (!isAdminWalletAllowed(walletAddress)) {
-      res.status(403).json({ error: "This wallet is not authorized for admin access" });
-      return;
-    }
     if ((process.env["SESSION_SECRET"]?.length ?? 0) < 32) {
       res.status(503).json({ error: "Admin sessions are not configured" });
       return;
@@ -194,19 +195,28 @@ router.post(
       return;
     }
 
-    if (!setAdminSessionCookie(res, req, walletAddress)) {
+    if (!setAdminSessionCookie(res, req, { walletAddress })) {
       res.status(503).json({ error: "Admin sessions are not configured" });
       return;
     }
-    res.json({ authenticated: true, walletAddress });
+    res.json({
+      authenticated: true,
+      walletAddress,
+      role: roleForWallet(walletAddress),
+    });
   },
 );
 
 router.get("/admin/auth/session", (req, res): void => {
-  const walletAddress = getAdminWalletFromRequest(req);
+  const session = getAdminSessionFromRequest(req);
   res.json({
-    authenticated: Boolean(walletAddress),
-    walletAddress,
+    authenticated: Boolean(session),
+    walletAddress: session?.walletAddress ?? null,
+    role: session?.role ?? null,
+    discordUserId: session?.discordUserId ?? null,
+    discordUsername: session?.discordUsername ?? null,
+    guildIds: session?.guildIds ?? [],
+    memberGuildIds: session?.memberGuildIds ?? [],
   });
 });
 
@@ -215,13 +225,172 @@ router.post(
   requireSameOrigin,
   (req, res): void => {
     clearAdminSessionCookie(res, req);
-    res.json({ authenticated: false, walletAddress: null });
+    res.json({ authenticated: false, walletAddress: null, role: null });
+  },
+);
+
+router.get("/admin/auth/discord", (req, res): void => {
+  const origin = getRequestOrigin(req);
+  if (!origin) {
+    res.status(400).type("text/plain").send("Could not determine the site origin.");
+    return;
+  }
+  if (!isDiscordOAuthConfigured()) {
+    res.status(503).type("text/plain").send("Discord sign-in is not configured.");
+    return;
+  }
+  const state = createOAuthState(origin);
+  res.redirect(302, discordAuthorizeUrl(origin, state));
+});
+
+router.get("/admin/auth/discord/callback", async (req, res): Promise<void> => {
+  const origin = getRequestOrigin(req);
+  const fail = (reason: string) => {
+    const target = origin ? `${origin}/?discord_error=${encodeURIComponent(reason)}` : "/";
+    res.redirect(302, target);
+  };
+  const state = typeof req.query["state"] === "string" ? req.query["state"] : "";
+  const code = typeof req.query["code"] === "string" ? req.query["code"] : "";
+  if (!origin || !isDiscordOAuthConfigured()) {
+    fail("not_configured");
+    return;
+  }
+  if (!state || !verifyOAuthState(state, origin)) {
+    fail("bad_state");
+    return;
+  }
+  if (!code) {
+    fail(typeof req.query["error"] === "string" ? req.query["error"] : "no_code");
+    return;
+  }
+  try {
+    const accessToken = await exchangeDiscordCode(code, origin);
+    const identity = await resolveDiscordIdentity(accessToken);
+    const ok = setAdminSessionCookie(res, req, {
+      discordUserId: identity.user.id,
+      discordUsername: identity.user.username,
+      role: identity.role,
+      guildIds: identity.guildIds,
+      memberGuildIds: identity.memberGuildIds,
+    });
+    if (!ok) {
+      fail("session_not_configured");
+      return;
+    }
+    res.redirect(302, `${origin}/?discord_signed_in=${identity.role}`);
+  } catch (err) {
+    req.log?.warn?.(
+      { err: err instanceof Error ? err.message : "unknown" },
+      "Discord sign-in failed",
+    );
+    fail("exchange_failed");
+  }
+});
+
+router.get(
+  "/admin/discord/guilds",
+  requireAdminWallet,
+  async (req, res): Promise<void> => {
+    const session = getAdminSessionFromRequest(req);
+    if (!session) {
+      res.status(401).json({ error: "Sign in to view the board" });
+      return;
+    }
+    const installed = getInstalledGuilds();
+    const installedIds = new Set(installed.map((guild) => guild.id));
+    const isTeam = session.role === "team";
+    const ownedIds = isTeam
+      ? installed.map((guild) => guild.id)
+      : session.guildIds;
+    const joinedIds = isTeam
+      ? installed.map((guild) => guild.id)
+      : session.memberGuildIds;
+    const shape = (guild: (typeof installed)[number], hasBot: boolean) => ({
+      id: guild.id,
+      name: guild.name,
+      iconUrl: guild.iconUrl,
+      memberCount: guild.memberCount,
+      hasBot,
+    });
+    // Owned servers: every server the user owns (installed or not), so they
+    // can install the bot on one it is missing from.
+    const sessionOwned = ownedIds.map((id) => installed.find((g) => g.id === id));
+    const owned = ownedIds.map((id, index) => {
+      const found = sessionOwned[index];
+      if (found) return shape(found, true);
+      return { id, name: `Server ${id.slice(-4)}`, iconUrl: null, memberCount: null, hasBot: false };
+    });
+    const joined = joinedIds
+      .filter((id) => !ownedIds.includes(id) && installedIds.has(id))
+      .map((id) => shape(installed.find((g) => g.id === id)!, true));
+    res.json({
+      role: session.role,
+      canManageAll: isTeam,
+      /** Servers the user owns: install/uninstall is allowed here. */
+      owned,
+      /** Servers the user is only a member of (bot already installed). */
+      joined,
+    });
+  },
+);
+
+router.post(
+  "/admin/discord/guilds/:guildId/uninstall",
+  requireSameOrigin,
+  requireAdminRole("owner", "team"),
+  async (req, res): Promise<void> => {
+    const session = getAdminSessionFromRequest(req);
+    const guildId = String(req.params["guildId"] ?? "");
+    if (!session || !guildId) {
+      res.status(400).json({ error: "A server id is required" });
+      return;
+    }
+    const canManage =
+      session.role === "team" || session.guildIds.includes(guildId);
+    if (!canManage) {
+      res.status(403).json({ error: "You do not own that server" });
+      return;
+    }
+    try {
+      await leaveDiscordGuild(guildId);
+      res.json({ ok: true, guildId });
+    } catch (err) {
+      res.status(502).json({
+        error: err instanceof Error ? err.message : "Could not remove the bot.",
+      });
+    }
+  },
+);
+
+router.get(
+  "/admin/discord/guilds/:guildId/invite",
+  requireAdminRole("owner", "team"),
+  (req, res): void => {
+    const session = getAdminSessionFromRequest(req);
+    const guildId = String(req.params["guildId"] ?? "");
+    if (!session || !guildId) {
+      res.status(400).json({ error: "A server id is required" });
+      return;
+    }
+    const canManage =
+      session.role === "team" || session.guildIds.includes(guildId);
+    if (!canManage) {
+      res.status(403).json({ error: "You do not own that server" });
+      return;
+    }
+    try {
+      res.json({ url: discordInstallUrl(guildId) });
+    } catch (err) {
+      res.status(503).json({
+        error: err instanceof Error ? err.message : "Install link is unavailable.",
+      });
+    }
   },
 );
 
 router.get(
   "/admin/callers",
-  requireAdminWallet,
+  requireAdminRole("team"),
   async (req, res): Promise<void> => {
     const guildId =
       typeof req.query["guildId"] === "string" && req.query["guildId"].trim()
@@ -238,7 +407,7 @@ router.get(
 
 router.get(
   "/admin/recommendations",
-  requireAdminWallet,
+  requireAdminRole("team"),
   async (_req, res, next): Promise<void> => {
     try {
       const now = new Date();
@@ -306,7 +475,7 @@ router.get(
 
 router.get(
   "/admin/operations",
-  requireAdminWallet,
+  requireAdminRole("team"),
   async (_req, res): Promise<void> => {
     const checkedAt = new Date();
     const [databaseCheck, rpcCheck, deliverySummary] = await Promise.all([
@@ -370,7 +539,7 @@ router.get(
       rpcCheck,
       providerSystem("dexScreener", "DexScreener"),
       providerSystem("rugCheck", "RugCheck"),
-      providerSystem("solanaTracker", "Solana Tracker"),
+      providerSystem("webacy", "Webacy / dd.xyz"),
       providerSystem("chartData", "Chart data"),
       providerSystem("treasuryWatcher", "Treasury watcher", 2 * 60_000),
       deliverySummary,
@@ -388,7 +557,7 @@ router.get(
 
 router.get(
   "/admin/calls/:id/market-chart",
-  requireAdminWallet,
+  requireAdminRole("team"),
   async (req, res): Promise<void> => {
     const id = Number(req.params["id"]);
     if (!Number.isSafeInteger(id) || id <= 0) {
@@ -441,7 +610,7 @@ router.get(
 
 router.get(
   "/admin/manual-actions",
-  requireAdminWallet,
+  requireAdminRole("team"),
   async (req, res): Promise<void> => {
     const params = GetAdminManualActionsQueryParams.safeParse(req.query);
     if (!params.success) {
@@ -478,7 +647,7 @@ router.get(
 
 router.post(
   "/admin/manual-actions",
-  requireAdminWallet,
+  requireAdminRole("team"),
   async (req, res): Promise<void> => {
     const parsed = CreateAdminManualActionBody.safeParse(req.body);
     if (!parsed.success) {
@@ -495,9 +664,9 @@ router.post(
       res.status(404).json({ error: "Call not found" });
       return;
     }
-    const actorWallet = getAdminWalletFromRequest(req);
+    const actorWallet = getAdminActor(getAdminSessionFromRequest(req));
     if (!actorWallet) {
-      res.status(401).json({ error: "Admin wallet authentication required" });
+      res.status(401).json({ error: "Sign in required" });
       return;
     }
     const [entry] = await db
@@ -525,7 +694,7 @@ router.post(
 
 router.get(
   "/admin/callers/:id",
-  requireAdminWallet,
+  requireAdminRole("team"),
   async (req, res): Promise<void> => {
     const id = Number(req.params["id"]);
     if (!Number.isSafeInteger(id) || id <= 0) {
@@ -620,6 +789,7 @@ function providerSystem(
     | "dexScreener"
     | "rugCheck"
     | "solanaTracker"
+    | "webacy"
     | "chartData"
     | "treasuryWatcher",
   label: string,

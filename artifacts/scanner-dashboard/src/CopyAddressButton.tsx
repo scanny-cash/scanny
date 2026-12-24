@@ -56,7 +56,7 @@ export default function CopyAddressButton({
       onClick={() => void copyAddress()}
       aria-label={label}
       title={label}
-      className={`inline-flex shrink-0 items-center justify-center gap-1.5 rounded-md border border-slate-700 bg-slate-900/80 px-2 py-1.5 text-[10px] font-medium text-slate-300 transition hover:border-cyan-500/50 hover:text-cyan-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-400 ${className}`}
+      className={`inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg border border-scanny-border bg-scanny-surface-muted/80 px-2 py-1.5 font-mono text-[10px] font-medium uppercase tracking-wider text-scanny-muted transition hover:border-scanny-accent/40 hover:text-scanny-accent ${className}`}
     >
       {status === "copied" ? (
         <Check className="h-3.5 w-3.5 text-emerald-300" />

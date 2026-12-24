@@ -104,7 +104,7 @@ describe("earnings card share links", () => {
     expect(pageResponse.headers.get("content-type")).toContain("text/html");
     expect(page).toContain('name="twitter:card" content="summary_large_image"');
     expect(page).toContain(
-      `content="https://scannycards.fun/api/share/earnings/${token}/image.png"`,
+      `content="https://scanny.cash/api/share/earnings/${token}/image.png"`,
     );
 
     const imageResponse = await fetch(
@@ -125,7 +125,7 @@ describe("earnings card share links", () => {
 
   it("uses only the card domain even when the app origin points elsewhere", () => {
     const preview = new URL(createEarningsCardPreviewUrl(50, new Date())!);
-    expect(preview.origin).toBe("https://scannycards.fun");
+    expect(preview.origin).toBe("https://scanny.cash");
     expect(preview.pathname).toMatch(/^\/api\/share\/earnings\//);
   });
 
@@ -152,7 +152,7 @@ describe("earnings card share links", () => {
     expect(pageResponse.status).toBe(200);
     expect(page).toContain('name="twitter:card" content="summary_large_image"');
     expect(page).toContain(
-      `content="https://scannycards.fun/api/share/pnl/${pnlToken}/image.png"`,
+      `content="https://scanny.cash/api/share/pnl/${pnlToken}/image.png"`,
     );
 
     const imageResponse = await fetch(

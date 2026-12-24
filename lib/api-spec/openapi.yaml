@@ -496,7 +496,18 @@ components:
           type: boolean
         walletAddress:
           type: [string, "null"]
-      required: [authenticated, walletAddress]
+        role:
+          type: [string, "null"]
+          enum: [team, owner, viewer, null]
+        discordUserId:
+          type: [string, "null"]
+        discordUsername:
+          type: [string, "null"]
+        guildIds:
+          type: array
+          items:
+            type: string
+      required: [authenticated, walletAddress, role, discordUserId, discordUsername, guildIds]
     CertifyCallerRequest:
       type: object
       properties:
@@ -912,6 +923,7 @@ components:
             - dexScreener
             - rugCheck
             - solanaTracker
+            - webacy
             - chartData
             - treasuryWatcher
             - cardDelivery

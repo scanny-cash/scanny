@@ -174,7 +174,7 @@ export function formatEarningsShareText(
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   });
-  return `I just earned $${amount} calling coins on ${platform} via @ScannyBot!`;
+  return `I just earned $${amount} calling coins on ${platform} via @scannycash!`;
 }
 
 export function formatPnlShareText(details: PnlShareDetails): string {

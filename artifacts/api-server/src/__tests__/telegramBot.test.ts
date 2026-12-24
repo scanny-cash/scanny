@@ -2,11 +2,17 @@ import { describe, expect, it, vi } from "vitest";
 import {
   createPnlShareMarkup,
   deliverTelegramScanResult,
+  formatTelegramResult,
   formatTelegramScanResult,
   isGroupPayoutWalletCommand,
   normalizeTelegramCommand,
   routePrivateTelegramWalletReply,
 } from "../services/telegramBot";
+import {
+  SCAN_ACTION_LABELS,
+  SCANNY_HELP_DESCRIPTION,
+  SCANNY_HELP_TITLE,
+} from "../services/botPresentation";
 import type { LiveTokenAnalytics } from "../services/solanaScanner";
 
 function makeScan(overrides: Partial<LiveTokenAnalytics> = {}): LiveTokenAnalytics {
@@ -74,29 +80,68 @@ function makeScan(overrides: Partial<LiveTokenAnalytics> = {}): LiveTokenAnalyti
 }
 
 describe("Telegram scan formatting", () => {
-  it("builds a compact, HTML-formatted scan with an image and useful links", () => {
+  it("builds a compact, HTML-formatted scan matching Discord 1:1", () => {
     const result = formatTelegramScanResult(
       makeScan(),
       "🏆 @caller called at $3.8M",
     );
 
-    expect(result.text).toContain("<b>🆕 Bonk ($BONK)</b>");
-    expect(result.text).toContain("🧪 Pump @ 48%");
-    expect(result.text).toContain("👁 222 holders");
-    expect(result.text).toContain("Vol 24h:");
-    expect(result.text).toContain("Top 10:");
-    expect(result.text).toContain("<code>DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263</code>");
-    expect(result.text).toContain("🔥 @caller called at $3.8M");
+    expect(result.text).toContain("🆕 💊 <b>BONK - $BONK</b>");
+    expect(result.text).toContain("🛡 <b>LOW · Score 12</b>");
+    expect(result.text).toContain("⏳ <b>48%</b> @ Pump");
+    expect(result.text).toContain("🤝 Total: <b>222</b>");
+    expect(result.text).toContain("avg <b>12w</b> top-wallet age");
+    expect(result.text).toContain("🎯 Snipers:");
+    expect(result.text).toContain("🧬 Insiders:");
+    expect(result.text).toContain("🚀 5M:");
+    expect(result.text).toContain("B 40 / S 18");
+    expect(result.text).toContain("👥 TH:");
+    expect(result.text).toContain("[<b>19.0%</b>]");
+    expect(result.text).toContain("📈 Chart:");
+    expect(result.text).toContain("🧰 More:");
+    expect(result.text).toContain(
+      '<a href="https://dexscreener.com/solana/bonk">DEX</a>',
+    );
+    expect(result.text).toContain(
+      '<a href="https://photon-sol.tinyastro.io/en/lp/bonk">Photon</a>',
+    );
+    expect(result.text).toContain(
+      "<code>DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263</code>",
+    );
+    expect(result.text).toContain("🏆 @caller called at $3.8M");
     expect(result.imageUrl).toBe("https://image.solanatracker.io/token.png");
-    expect(result.replyMarkup.inline_keyboard[0]).toEqual([
-      { text: "📈 Chart", url: "https://dexscreener.com/solana/bonk" },
-      { text: "🧪 Pump.fun", url: "https://pump.fun/coin/bonk" },
+    expect(result.replyMarkup.inline_keyboard).toEqual([
+      [
+        {
+          text: "📋 Copy CA",
+          copy_text: { text: "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263" },
+        },
+        {
+          text: "♻️ Refresh",
+          callback_data: "refresh:DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263",
+        },
+        {
+          text: "📝 Add thesis",
+          callback_data: "thesis:m:DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263",
+        },
+      ],
+      [
+        {
+          text: "📈 PnL card",
+          callback_data: "pnl:DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263",
+        },
+        {
+          text: "✖️ Close",
+          callback_data: "close:DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263",
+        },
+      ],
     ]);
   });
 
   it("escapes token text and omits unsafe social and image URLs", () => {
     const scan = makeScan({
       name: "<script>token</script>",
+      symbol: "BAD",
       imageUrl: "javascript:alert(1)",
       links: {
         dexscreener: "https://dexscreener.com/solana/bonk",
@@ -110,20 +155,107 @@ describe("Telegram scan formatting", () => {
     });
     const result = formatTelegramScanResult(scan);
 
-    expect(result.text).toContain("&lt;script&gt;token&lt;/script&gt;");
+    expect(result.text).toContain("&lt;SCRIPT&gt;TOKEN&lt;/SCRIPT&gt;");
     expect(result.text).not.toContain("javascript:");
     expect(result.imageUrl).toBeNull();
   });
 
-  it("adds an icon-only undo action to tracked scans", () => {
+  it("binds call thesis callback and mirrors Discord action row order", () => {
     const result = formatTelegramScanResult(makeScan(), undefined, {
       scanId: 25,
       callId: 42,
     });
 
-    expect(result.replyMarkup.inline_keyboard[2]).toEqual([
-      { text: "❌", callback_data: "dismiss:25:42" },
+    expect(result.replyMarkup.inline_keyboard).toEqual([
+      [
+        {
+          text: "📋 Copy CA",
+          copy_text: { text: "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263" },
+        },
+        {
+          text: "♻️ Refresh",
+          callback_data: "refresh:DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263",
+        },
+        { text: "📝 Add thesis", callback_data: "thesis:c:42" },
+      ],
+      [
+        {
+          text: "📈 PnL card",
+          callback_data: "pnl:DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263",
+        },
+        {
+          text: "✖️ Close",
+          callback_data: "close:DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263",
+        },
+      ],
     ]);
+  });
+});
+
+describe("Telegram help and status formatting", () => {
+  it("renders Scanny help sections that match Discord command coverage", () => {
+    const text = formatTelegramResult({
+      command: "help",
+      embed: {
+        title: "ignored old title",
+        url: "",
+        description: "ignored",
+        fields: [{ name: "Old", value: "should not appear" }],
+        footerText: "",
+      },
+    });
+
+    expect(text).toContain(`<b>${SCANNY_HELP_TITLE}</b>`);
+    expect(text).toContain(SCANNY_HELP_DESCRIPTION);
+    expect(text).toContain("<b>Scanning</b>");
+    expect(text).toContain("<b>Caller tools</b>");
+    expect(text).toContain("<b>Treasury</b>");
+    expect(text).toContain("<b>Help</b>");
+    expect(text).toContain("<code>/scan &lt;mint&gt;</code>");
+    expect(text).toContain("<code>/pnl [mint]</code>");
+    expect(text).toContain("<code>/status</code>");
+    expect(text).toContain("<code>/wallet [address]</code>");
+    expect(text).toContain("<code>/treasury</code>");
+    expect(text).toContain("<code>/help</code>");
+    expect(text).toContain("<code>/commands</code>");
+    expect(text.toLowerCase()).not.toContain("buy");
+    expect(text).not.toContain("Old");
+  });
+
+  it("formats PnL and status embeds as HTML with Discord section hierarchy", () => {
+    const pnl = formatTelegramResult({
+      command: "pnl",
+      embed: {
+        title: "BONK — 2.50x peak",
+        url: "https://dexscreener.com/solana/bonk",
+        description: "Tracked call at **$3.8M MC** · **12m ago** by @caller",
+        fields: [
+          { name: "Current return", value: "**2.10x** · **+110%**" },
+          { name: "Mint", value: "`DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263`" },
+        ],
+        footerText: "Live market cap refreshed",
+      },
+    });
+    expect(pnl).toContain("<b>BONK — 2.50x peak</b>");
+    expect(pnl).toContain("<b>$3.8M MC</b>");
+    expect(pnl).toContain("<b>Current return</b>");
+    expect(pnl).toContain("<code>DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263</code>");
+    expect(pnl).toContain("https://dexscreener.com/solana/bonk");
+
+    const status = formatTelegramResult({
+      command: "status",
+      embed: {
+        title: "Caller Status — Ada (@ada)",
+        url: "",
+        description: "Status: **CERTIFIED**",
+        fields: [{ name: "Hit Rate", value: "**42%**" }],
+        footerText: "Best ATH: 3.2x",
+      },
+    });
+    expect(status).toContain("<b>Caller Status — Ada (@ada)</b>");
+    expect(status).toContain("Status: <b>CERTIFIED</b>");
+    expect(status).toContain("<b>Hit Rate</b>");
+    expect(status).toContain("<b>42%</b>");
   });
 });
 
@@ -131,7 +263,7 @@ describe("Telegram PnL share action", () => {
   it("adds only a Share on X inline button", () => {
     const url = "https://x.com/intent/tweet?text=sample";
     expect(createPnlShareMarkup(url)).toEqual({
-      inline_keyboard: [[{ text: "Share on X", url }]],
+      inline_keyboard: [[{ text: SCAN_ACTION_LABELS.shareOnX, url }]],
     });
     expect(createPnlShareMarkup()).toBeUndefined();
   });
@@ -173,8 +305,16 @@ describe("Telegram scan delivery", () => {
       713,
       "https://image.solanatracker.io/token.png",
     );
-    expect(scanMessage.replyMarkup.inline_keyboard[2]).toEqual([
-      { text: "❌", callback_data: "dismiss:25:42" },
+    expect(scanMessage.replyMarkup.inline_keyboard).toEqual([
+      [
+        { text: "📋 Copy CA", copy_text: { text: "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263" } },
+        { text: "♻️ Refresh", callback_data: "refresh:DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263" },
+        { text: "📝 Add thesis", callback_data: "thesis:c:42" },
+      ],
+      [
+        { text: "📈 PnL card", callback_data: "pnl:DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263" },
+        { text: "✖️ Close", callback_data: "close:DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263" },
+      ],
     ]);
   });
 
@@ -204,8 +344,16 @@ describe("Telegram scan delivery", () => {
       scanMessage.replyMarkup,
       714,
     );
-    expect(scanMessage.replyMarkup.inline_keyboard[2]).toEqual([
-      { text: "❌", callback_data: "dismiss:25:42" },
+    expect(scanMessage.replyMarkup.inline_keyboard).toEqual([
+      [
+        { text: "📋 Copy CA", copy_text: { text: "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263" } },
+        { text: "♻️ Refresh", callback_data: "refresh:DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263" },
+        { text: "📝 Add thesis", callback_data: "thesis:c:42" },
+      ],
+      [
+        { text: "📈 PnL card", callback_data: "pnl:DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263" },
+        { text: "✖️ Close", callback_data: "close:DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263" },
+      ],
     ]);
   });
 

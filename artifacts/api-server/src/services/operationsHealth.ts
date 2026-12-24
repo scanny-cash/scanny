@@ -4,6 +4,7 @@ export type OperationSignalId =
   | "dexScreener"
   | "rugCheck"
   | "solanaTracker"
+  | "webacy"
   | "chartData"
   | "treasuryWatcher"
   | "cardDelivery";
@@ -32,6 +33,7 @@ const SAFE_ERROR_SUMMARIES = new Set([
   "Provider request failed.",
   "Provider returned invalid data.",
   "Solana Tracker credentials are not configured.",
+  "Webacy credentials are not configured.",
   "Chart provider request failed.",
   "Chart provider returned no usable data.",
   "One or more earnings-card deliveries failed.",

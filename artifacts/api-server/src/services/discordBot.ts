@@ -33,7 +33,6 @@ import {
   type GroupCaller,
 } from "./callerGroupService";
 import {
-  buildScannerEmbed,
   extractSolanaAddresses,
   formatCompactUsd,
   formatPct,
@@ -46,6 +45,7 @@ import { syncCallerEligibility } from "./certificationEngine";
 import { logger } from "../lib/logger";
 import { recordOperationSignal } from "./operationsHealth";
 import { generatePnlCardImage, type PnlCardData } from "./pnlCard";
+import { cardFileExtension } from "./chromeCardBase";
 import {
   getPeakMarketCapWithinInterval,
   getPnlMarketCapCandles,
@@ -56,6 +56,19 @@ import {
   updateCallThesisPublicMessage,
   upsertCallThesis,
 } from "./callThesisService";
+import {
+  buildScanCardContainer,
+  SCAN_CARD_FLAGS,
+  withThesesOnContainer,
+  type ScanCardThesis,
+} from "./scanCard";
+import {
+  buildCanonicalScanCard,
+  buildScanCardThesisBlocks,
+  renderScanCardDiscordEmbed,
+  type CanonicalScanCard,
+} from "./scanCardModel";
+import { mergeByWallet } from "./accountMerge";
 import { FEE_COLLECTION_SOLSCAN_URL } from "./treasuryConstants";
 import { getAttributedTelegramAvatarDataUri } from "./telegramAvatar";
 import {
@@ -63,6 +76,21 @@ import {
   createXIntentUrl,
   formatPnlShareText,
 } from "./earningsCardShare";
+import {
+  BOT_COLORS,
+  SCANNY_HELP_DESCRIPTION,
+  SCANNY_HELP_TITLE,
+  SCAN_ACTION_LABELS,
+  buildCallerStatusDescription,
+  buildCallerStatusTitle,
+  buildHelpEmbedFields,
+  buildPnlDescription,
+  buildPnlTitle,
+  buildScanHeading,
+  formatMultiplier,
+  pnlEmbedColor,
+  statusEmbedColor,
+} from "./botPresentation";
 
 export interface BotCommandContext {
   discordUserId: string;
@@ -80,6 +108,7 @@ export interface BotCommandResult {
   ephemeral?: boolean;
   embed?: ScannerEmbedPayload;
   scan?: LiveTokenAnalytics;
+  scanCard?: CanonicalScanCard;
   imageAttachment?: { fileName: string; data: Buffer };
   xShareUrl?: string;
   data?: Record<string, unknown>;
@@ -91,7 +120,7 @@ export function createPnlShareActionRow(
   if (!shareUrl) return undefined;
   return new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
-      .setLabel("Share on X")
+      .setLabel(SCAN_ACTION_LABELS.shareOnX)
       .setStyle(ButtonStyle.Link)
       .setURL(shareUrl),
   );
@@ -141,7 +170,7 @@ async function fetchDiscordUserProfile(
 }
 
 function buildDiscordScanHeading(scan: LiveTokenAnalytics): string {
-  return `🆕 💊 **${scan.name.toUpperCase()} - $${scan.symbol.toUpperCase()}**`;
+  return buildScanHeading(scan.name, scan.symbol);
 }
 
 export function isPrivateSlashCommand(commandName: string): boolean {
@@ -256,7 +285,16 @@ async function getOrCreateCaller(ctx: BotCommandContext): Promise<GroupCaller> {
     }
   }
 
-  return getOrCreateCallerGroupProfile(identity, guildId);
+  // A caller row that is an alias of another platform's account keeps its own
+  // sign-in id but every call/profile belongs to the account.
+  const account = identity.accountId
+    ? (await db
+        .select()
+        .from(callersTable)
+        .where(eq(callersTable.id, identity.accountId))
+        .limit(1))[0] ?? identity
+    : identity;
+  return getOrCreateCallerGroupProfile(account, guildId);
 }
 
 async function saveTokenScanSnapshot(
@@ -952,15 +990,16 @@ export async function recordLiveScanAndCall(params: {
     params.ctx,
   );
 
-  const embed = buildScannerEmbed(
+  const scanCard = buildCanonicalScanCard(
     scan,
     {
       firstCallPerformance: firstCallPerformance ?? undefined,
     },
     initialScan,
   );
+  const embed = renderScanCardDiscordEmbed(scanCard);
 
-  return { scan, embed, call: call!, scanHistoryId };
+  return { scan, scanCard, embed, call: call!, scanHistoryId };
 }
 
 export async function executeDiscordCommand(
@@ -985,6 +1024,7 @@ export async function executeDiscordCommand(
         command: "auto_scan",
         content: buildDiscordScanHeading(result.scan),
         scan: result.scan,
+        scanCard: result.scanCard,
         embed: result.embed,
         data: { callId: result.call.id, scanId: result.scanHistoryId },
       };
@@ -1008,6 +1048,7 @@ export async function executeDiscordCommand(
       command: cmd === "dp" ? "scan" : cmd,
       content: buildDiscordScanHeading(result.scan),
       scan: result.scan,
+      scanCard: result.scanCard,
       embed: result.embed,
       data: { callId: result.call.id, scanId: result.scanHistoryId },
     };
@@ -1204,8 +1245,7 @@ export async function executeDiscordCommand(
 
     const trackedAge = formatCallAge(Date.now() - trackedAt.getTime());
     const trackingLabel = call ? "Called" : "First scanned";
-    const returnColor =
-      currentMarketCapMultiplier >= 1 ? 0x22c55e : 0xef4444;
+    const returnColor = pnlEmbedColor(currentMarketCapMultiplier);
     const callerAvatarUrl =
       firstCaller?.avatarUrl ??
       (firstCaller?.discordUserId === ctx.discordUserId
@@ -1242,9 +1282,15 @@ export async function executeDiscordCommand(
     };
     let imageAttachment: BotCommandResult["imageAttachment"];
     try {
+      const cardFormat = ctx.discordUserId.startsWith("telegram:")
+        ? "gif"
+        : "webp";
+      const cardData = await generatePnlCardImage(pnlCardData, {
+        format: cardFormat,
+      });
       imageAttachment = {
-        fileName: "pnl-card.png",
-        data: await generatePnlCardImage(pnlCardData),
+        fileName: `pnl-card.${cardFileExtension(cardData)}`,
+        data: cardData,
       };
     } catch (err) {
       logger.warn({ err, mint: selectedMint }, "PnL card image generation failed");
@@ -1281,20 +1327,25 @@ export async function executeDiscordCommand(
         ? historicalPeakMarketCapUsd === null
           ? "Historical market-cap data was unavailable; this card shows the bot-tracked peak."
           : undefined
-        : `📈 **${scan.symbol} PnL** — ${peakMarketCapMultiplier.toFixed(2)}x ${peakLabel.toLowerCase()}`,
+        : `📈 **${scan.symbol} PnL** — ${formatMultiplier(peakMarketCapMultiplier)} ${peakLabel.toLowerCase()}`,
       scan,
       ...(imageAttachment ? { imageAttachment } : {}),
       ...(xShareUrl ? { xShareUrl } : {}),
       embed: {
-        title: `${scan.symbol} — ${peakMarketCapMultiplier.toFixed(2)}x ${peakLabel.toLowerCase()}`,
+        title: buildPnlTitle(scan.symbol, peakMarketCapMultiplier, peakLabel),
         url: scan.links.dexscreener,
-        description: `${trackingLabel} at **${formatCompactUsd(entryMarketCapUsd)} MC** · **${trackedAge} ago** ${firstCaller ? `by @${firstCaller.username}` : "caller details unavailable"}`,
+        description: buildPnlDescription({
+          trackingLabel,
+          entryMarketCapLabel: formatCompactUsd(entryMarketCapUsd),
+          trackedAge,
+          firstCallerUsername: firstCaller?.username,
+        }),
         color: returnColor,
         thumbnailUrl: scan.imageUrl ?? undefined,
         fields: [
           {
             name: "Current return",
-            value: `**${currentMarketCapMultiplier.toFixed(2)}x** · **${formatPct(marketCapReturnPct)}**`,
+            value: `**${formatMultiplier(currentMarketCapMultiplier)}** · **${formatPct(marketCapReturnPct)}**`,
             inline: true,
           },
           {
@@ -1304,7 +1355,7 @@ export async function executeDiscordCommand(
           },
           {
             name: `${peakLabel} multiple`,
-            value: `**${peakMarketCapMultiplier.toFixed(2)}x**`,
+            value: `**${formatMultiplier(peakMarketCapMultiplier)}**`,
             inline: true,
           },
           {
@@ -1374,12 +1425,18 @@ export async function executeDiscordCommand(
           .set({ payoutWallet: arg1, updatedAt: now })
           .where(eq(callerGroupProfilesTable.id, caller.id));
       }
+      const linked = await mergeByWallet(caller.callerId, arg1).catch(() => ({
+        callerId: caller.callerId,
+        merged: false,
+      }));
       const maskedWallet = maskPayoutWalletAddress(arg1);
       return {
         command: "wallet",
         ephemeral: true,
-        content: `Payout wallet saved as \`${maskedWallet}\`. Future payouts will be recorded to this address; no on-chain transfer is sent.`,
-        data: { updated: true, maskedWallet },
+        content: linked.merged
+          ? `Payout wallet saved as \`${maskedWallet}\`. That wallet is already on another platform, so both accounts are now one.`
+          : `Payout wallet saved as \`${maskedWallet}\`. Future payouts will be recorded to this address; no on-chain transfer is sent.`,
+        data: { updated: true, maskedWallet, linked: linked.merged },
       };
     }
 
@@ -1412,15 +1469,10 @@ export async function executeDiscordCommand(
     return {
       command: "status",
       embed: {
-        title: `Caller Status — ${caller.displayName} (@${caller.username})`,
+        title: buildCallerStatusTitle(caller.displayName, caller.username),
         url: "",
-        description: `Status: **${caller.certificationStatus.toUpperCase()}**`,
-        color:
-          caller.certificationStatus === "certified"
-            ? 0x10b981
-            : caller.certificationStatus === "eligible"
-              ? 0xf59e0b
-              : 0x64748b,
+        description: buildCallerStatusDescription(caller.certificationStatus),
+        color: statusEmbedColor(caller.certificationStatus),
         fields: [
           {
             name: "All-Time Calls",
@@ -1438,7 +1490,7 @@ export async function executeDiscordCommand(
             inline: true,
           },
         ],
-        footerText: `Best ATH: ${evalRes.bestAthMultiplier}x • Avg ATH: ${evalRes.avgAthMultiplier}x`,
+        footerText: `Best ATH: ${formatMultiplier(evalRes.bestAthMultiplier)} • Avg ATH: ${formatMultiplier(evalRes.avgAthMultiplier)}`,
         timestamp: new Date().toISOString(),
       },
       data: { caller, evaluation: evalRes },
@@ -1452,7 +1504,7 @@ export async function executeDiscordCommand(
         title: "Open treasury on Solscan",
         url: FEE_COLLECTION_SOLSCAN_URL,
         description: "",
-        color: 0x8b5cf6,
+        color: BOT_COLORS.treasury,
         fields: [],
         footerText: "",
         timestamp: "",
@@ -1463,35 +1515,11 @@ export async function executeDiscordCommand(
   return {
     command: cmd === "commands" ? "commands" : "help",
     embed: {
-      title: "Scanny Commands",
+      title: SCANNY_HELP_TITLE,
       url: "",
-      description:
-        "Live Solana scanning and caller analytics.",
-      color: 0x06b6d4,
-      fields: [
-        {
-          name: "Scanning (Live Solana Data)",
-          value:
-            "`/scan <mint>` — Full token scan; counts as caller activity unless removed within 15 seconds\n*Or paste any Solana CA directly in chat*",
-          inline: false,
-        },
-        {
-          name: "Caller Analytics, PnL & Certification",
-          value:
-            "📝 Add thesis on a call — Submit or update your coin thesis\n`/pnl [mint]` — Live coin PnL; mint lookups use the first caller's entry and attribution\n`/status` — Check caller status; a hit requires a 1.5x market-cap peak\n`/wallet [address]` — Privately set or check your payout wallet",
-          inline: false,
-        },
-        {
-          name: "Fee Collection",
-          value: "`/treasury` — Open treasury on Solscan",
-          inline: false,
-        },
-        {
-          name: "Help",
-          value: "`/help` or `/commands` — Show this complete command list",
-          inline: false,
-        },
-      ],
+      description: SCANNY_HELP_DESCRIPTION,
+      color: BOT_COLORS.help,
+      fields: buildHelpEmbedFields(),
       footerText: "",
       timestamp: new Date().toISOString(),
     },
@@ -1537,50 +1565,41 @@ function toDiscordJsEmbed(
   return builder;
 }
 
-function toDiscordActionRow(
+export function createDiscordScanActionRows(
   scan: LiveTokenAnalytics,
   callId?: number,
-  scanHistoryId?: number,
-): ActionRowBuilder<ButtonBuilder> {
-  const row = new ActionRowBuilder<ButtonBuilder>();
-  if (scanHistoryId !== undefined) {
-    row.addComponents(
-      new ButtonBuilder()
-        .setCustomId(
-          `scan:dismiss:${scan.mint}:${scanHistoryId}:${callId ?? ""}`,
-        )
-        .setEmoji("❌")
-        .setStyle(ButtonStyle.Danger),
-    );
-  }
-  row.addComponents(
+  // Kept for signature compatibility; dismissal is no longer a button.
+  _scanHistoryId?: number,
+): ActionRowBuilder<ButtonBuilder>[] {
+  const actionRow = new ActionRowBuilder<ButtonBuilder>();
+  actionRow.addComponents(
     new ButtonBuilder()
-      .setCustomId(`scan:copy:${scan.mint}`)
-      .setLabel("Copy CA")
-      .setEmoji("📋")
-      .setStyle(ButtonStyle.Secondary),
+      .setCustomId(`scan:close:${scan.mint}`)
+      .setLabel(SCAN_ACTION_LABELS.close)
+      .setEmoji("✖️")
+      .setStyle(ButtonStyle.Danger),
     new ButtonBuilder()
       .setCustomId(`scan:refresh:${scan.mint}`)
-      .setLabel("Refresh")
+      .setLabel(SCAN_ACTION_LABELS.refresh)
       .setEmoji("♻️")
       .setStyle(ButtonStyle.Success),
-    new ButtonBuilder()
-      .setEmoji("🔭")
-      .setStyle(ButtonStyle.Link)
-      .setURL(scan.links.dexscreener),
-  );
-  row.addComponents(
     new ButtonBuilder()
       .setCustomId(
         callId === undefined
           ? `scan:thesis:${scan.mint}`
           : `call:thesis:${callId}`,
       )
-      .setLabel("Add thesis")
+      .setLabel(SCAN_ACTION_LABELS.addThesis)
       .setEmoji("📝")
       .setStyle(ButtonStyle.Primary),
+    new ButtonBuilder()
+      .setCustomId(`scan:pnl:${scan.mint}`)
+      .setLabel(SCAN_ACTION_LABELS.pnlCard)
+      .setEmoji("📈")
+      .setStyle(ButtonStyle.Secondary),
   );
-  return row;
+
+  return [actionRow];
 }
 
 export const SLASH_COMMANDS = [
@@ -1633,6 +1652,71 @@ let botStatus: {
   lastError: null,
 };
 
+export interface InstalledDiscordGuild {
+  id: string;
+  name: string;
+  ownerId: string | null;
+  iconUrl: string | null;
+  memberCount: number | null;
+}
+
+let installedGuilds: InstalledDiscordGuild[] = [];
+
+/** Discord servers the bot is currently installed in (kept in sync with the gateway). */
+export function getInstalledGuilds(): InstalledDiscordGuild[] {
+  return installedGuilds;
+}
+
+/** Remove the bot from a server (the owner's uninstall action). */
+export async function leaveDiscordGuild(guildId: string): Promise<boolean> {
+  if (!activeDiscordClient?.isReady()) {
+    throw new Error("Discord bot is not connected.");
+  }
+  const token = process.env["DISCORD_BOT_TOKEN"];
+  if (!token) throw new Error("Discord bot token is not configured.");
+  const response = await fetch(
+    `https://discord.com/api/v10/guilds/${encodeURIComponent(guildId)}/members/@me`,
+    {
+      method: "DELETE",
+      headers: { authorization: `Bot ${token}` },
+      signal: AbortSignal.timeout(15_000),
+    },
+  );
+  if (!response.ok && response.status !== 404) {
+    throw new Error(`Discord refused the uninstall (HTTP ${response.status}).`);
+  }
+  await refreshInstalledGuilds(activeDiscordClient).catch(() => undefined);
+  return true;
+}
+
+/** The invite link that installs the bot into one specific server. */
+export function discordInstallUrl(guildId: string): string {
+  const clientId = process.env["DISCORD_CLIENT_ID"];
+  if (!clientId) throw new Error("DISCORD_CLIENT_ID is not configured.");
+  const url = new URL("https://discord.com/oauth2/authorize");
+  url.searchParams.set("client_id", clientId);
+  url.searchParams.set("scope", "bot applications.commands");
+  url.searchParams.set("permissions", "117760");
+  url.searchParams.set("guild_id", guildId);
+  url.searchParams.set("disable_guild_select", "true");
+  return url.toString();
+}
+
+async function refreshInstalledGuilds(client: Client): Promise<void> {
+  const guilds: InstalledDiscordGuild[] = [];
+  for (const guild of client.guilds.cache.values()) {
+    guilds.push({
+      id: guild.id,
+      name: guild.name,
+      ownerId: guild.ownerId ?? null,
+      iconUrl: guild.iconURL({ size: 64 }),
+      memberCount: guild.memberCount ?? null,
+    });
+  }
+  installedGuilds = guilds.sort((a, b) => a.name.localeCompare(b.name));
+  botStatus = { ...botStatus, guildCount: installedGuilds.length };
+}
+
 export function getDiscordBotStatus() {
   return botStatus;
 }
@@ -1653,7 +1737,11 @@ export async function sendDiscordMonetizationWelcome(
   if (!image) return { messageSent: true, cardSent: false };
   try {
     await user.send({
-      files: [new AttachmentBuilder(image, { name: "scanny-monetized.png" })],
+      files: [
+        new AttachmentBuilder(image, {
+          name: `scanny-monetized.${cardFileExtension(image)}`,
+        }),
+      ],
     });
     return { messageSent: true, cardSent: true };
   } catch {
@@ -1682,7 +1770,11 @@ export async function sendDiscordMonetizationAnnouncement(
   if (!image) return { messageSent: true, cardSent: false };
   try {
     await channel.send({
-      files: [new AttachmentBuilder(image, { name: "scanny-monetized.png" })],
+      files: [
+        new AttachmentBuilder(image, {
+          name: `scanny-monetized.${cardFileExtension(image)}`,
+        }),
+      ],
     });
     return { messageSent: true, cardSent: true };
   } catch {
@@ -1703,12 +1795,12 @@ export async function sendDiscordManualPayoutCard(
     throw new Error("Discord bot is not connected.");
   }
   const attachment = new AttachmentBuilder(image, {
-    name: "scanny-payment-card.png",
+    name: `scanny-payment-card.${cardFileExtension(image)}`,
   });
   const shareButton = shareUrl
     ? new ActionRowBuilder<ButtonBuilder>().addComponents(
         new ButtonBuilder()
-          .setLabel("Share on X")
+          .setLabel(SCAN_ACTION_LABELS.shareOnX)
           .setStyle(ButtonStyle.Link)
           .setURL(shareUrl),
       )
@@ -1776,6 +1868,9 @@ export async function startDiscordBotIfConfigured(): Promise<void> {
         guildCount: readyClient.guilds.cache.size,
         lastError: null,
       };
+      await refreshInstalledGuilds(client).catch((err) =>
+        logger.warn({ err }, "Could not list installed Discord servers"),
+      );
       recordOperationSignal("discord", true);
       logger.info(
         { botTag: readyClient.user.tag, guilds: readyClient.guilds.cache.size },
@@ -1800,6 +1895,16 @@ export async function startDiscordBotIfConfigured(): Promise<void> {
         lastError: "Discord connection was interrupted.",
       };
       recordOperationSignal("discord", false, "Discord connection was interrupted.");
+    });
+    client.on("guildCreate", () => {
+      void refreshInstalledGuilds(client).catch((err) =>
+        logger.warn({ err }, "Could not refresh installed Discord servers"),
+      );
+    });
+    client.on("guildDelete", () => {
+      void refreshInstalledGuilds(client).catch((err) =>
+        logger.warn({ err }, "Could not refresh installed Discord servers"),
+      );
     });
     client.on("shardResume", () => {
       botStatus = {
@@ -1868,35 +1973,16 @@ export async function startDiscordBotIfConfigured(): Promise<void> {
           channelId: message.channelId,
           guildId: message.guildId ?? `discord-dm:${message.author.id}`,
         });
-        if (res.embed) {
-          const embed = toDiscordJsEmbed(res.embed, res.imageAttachment);
-          if (res.scan && message.guildId) {
-            await addThesesToEmbed(embed, message.guildId, res.scan.mint);
-          }
-          const scanHistoryId =
-            typeof res.data?.scanId === "number" ? res.data.scanId : undefined;
+        if (res.embed && res.scan) {
           const callId =
             typeof res.data?.callId === "number" ? res.data.callId : undefined;
-          const replyMessage = await message.reply({
-            content: res.content,
-            embeds: [embed],
-            ...(res.imageAttachment
-              ? {
-                  files: [
-                    new AttachmentBuilder(res.imageAttachment.data, {
-                      name: res.imageAttachment.fileName,
-                    }),
-                  ],
-                }
-              : {}),
-            ...(res.scan
-              ? {
-                  components: [
-                    toDiscordActionRow(res.scan, callId, scanHistoryId),
-                  ],
-                }
-              : {}),
+          const card = await buildScanCardMessage({
+            payload: res.embed,
+            scan: res.scan,
+            callId,
+            guildId: message.guildId ?? undefined,
           });
+          const replyMessage = await message.reply(card);
           if (callId !== undefined) {
             await db
               .update(callsTable)
@@ -1957,35 +2043,16 @@ async function handleSlashInteraction(
         ],
         ...(shareButton ? { components: [shareButton] } : {}),
       });
-    } else if (res.embed) {
+    } else if (res.embed && res.scan) {
       const callId =
         typeof res.data?.callId === "number" ? res.data.callId : undefined;
-      const scanHistoryId =
-        typeof res.data?.scanId === "number" ? res.data.scanId : undefined;
-      const embed = toDiscordJsEmbed(res.embed, res.imageAttachment);
-      if (res.scan && interaction.guildId) {
-        await addThesesToEmbed(embed, interaction.guildId, res.scan.mint);
-      }
-      const replyMessage = await interaction.editReply({
-        content: res.content,
-        embeds: [embed],
-        ...(res.imageAttachment
-          ? {
-              files: [
-                new AttachmentBuilder(res.imageAttachment.data, {
-                  name: res.imageAttachment.fileName,
-                }),
-              ],
-            }
-          : {}),
-        ...(res.scan
-          ? {
-              components: [
-                toDiscordActionRow(res.scan, callId, scanHistoryId),
-              ],
-            }
-          : {}),
+      const card = await buildScanCardMessage({
+        payload: res.embed,
+        scan: res.scan,
+        callId,
+        guildId: interaction.guildId ?? undefined,
       });
+      const replyMessage = await interaction.editReply(card);
       if (callId !== undefined && interaction.guildId) {
         await db
           .update(callsTable)
@@ -2125,6 +2192,49 @@ async function handleScanButton(interaction: ButtonInteraction): Promise<void> {
     return;
   }
 
+  if (action === "close") {
+    await interaction.message.delete();
+    return;
+  }
+
+  if (action === "pnl") {
+    await interaction.deferReply();
+    try {
+      const guildId = interaction.guildId ?? `discord-dm:${interaction.user.id}`;
+      const res = await executeDiscordCommand(`/pnl ${mint}`, {
+        discordUserId: interaction.user.id,
+        username: interaction.user.username,
+        displayName: interaction.user.displayName,
+        avatarUrl: interaction.user.displayAvatarURL({ size: 64 }),
+        channelId: interaction.channelId,
+        guildId,
+      });
+      if (res.imageAttachment) {
+        const shareButton = createPnlShareActionRow(res.xShareUrl);
+        const files = [
+          new AttachmentBuilder(res.imageAttachment.data, {
+            name: res.imageAttachment.fileName,
+          }),
+        ];
+        if (shareButton) {
+          await interaction.editReply({ files, components: [shareButton] });
+        } else {
+          await interaction.editReply({ files });
+        }
+        return;
+      }
+      await interaction.editReply({
+        content: res.content || `Could not build a PnL card for ${mint}.`,
+      });
+    } catch (err) {
+      logger.warn({ err, mint }, "Discord scan PnL card failed");
+      await interaction.editReply({
+        content: "Could not build the PnL card. Try again shortly.",
+      });
+    }
+    return;
+  }
+
   if (action === "refresh") {
     await interaction.deferUpdate();
     try {
@@ -2141,15 +2251,14 @@ async function handleScanButton(interaction: ButtonInteraction): Promise<void> {
           guildId: refreshGuildId,
         },
       });
-      const embed = toDiscordJsEmbed(result.embed);
-      await addThesesToEmbed(embed, refreshGuildId, result.scan.mint);
-      const replyMessage = await interaction.followUp({
-        content: buildDiscordScanHeading(result.scan),
-        embeds: [embed],
-        components: [
-          toDiscordActionRow(result.scan, result.call.id, result.scanHistoryId),
-        ],
-      });
+      const replyMessage = await interaction.followUp(
+        await buildScanCardMessage({
+          payload: result.embed,
+          scan: result.scan,
+          callId: result.call.id,
+          guildId: refreshGuildId,
+        }),
+      );
       await db
         .update(callsTable)
         .set({ messageId: replyMessage.id })
@@ -2482,51 +2591,50 @@ async function postThesisUnderMessage(
   return post.id;
 }
 
-async function addThesesToEmbed(
-  embed: EmbedBuilder,
-  guildId: string,
+async function loadThesisBlocks(
+  guildId: string | undefined,
   mint: string,
-): Promise<void> {
+  baseCharacters: number,
+): Promise<ScanCardThesis[]> {
+  if (!guildId) return [];
   const submissions = await listLatestCallThesesForCoin(guildId, mint);
-  const embedData = embed.toJSON();
-  const existingFields = (embedData.fields ?? []).filter(
-    (field) => !field.name.startsWith("📝 Thesis ·"),
-  );
+  return buildScanCardThesisBlocks(submissions, baseCharacters, escapeMarkdown);
+}
+
+/** Build the Components V2 scan card: stats, theses and buttons in one box. */
+export async function buildScanCardMessage(params: {
+  payload: ScannerEmbedPayload;
+  scan: LiveTokenAnalytics;
+  callId?: number;
+  guildId?: string;
+}): Promise<{
+  components: [ReturnType<typeof buildScanCardContainer>];
+  flags: number;
+}> {
   const baseCharacters =
-    (embedData.title?.length ?? 0) +
-    (embedData.description?.length ?? 0) +
-    (embedData.footer?.text?.length ?? 0) +
-    (embedData.author?.name?.length ?? 0) +
-    existingFields.reduce(
+    (params.payload.title?.length ?? 0) +
+    (params.payload.description?.length ?? 0) +
+    (params.payload.footerText?.length ?? 0) +
+    params.payload.fields.reduce(
       (total, field) => total + field.name.length + field.value.length,
       0,
     );
-  let remainingCharacters = Math.max(0, 6000 - baseCharacters);
-  const thesisFields = [];
-
-  for (const submission of submissions) {
-    if (existingFields.length + thesisFields.length >= 25) break;
-    const fieldName =
-      `📝 Thesis · ${escapeMarkdown(submission.submitterDisplayName)} (@${escapeMarkdown(submission.submitterUsername)})`.slice(
-        0,
-        256,
-      );
-    const valueLimit = Math.min(1024, remainingCharacters - fieldName.length);
-    if (valueLimit <= 0) break;
-    const escapedThesis = escapeMarkdown(submission.thesis);
-    const fieldValue =
-      escapedThesis.length > valueLimit
-        ? `${escapedThesis.slice(0, Math.max(0, valueLimit - 1))}…`
-        : escapedThesis;
-    thesisFields.push({
-      name: fieldName,
-      value: fieldValue,
-      inline: false,
-    });
-    remainingCharacters -= fieldName.length + fieldValue.length;
-  }
-
-  embed.setFields([...existingFields, ...thesisFields]);
+  const theses = await loadThesisBlocks(
+    params.guildId,
+    params.scan.mint,
+    baseCharacters,
+  );
+  return {
+    components: [
+      buildScanCardContainer({
+        payload: params.payload,
+        scan: params.scan,
+        callId: params.callId,
+        theses,
+      }),
+    ],
+    flags: SCAN_CARD_FLAGS,
+  };
 }
 
 async function updateParentMessageThesisEmbed(
@@ -2541,10 +2649,33 @@ async function updateParentMessageThesisEmbed(
     throw new Error("The coin alert channel cannot receive messages.");
   }
   const parentMessage = await channel.messages.fetch(parentMessageId);
+  const containerData = parentMessage.components
+    .find((component) => component.type === 17)
+    ?.toJSON();
   const sourceEmbed = parentMessage.embeds[0];
+  if (!containerData && !sourceEmbed) {
+    throw new Error("The coin alert has no embed to update.");
+  }
+  if (containerData) {
+    const theses = await loadThesisBlocks(guildId, mint, 0);
+    await parentMessage.edit({
+      components: [withThesesOnContainer(containerData as never, theses)],
+      flags: SCAN_CARD_FLAGS,
+    });
+    return;
+  }
   if (!sourceEmbed) throw new Error("The coin alert has no embed to update.");
-
   const embed = new EmbedBuilder(sourceEmbed.toJSON());
-  await addThesesToEmbed(embed, guildId, mint);
+  const existingFields = (embed.toJSON().fields ?? []).filter(
+    (field) => !field.name.startsWith("📝 Thesis ·"),
+  );
+  embed.setFields([
+    ...existingFields,
+    ...(await loadThesisBlocks(guildId, mint, 0)).map((block) => ({
+      name: block.name,
+      value: block.value,
+      inline: false,
+    })),
+  ]);
   await parentMessage.edit({ embeds: [embed] });
 }

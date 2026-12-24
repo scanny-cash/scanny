@@ -37,6 +37,7 @@ export * from './adminRecommendationScan';
 export * from './adminRecommendationsResponse';
 export * from './adminScanSnapshot';
 export * from './adminSessionResponse';
+export * from './adminSessionResponseRole';
 export * from './adminVerifyRequest';
 export * from './certificationNotification';
 export * from './certificationNotificationPlatform';

@@ -27,6 +27,7 @@ import type { GroupCaller } from "../services/callerGroupService";
 import {
   canDismissScan,
   calculateCallPnl,
+  createDiscordScanActionRows,
   createPnlShareActionRow,
   deleteDismissedScanHistoryEntry,
   executeDiscordCommand,
@@ -108,26 +109,38 @@ describe("M1: Live Solana Scanner & Discord Formatting", () => {
       },
     });
 
-    expect(embed.title).toBe("");
-    expect(embed.fields).toHaveLength(0);
-    expect(embed.description).toContain("FDV:");
-    expect(embed.description).toContain("Age:");
+    expect(embed.title).toBe("🆕 💊 **BONK - $BONK**");
+    const fieldNames = embed.fields.map((field) => field.name);
+    expect(fieldNames[0]).toBe("Market");
+    expect(fieldNames).toContain("Links");
+    expect(fieldNames[fieldNames.length - 1]).toBe("Links");
+    if (fieldNames.includes("Holders")) {
+      expect(fieldNames).toContain("Risk");
+    }
+    const allText = [
+      embed.description,
+      ...embed.fields.map((field) => field.value),
+    ].join("\n");
+    expect(allText).toContain("FDV:");
+    expect(allText).toContain("Age:");
     const callerFooter =
       "🏆 @laoyski called at $42.5K · 36m · Current 1.50x · Peak 2.00x";
     expect(embed.footerText).toBe(callerFooter);
     expect(embed.footerIconUrl).toBe("https://cdn.example.com/avatar.png");
     expect(embed.description).not.toContain(callerFooter);
-    expect(embed.description).toContain("Chart:");
-    expect(embed.description).toContain("More:");
+    expect(allText).toContain("Chart:");
+    expect(allText).toContain("More:");
 
     const fixedFdvEmbed = buildScannerEmbed(
       { ...scan, fdvUsd: 5_000 },
       undefined,
       { fdvUsd: 4_500, scannedAt: new Date() },
     );
-    expect(fixedFdvEmbed.description).toContain(
-      "💎 FDV: **$4.5K ➡️ $5.0K**",
-    );
+    const fixedFdvText = [
+      fixedFdvEmbed.description,
+      ...fixedFdvEmbed.fields.map((field) => field.value),
+    ].join("\n");
+    expect(fixedFdvText).toContain("$4.5K ➡️ **$5.0K**");
 
     const enrichedEmbed = buildScannerEmbed({
       ...scan,
@@ -150,21 +163,53 @@ describe("M1: Live Solana Scanner & Discord Formatting", () => {
           initialPercentage: 14,
         },
         devPercentage: 0,
+        sniperConfidence: 88,
+        deployerAddress: "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263",
+        dexScreenerPaid: true,
+        buySellTaxes: {
+          hasBuyTax: true,
+          hasSellTax: true,
+          hasTransferTax: false,
+          buyTaxPct: 3,
+          sellTaxPct: 3,
+          transferTaxPct: null,
+        },
+        poolFees: {
+          dex: "raydium",
+          tradeFeePct: 0.25,
+          creatorFeePct: null,
+          totalFeePct: 0.25,
+        },
+        totalEffectiveFeePct: 6.25,
+        sniperAddresses: [
+          { address: "A", initiallyAcquiredPct: 1, currentHoldingPct: 0 },
+          { address: "B", initiallyAcquiredPct: 1, currentHoldingPct: 0.5 },
+        ],
+        bundlerAddresses: [
+          { address: "C", initiallyAcquiredPct: 2, currentHoldingPct: 0 },
+        ],
       },
       analyticsWarning: null,
     });
-    expect(enrichedEmbed.description).toContain("91%** @ Pump");
-    expect(enrichedEmbed.description).toContain("TH: **3.2**");
-    expect(enrichedEmbed.description).toContain("Total: **201**");
-    expect(enrichedEmbed.description).toContain("avg **24w** top-wallet age");
-    expect(enrichedEmbed.description).toContain("Bundlers: 3");
-    expect(enrichedEmbed.description).toContain("Snipers: 4 · **0.031%**");
-    expect(enrichedEmbed.description).toContain("Fresh: 5");
-    expect(enrichedEmbed.description).toContain("DEV: **0%**");
-    expect(enrichedEmbed.description).toContain("\n\n👥 TH:");
-    expect(enrichedEmbed.description).toContain("\n\n📦 Bundlers:");
-    expect(enrichedEmbed.description).toContain("\n\n📈 Chart:");
-    expect(enrichedEmbed.description).toContain("\n\n```");
+    const enrichedText = [
+      enrichedEmbed.description,
+      ...enrichedEmbed.fields.map((field) => field.value),
+    ].join("\n");
+    expect(enrichedText).toContain("91%** @ Pump");
+    expect(enrichedText).toContain("TH: **3.2**");
+    expect(enrichedText).toContain("Total: **201**");
+    expect(enrichedText).toContain("avg **24w** top-wallet age");
+    expect(enrichedText).toContain("Bundlers: 3");
+    expect(enrichedText).toContain("Snipers: 4 · **0.031%**");
+    expect(enrichedText).toContain("Fresh: 5");
+    expect(enrichedText).toContain("DEV: **0%**");
+    expect(enrichedText).toContain("conf **88**");
+    expect(enrichedText).toContain("buy 3% · sell 3%");
+    expect(enrichedText).toContain("Fee: **6.3%**");
+    expect(enrichedText).toContain("1 dumped / 1 holding");
+    expect(enrichedText).toContain("DexScreener paid");
+    expect(enrichedText).toContain("Deployer:");
+    expect(enrichedEmbed.description).toContain("```");
   }, 15_000);
 });
 
@@ -259,6 +304,31 @@ describe("scan dismissal", () => {
       canDismissScan(createdAt, createdAt + SCAN_DISMISS_WINDOW_MS + 1),
     ).toBe(false);
     expect(canDismissScan(createdAt, createdAt - 1)).toBe(false);
+  });
+
+  it("builds action and Chart/Pump/RugCheck/Solscan link rows", () => {
+    const scan = {
+      mint: "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263",
+      links: {
+        dexscreener: "https://dexscreener.com/solana/bonk",
+        birdeye: "https://birdeye.so/token/bonk",
+        solscan: "https://solscan.io/token/bonk",
+        rugcheck: "https://rugcheck.xyz/tokens/bonk",
+        pumpfun: "https://pump.fun/coin/bonk",
+        photon: "https://photon-sol.tinyastro.io/en/lp/bonk",
+      },
+    } as LiveTokenAnalytics;
+
+    const rows = createDiscordScanActionRows(scan, 42, 99).map((row) =>
+      row.toJSON(),
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.components).toEqual([
+      expect.objectContaining({ label: "Close", style: 4 }),
+      expect.objectContaining({ label: "Refresh" }),
+      expect.objectContaining({ label: "Add thesis" }),
+      expect.objectContaining({ label: "PnL card" }),
+    ]);
   });
 
   it("removes only the matching user's scan history entry", async () => {
@@ -676,7 +746,7 @@ describe("Discord commands list", () => {
         endTimeSec: historyEndTimeSec,
       });
     const restoreCardSpy = () => cardSpy.mockRestore();
-    vi.stubEnv("SOLANA_TRACKER_API_KEY", "");
+    vi.stubEnv("WEBACY_API_KEY", "");
     vi.stubEnv("SCANNY_PUBLIC_URL", "");
 
     try {
@@ -729,7 +799,7 @@ describe("Discord commands list", () => {
         "I just scanned $TEST at $6.90K MC. Now $4.70K MC (0.68x from entry, -31.9%).",
       );
       const scanPreviewUrl = new URL(scanShareDraft.searchParams.get("url")!);
-      expect(scanPreviewUrl.origin).toBe("https://scannycards.fun");
+      expect(scanPreviewUrl.origin).toBe("https://scanny.cash");
       expect(scanPreviewUrl.pathname).toMatch(/^\/api\/share\/pnl\//);
       expect(result.data?.priceCurrentMultiplier).toBeCloseTo(1.08);
       expect(result.data?.firstCallerUsername).toBe("scan_only_test");
@@ -966,7 +1036,7 @@ describe("Discord commands list", () => {
     const cardSpy = vi
       .spyOn(pnlCard, "generatePnlCardImage")
       .mockResolvedValue(Buffer.from("pnl-card-multi-group"));
-    vi.stubEnv("SOLANA_TRACKER_API_KEY", "");
+    vi.stubEnv("WEBACY_API_KEY", "");
 
     try {
       // User scans coin X in Group A; scans now create caller records.
@@ -1072,7 +1142,7 @@ describe("Discord commands list", () => {
       });
       expect(walletCheckB.content).toContain("No payout wallet is set");
 
-      // Add 9 more winning calls in Group A so user becomes eligible in Group A only
+      // Add 9 more winning calls in Group A so user auto-certifies in Group A only
       const [identity] = await db
         .select()
         .from(callersTable)
@@ -1111,7 +1181,7 @@ describe("Discord commands list", () => {
         displayName: "Multi User",
         guildId: groupB,
       });
-      expect(hitRateA.embed?.description).toContain("ELIGIBLE");
+      expect(hitRateA.embed?.description).toContain("CERTIFIED");
       expect(hitRateB.embed?.description).toContain("UNQUALIFIED");
     } finally {
       cardSpy.mockRestore();
@@ -1180,7 +1250,7 @@ describe("shareable PnL cards", () => {
   });
 
   it("requests historical market-cap candles starting at the tracked scan time", async () => {
-    const originalApiKey = process.env["SOLANA_TRACKER_API_KEY"];
+    const originalApiKey = process.env["WEBACY_API_KEY"];
     const fetchMock = vi.fn(async (_input: string | URL) =>
       new Response(
         JSON.stringify({
@@ -1201,7 +1271,7 @@ describe("shareable PnL cards", () => {
     const firstTrackingStart = new Date(Date.now() - 60 * 60 * 1000);
     const secondTrackingStart = new Date(Date.now() - 30 * 60 * 1000);
 
-    process.env["SOLANA_TRACKER_API_KEY"] = "test-api-key";
+    process.env["WEBACY_API_KEY"] = "test-api-key";
     vi.stubGlobal("fetch", fetchMock);
     try {
       const firstChart = await getPnlMarketCapCandles(
@@ -1229,9 +1299,9 @@ describe("shareable PnL cards", () => {
     } finally {
       vi.unstubAllGlobals();
       if (originalApiKey === undefined) {
-        delete process.env["SOLANA_TRACKER_API_KEY"];
+        delete process.env["WEBACY_API_KEY"];
       } else {
-        process.env["SOLANA_TRACKER_API_KEY"] = originalApiKey;
+        process.env["WEBACY_API_KEY"] = originalApiKey;
       }
     }
   });

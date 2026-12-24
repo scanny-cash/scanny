@@ -54,3 +54,7 @@ Thumbs.db
 # Replit
 .cache/
 .local/
+attached_assets/
+
+# Hermes kanban worktrees
+.worktrees/

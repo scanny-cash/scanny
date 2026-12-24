@@ -23,6 +23,13 @@ export const callersTable = pgTable("callers", {
   avatarUrl: text("avatar_url"),
   guildId: text("guild_id").notNull().default("default-guild"),
   payoutWallet: text("payout_wallet"),
+  /**
+   * Set when this row is an alias of another caller (same person on another
+   * platform, matched by payout wallet). Alias rows keep their own platform
+   * id so sign-in/commands still find them, but every row they own belongs to
+   * the account caller.
+   */
+  accountId: integer("account_id"),
   certificationStatus: text("certification_status")
     .notNull()
     .default("unqualified"), // unqualified | eligible | certified | revoked

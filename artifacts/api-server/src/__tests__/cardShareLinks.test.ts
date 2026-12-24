@@ -44,7 +44,7 @@ describe("Discord-safe card sharing", () => {
     const short = new URL(await createCardShareRedirectUrl(intent, "pnl"));
     const token = short.pathname.split("/").at(-2)!;
     tokens.push(token);
-    expect(short.origin).toBe("https://scannycards.fun");
+    expect(short.origin).toBe("https://scanny.cash");
     expect(short.toString().length).toBeLessThan(128);
     expect(createPnlShareActionRow(short.toString())?.toJSON().components[0])
       .toMatchObject({ label: "Share on X", url: short.toString() });

@@ -267,10 +267,15 @@ export function buildLeaderboard(
   return entries.map((entry, idx) => ({ ...entry, rank: idx + 1 }));
 }
 
-export async function syncCallerEligibility(groupProfileId: number): Promise<{
+export async function syncCallerEligibility(
+  groupProfileId: number,
+  options: { autoCertify?: boolean } = {},
+): Promise<{
   caller: GroupCaller;
   evaluation: CallerCertificationEvaluation;
+  autoCertified: boolean;
 }> {
+  const autoCertify = options.autoCertify !== false;
   const caller = await getGroupCallerByProfileId(groupProfileId);
   if (!caller) throw new Error(`Caller group profile ${groupProfileId} not found`);
 
@@ -286,8 +291,68 @@ export async function syncCallerEligibility(groupProfileId: number): Promise<{
 
   const evaluation = evaluateCallerCertification(calls);
 
-  // Only transition between unqualified <-> eligible automatically; never auto-certify!
+  // Never auto-certify revoked callers — only admin approve/exception may revive them.
   if (
+    autoCertify &&
+    (caller.certificationStatus === "unqualified" ||
+      caller.certificationStatus === "eligible") &&
+    evaluation.meetsAllAutomatedCriteria
+  ) {
+    const previousStatus = caller.certificationStatus;
+    const certifiedAt = new Date();
+    const reason =
+      "Automatically certified after clearing the 10-call / 60% / 1.5x gate";
+    const [updated] = await db
+      .update(callerGroupProfilesTable)
+      .set({
+        certificationStatus: "certified",
+        certifiedAt,
+        certifiedBy: "system:auto-certify",
+        certificationNotes: reason,
+        updatedAt: certifiedAt,
+      })
+      .where(
+        and(
+          eq(callerGroupProfilesTable.id, groupProfileId),
+          eq(
+            callerGroupProfilesTable.certificationStatus,
+            previousStatus,
+          ),
+        ),
+      )
+      .returning();
+
+    if (!updated) {
+      const current = await getGroupCallerByProfileId(groupProfileId);
+      if (current?.certificationStatus === "certified") {
+        return { caller: current, evaluation, autoCertified: false };
+      }
+      throw new Error("Caller certification changed before auto-certify completed.");
+    }
+
+    await db.insert(certificationAuditLogTable).values({
+      callerId: caller.callerId,
+      guildId: caller.guildId,
+      previousStatus,
+      newStatus: "certified",
+      actor: "system:auto-certify",
+      reason,
+      metricsSnapshot: evaluation as unknown as Record<string, unknown>,
+    });
+
+    const certifiedCaller = (await getGroupCallerByProfileId(groupProfileId))!;
+    // Same delivery path as manual certify in routes/scanner.ts.
+    // Dynamic import avoids a static cycle with discordBot/telegramBot.
+    const { notifyCallerMonetized } = await import(
+      "./certificationNotifications"
+    );
+    await notifyCallerMonetized(certifiedCaller);
+
+    return { caller: certifiedCaller, evaluation, autoCertified: true };
+  }
+
+  if (
+    !autoCertify &&
     caller.certificationStatus === "unqualified" &&
     evaluation.meetsAllAutomatedCriteria
   ) {
@@ -298,6 +363,7 @@ export async function syncCallerEligibility(groupProfileId: number): Promise<{
     return {
       caller: (await getGroupCallerByProfileId(groupProfileId))!,
       evaluation,
+      autoCertified: false,
     };
   }
 
@@ -312,10 +378,11 @@ export async function syncCallerEligibility(groupProfileId: number): Promise<{
     return {
       caller: (await getGroupCallerByProfileId(groupProfileId))!,
       evaluation,
+      autoCertified: false,
     };
   }
 
-  return { caller, evaluation };
+  return { caller, evaluation, autoCertified: false };
 }
 
 export async function approveCallerCertification(
@@ -327,7 +394,10 @@ export async function approveCallerCertification(
   evaluation: CallerCertificationEvaluation;
   changed: boolean;
 }> {
-  const { caller, evaluation } = await syncCallerEligibility(groupProfileId);
+  // Keep admin attribution: sync metrics/eligibility without system auto-certify.
+  const { caller, evaluation } = await syncCallerEligibility(groupProfileId, {
+    autoCertify: false,
+  });
 
   if (caller.certificationStatus === "certified") {
     return { caller, evaluation, changed: false };
@@ -461,7 +531,10 @@ export async function revokeCallerCertification(
   actor: string,
   reason = "Certification revoked by administrator",
 ): Promise<{ caller: GroupCaller; evaluation: CallerCertificationEvaluation }> {
-  const { caller, evaluation } = await syncCallerEligibility(groupProfileId);
+  // Do not auto-certify right before an admin revoke.
+  const { caller, evaluation } = await syncCallerEligibility(groupProfileId, {
+    autoCertify: false,
+  });
   const previousStatus = caller.certificationStatus;
 
   await db

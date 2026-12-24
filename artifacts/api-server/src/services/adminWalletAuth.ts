@@ -19,6 +19,35 @@ const ED25519_SPKI_PREFIX = Buffer.from("302a300506032b6570032100", "hex");
 const BASE58_ALPHABET =
   "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
 
+/**
+ * team   - Scanny Discord team members and allowlisted wallets: full admin.
+ * owner  - Discord server owners whose server has the bot installed: manage
+ *          their installs (which servers the bot is in, future feature flags).
+ * viewer - any other wallet: read-only board.
+ */
+export type AdminRole = "team" | "owner" | "viewer";
+
+export interface AdminSession {
+  walletAddress: string | null;
+  discordUserId: string | null;
+  discordUsername: string | null;
+  role: AdminRole;
+  /** Discord guild IDs the session user owns where the bot is installed. */
+  guildIds: string[];
+  /** Discord guild IDs the session user is a member of where the bot is installed. */
+  memberGuildIds: string[];
+  expiresAt: number;
+}
+
+export interface AdminSessionInput {
+  walletAddress?: string | null;
+  discordUserId?: string | null;
+  discordUsername?: string | null;
+  role?: AdminRole;
+  guildIds?: string[];
+  memberGuildIds?: string[];
+}
+
 export interface AdminChallenge {
   nonce: string;
   message: string;
@@ -60,6 +89,12 @@ export function isAdminWalletAllowed(address: string): boolean {
   return allowlist.includes(address);
 }
 
+/** The role a wallet gets just for proving its key. */
+export function roleForWallet(address: string | null | undefined): AdminRole {
+  if (address && isAdminWalletAllowed(address)) return "team";
+  return "viewer";
+}
+
 export function verifyAdminWalletSignature(
   walletAddress: string,
   message: string,
@@ -95,15 +130,28 @@ export function verifyAdminWalletSignature(
   }
 }
 
+/**
+ * Create a signed session token. Pass a wallet string for the wallet sign-in
+ * path (role is derived from ADMIN_WALLET_ALLOWLIST) or a full session object
+ * for Discord sign-in (which carries team/owner identity and no wallet).
+ */
 export function createAdminSessionToken(
-  walletAddress: string,
+  session: string | AdminSessionInput,
   now = Date.now(),
 ): string | null {
   const secret = process.env["SESSION_SECRET"];
   if (!secret || secret.length < 32) return null;
+  const input: AdminSessionInput =
+    typeof session === "string" ? { walletAddress: session } : session;
   const payload = Buffer.from(
     JSON.stringify({
-      walletAddress,
+      v: 2,
+      walletAddress: input.walletAddress ?? null,
+      discordUserId: input.discordUserId ?? null,
+      discordUsername: input.discordUsername ?? null,
+      role: input.role ?? roleForWallet(input.walletAddress),
+      guildIds: input.guildIds ?? [],
+      memberGuildIds: input.memberGuildIds ?? [],
       expiresAt: now + ADMIN_SESSION_TTL_MS,
     }),
   ).toString("base64url");
@@ -111,10 +159,10 @@ export function createAdminSessionToken(
   return `${payload}.${signature}`;
 }
 
-export function getAdminWalletFromToken(
+export function getAdminSessionFromToken(
   token: string | undefined,
   now = Date.now(),
-): string | null {
+): AdminSession | null {
   if (!token) return null;
   const secret = process.env["SESSION_SECRET"];
   if (!secret || secret.length < 32) return null;
@@ -134,45 +182,91 @@ export function getAdminWalletFromToken(
   try {
     const parsed = JSON.parse(
       Buffer.from(payload, "base64url").toString("utf8"),
-    ) as { walletAddress?: unknown; expiresAt?: unknown };
-    if (
-      typeof parsed.walletAddress !== "string" ||
-      typeof parsed.expiresAt !== "number" ||
-      parsed.expiresAt <= now ||
-      !isAdminWalletAllowed(parsed.walletAddress)
-    ) {
+    ) as {
+      walletAddress?: unknown;
+      discordUserId?: unknown;
+      discordUsername?: unknown;
+      role?: unknown;
+      guildIds?: unknown;
+      memberGuildIds?: unknown;
+      expiresAt?: unknown;
+    };
+    if (typeof parsed.expiresAt !== "number" || parsed.expiresAt <= now) {
       return null;
     }
-    return parsed.walletAddress;
+    const walletAddress =
+      typeof parsed.walletAddress === "string" ? parsed.walletAddress : null;
+    if (walletAddress && !isValidSolanaPublicKey(walletAddress)) return null;
+    const discordUserId =
+      typeof parsed.discordUserId === "string" ? parsed.discordUserId : null;
+    const discordUsername =
+      typeof parsed.discordUsername === "string" ? parsed.discordUsername : null;
+    const storedRole: AdminRole =
+      parsed.role === "team" || parsed.role === "owner" || parsed.role === "viewer"
+        ? parsed.role
+        : "viewer";
+    if (!walletAddress && !discordUserId) return null;
+    // An allowlisted wallet is always team, even on an older session token.
+    const role: AdminRole =
+      walletAddress && isAdminWalletAllowed(walletAddress)
+        ? "team"
+        : storedRole;
+    const stringList = (value: unknown): string[] =>
+      Array.isArray(value)
+        ? value.filter((entry): entry is string => typeof entry === "string")
+        : [];
+    return {
+      walletAddress,
+      discordUserId,
+      discordUsername,
+      role,
+      guildIds: stringList(parsed.guildIds),
+      memberGuildIds: stringList(parsed.memberGuildIds),
+      expiresAt: parsed.expiresAt,
+    };
   } catch {
     return null;
   }
 }
 
-export function getAdminWalletFromRequest(req: Request): string | null {
+export function getAdminWalletFromToken(
+  token: string | undefined,
+  now = Date.now(),
+): string | null {
+  return getAdminSessionFromToken(token, now)?.walletAddress ?? null;
+}
+
+export function getAdminSessionFromRequest(req: Request): AdminSession | null {
   const token = getCookie(req, ADMIN_SESSION_COOKIE);
-  return getAdminWalletFromToken(token);
+  return getAdminSessionFromToken(token);
+}
+
+export function getAdminWalletFromRequest(req: Request): string | null {
+  return getAdminSessionFromRequest(req)?.walletAddress ?? null;
+}
+
+/** The actor label recorded in audit trails for the current session. */
+export function getAdminActor(
+  session: AdminSession | null | undefined,
+): string | null {
+  if (!session) return null;
+  if (session.walletAddress) return session.walletAddress;
+  if (session.discordUserId) {
+    return `discord:${session.discordUsername ?? session.discordUserId}`;
+  }
+  return null;
 }
 
 export function setAdminSessionCookie(
   res: Response,
   req: Request,
-  walletAddress: string,
+  session: string | AdminSessionInput,
 ): boolean {
-  const token = createAdminSessionToken(walletAddress);
+  const token = createAdminSessionToken(session);
   if (!token) return false;
-
-  const forwardedProto = req
-    .get("x-forwarded-proto")
-    ?.split(",")[0]
-    ?.trim();
-  const secure =
-    (forwardedProto || req.protocol).toLowerCase() === "https" ||
-    process.env["NODE_ENV"] === "production";
-
   res.cookie(ADMIN_SESSION_COOKIE, token, {
     httpOnly: true,
-    secure,
+    secure: isSecureRequest(req),
     sameSite: "strict",
     maxAge: ADMIN_SESSION_TTL_MS,
     path: "/",
@@ -181,36 +275,55 @@ export function setAdminSessionCookie(
 }
 
 export function clearAdminSessionCookie(res: Response, req: Request): void {
-  const forwardedProto = req
-    .get("x-forwarded-proto")
-    ?.split(",")[0]
-    ?.trim();
-  const secure =
-    (forwardedProto || req.protocol).toLowerCase() === "https" ||
-    process.env["NODE_ENV"] === "production";
-
   res.clearCookie(ADMIN_SESSION_COOKIE, {
     httpOnly: true,
-    secure,
+    secure: isSecureRequest(req),
     sameSite: "strict",
     path: "/",
   });
 }
 
+function isSecureRequest(req: Request): boolean {
+  const forwardedProto = req
+    .get("x-forwarded-proto")
+    ?.split(",")[0]
+    ?.trim();
+  return (
+    (forwardedProto || req.protocol).toLowerCase() === "https" ||
+    process.env["NODE_ENV"] === "production"
+  );
+}
+
+/** Any signed-in session (viewer, owner or team). */
 export const requireAdminWallet: RequestHandler = (
   req,
   res,
   next: NextFunction,
 ) => {
   res.setHeader("Cache-Control", "private, no-store");
-  const walletAddress = getAdminWalletFromRequest(req);
-  if (!walletAddress) {
+  const session = getAdminSessionFromRequest(req);
+  if (!session) {
     res.status(401).json({ error: "Admin wallet authentication required" });
     return;
   }
-  res.locals.adminWalletAddress = walletAddress;
+  res.locals.adminSession = session;
+  if (session.walletAddress) res.locals.adminWalletAddress = session.walletAddress;
   next();
 };
+
+/** A signed-in session with one of the given roles. */
+export function requireAdminRole(...roles: AdminRole[]): RequestHandler {
+  return (req, res, next) => {
+    requireAdminWallet(req, res, () => {
+      const session = res.locals.adminSession as AdminSession | undefined;
+      if (!session || !roles.includes(session.role)) {
+        res.status(403).json({ error: "Admin access required" });
+        return;
+      }
+      next();
+    });
+  };
+}
 
 export const requireSameOrigin: RequestHandler = (req, res, next) => {
   res.setHeader("Cache-Control", "no-store");
@@ -261,9 +374,35 @@ export function getTrustedAdminOrigin(req: Request): string | null {
   return origin.origin;
 }
 
+/** Public origin of the current request, used to build the Discord redirect URI. */
+export function getRequestOrigin(req: Request): string | null {
+  const forwardedProto = req
+    .get("x-forwarded-proto")
+    ?.split(",")[0]
+    ?.trim()
+    .toLowerCase();
+  const host = (req.get("x-forwarded-host") ?? req.get("host") ?? "")
+    .split(",")[0]
+    ?.trim()
+    .toLowerCase();
+  if (!host) return null;
+  const proto = forwardedProto || req.protocol.toLowerCase();
+  if (proto !== "https" && !isLoopbackHost(host.split(":")[0] ?? "")) {
+    return null;
+  }
+  return `${proto}://${host}`;
+}
+
 export function getAdminWalletFromLocals(res: Response): string | null {
   const walletAddress = res.locals.adminWalletAddress;
   return typeof walletAddress === "string" ? walletAddress : null;
+}
+
+export function getAdminSessionFromLocals(res: Response): AdminSession | null {
+  const session = res.locals.adminSession;
+  return session && typeof session === "object"
+    ? (session as AdminSession)
+    : null;
 }
 
 function signSessionPayload(payload: string, secret: string): string {

@@ -23,8 +23,8 @@ describe("manual payment card message", () => {
   });
 
   it.each([
-    ["Discord", "I just earned $1,250.00 calling coins on Discord via @ScannyBot!"],
-    ["Telegram", "I just earned $1,250.00 calling coins on Telegram via @ScannyBot!"],
+    ["Discord", "I just earned $1,250.00 calling coins on Discord via @scannycash!"],
+    ["Telegram", "I just earned $1,250.00 calling coins on Telegram via @scannycash!"],
   ] as const)("creates a share draft for %s payouts", (platform, expectedText) => {
     const previewUrl = "https://scanny.example/api/share/earnings/signed-token";
     const shareUrl = createEarningsShareUrl(1250, platform, previewUrl);
@@ -60,7 +60,7 @@ describe("manual payment card message", () => {
       const intent = new URL(createEarningsShareUrl(50, platform));
       expect([...intent.searchParams.keys()]).toEqual(["text"]);
       expect(intent.searchParams.get("text")).toBe(
-        `I just earned $50.00 calling coins on ${platform} via @ScannyBot!`,
+        `I just earned $50.00 calling coins on ${platform} via @scannycash!`,
       );
       expect(intent.toString()).not.toContain("scannycards.fun");
     },

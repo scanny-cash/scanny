@@ -33,10 +33,29 @@ export interface AdminVerifyRequest {
   signature: number[];
 }
 
+/**
+ * @nullable
+ */
+export type AdminSessionResponseRole = typeof AdminSessionResponseRole[keyof typeof AdminSessionResponseRole] | null;
+
+
+export const AdminSessionResponseRole = {
+  team: 'team',
+  owner: 'owner',
+  viewer: 'viewer',
+} as const;
+
 export interface AdminSessionResponse {
   authenticated: boolean;
   /** @nullable */
   walletAddress: string | null;
+  /** @nullable */
+  role: AdminSessionResponseRole;
+  /** @nullable */
+  discordUserId: string | null;
+  /** @nullable */
+  discordUsername: string | null;
+  guildIds: string[];
 }
 
 export type CertifyCallerRequestAction = typeof CertifyCallerRequestAction[keyof typeof CertifyCallerRequestAction];
@@ -300,6 +319,7 @@ export const AdminOperationSystemId = {
   dexScreener: 'dexScreener',
   rugCheck: 'rugCheck',
   solanaTracker: 'solanaTracker',
+  webacy: 'webacy',
   chartData: 'chartData',
   treasuryWatcher: 'treasuryWatcher',
   cardDelivery: 'cardDelivery',

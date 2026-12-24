@@ -1,4 +1,4 @@
-export const PNL_CARD_ORIGIN = "https://scannycards.fun";
+export const PNL_CARD_ORIGIN = "https://scanny.cash";
 const cardHosts = new Set(["scannycards.fun", "www.scannycards.fun"]);
 
 export function isCardDomain(host, forwardedHost) {
@@ -12,5 +12,5 @@ export function isCardDomain(host, forwardedHost) {
 
 export function isPublicCardRequest(method, path) {
   return (method === "GET" || method === "HEAD") &&
-    /^\/api\/share\/(?:pnl|earnings)\/[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+(?:\/image\.png|\/x)?$/.test(path);
+    /^\/api\/share\/(?:pnl|earnings)\/[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+(?:\/image\.(?:png|gif|webp)|\/x)?$/.test(path);
 }

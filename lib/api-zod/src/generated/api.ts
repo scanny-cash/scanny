@@ -47,7 +47,11 @@ export const VerifyAdminWalletSignatureBody = zod.object({
 
 export const VerifyAdminWalletSignatureResponse = zod.object({
   "authenticated": zod.boolean(),
-  "walletAddress": zod.string().nullable()
+  "walletAddress": zod.string().nullable(),
+  "role": zod.union([zod.literal('team'),zod.literal('owner'),zod.literal('viewer'),zod.literal(null)]).nullable(),
+  "discordUserId": zod.string().nullable(),
+  "discordUsername": zod.string().nullable(),
+  "guildIds": zod.array(zod.string())
 })
 
 
@@ -56,7 +60,11 @@ export const VerifyAdminWalletSignatureResponse = zod.object({
  */
 export const GetAdminWalletSessionResponse = zod.object({
   "authenticated": zod.boolean(),
-  "walletAddress": zod.string().nullable()
+  "walletAddress": zod.string().nullable(),
+  "role": zod.union([zod.literal('team'),zod.literal('owner'),zod.literal('viewer'),zod.literal(null)]).nullable(),
+  "discordUserId": zod.string().nullable(),
+  "discordUsername": zod.string().nullable(),
+  "guildIds": zod.array(zod.string())
 })
 
 
@@ -65,7 +73,11 @@ export const GetAdminWalletSessionResponse = zod.object({
  */
 export const LogoutAdminWalletSessionResponse = zod.object({
   "authenticated": zod.boolean(),
-  "walletAddress": zod.string().nullable()
+  "walletAddress": zod.string().nullable(),
+  "role": zod.union([zod.literal('team'),zod.literal('owner'),zod.literal('viewer'),zod.literal(null)]).nullable(),
+  "discordUserId": zod.string().nullable(),
+  "discordUsername": zod.string().nullable(),
+  "guildIds": zod.array(zod.string())
 })
 
 
@@ -198,7 +210,7 @@ export const GetAdminOperationsStatusResponse = zod.object({
   "checkedAt": zod.coerce.date(),
   "processUptimeSeconds": zod.int().min(getAdminOperationsStatusResponseProcessUptimeSecondsMin),
   "systems": zod.array(zod.object({
-  "id": zod.enum(['api', 'database', 'discord', 'telegram', 'solanaRpc', 'dexScreener', 'rugCheck', 'solanaTracker', 'chartData', 'treasuryWatcher', 'cardDelivery']),
+  "id": zod.enum(['api', 'database', 'discord', 'telegram', 'solanaRpc', 'dexScreener', 'rugCheck', 'solanaTracker', 'webacy', 'chartData', 'treasuryWatcher', 'cardDelivery']),
   "label": zod.string(),
   "status": zod.enum(['healthy', 'degraded', 'offline', 'stale', 'unknown']),
   "checkedAt": zod.coerce.date().nullable(),

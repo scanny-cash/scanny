@@ -1,9 +1,290 @@
 @import "tailwindcss";
 
+:root {
+  --scanny-bg: #04070e;
+  --scanny-bg-elevated: #070b16;
+  --scanny-surface: #0a1020;
+  --scanny-surface-raised: #101829;
+  --scanny-surface-muted: #070c18;
+  --scanny-border: #17223a;
+  --scanny-border-strong: #27375a;
+  --scanny-accent: #44e0b6;
+  --scanny-accent-strong: #2fd4a8;
+  --scanny-accent-dim: rgba(68, 224, 182, 0.14);
+  --scanny-accent-glow: rgba(68, 224, 182, 0.3);
+  --scanny-cyan: #38d6ef;
+  --scanny-cyan-dim: rgba(56, 214, 239, 0.14);
+  --scanny-violet: #9b8cff;
+  --scanny-amber: #f5b942;
+  --scanny-rose: #f07178;
+  --scanny-text: #e9eef9;
+  --scanny-text-muted: #8798b6;
+  --scanny-text-faint: #586a89;
+  --scanny-panel-shadow: 0 1px 0 rgba(255, 255, 255, 0.03),
+    0 18px 40px -28px rgba(0, 0, 0, 0.9);
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-scanny-bg: var(--scanny-bg);
+  --color-scanny-bg-elevated: var(--scanny-bg-elevated);
+  --color-scanny-surface: var(--scanny-surface);
+  --color-scanny-surface-raised: var(--scanny-surface-raised);
+  --color-scanny-surface-muted: var(--scanny-surface-muted);
+  --color-scanny-border: var(--scanny-border);
+  --color-scanny-border-strong: var(--scanny-border-strong);
+  --color-scanny-accent: var(--scanny-accent);
+  --color-scanny-accent-strong: var(--scanny-accent-strong);
+  --color-scanny-cyan: var(--scanny-cyan);
+  --color-scanny-violet: var(--scanny-violet);
+  --color-scanny-amber: var(--scanny-amber);
+  --color-scanny-rose: var(--scanny-rose);
+  --color-scanny-text: var(--scanny-text);
+  --color-scanny-muted: var(--scanny-text-muted);
+  --color-scanny-faint: var(--scanny-text-faint);
+  --font-sans: "Sora", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-display: "Space Grotesk", "Sora", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
 @layer base {
+  html {
+    background-color: var(--scanny-bg);
+  }
+
   body {
-    background-color: #060913;
-    color: #e2e8f0;
-    font-family: Inter, ui-sans-serif, system-ui, -apple-system, sans-serif;
+    margin: 0;
+    min-height: 100vh;
+    background-color: var(--scanny-bg);
+    color: var(--scanny-text);
+    font-family: var(--font-sans);
+    font-feature-settings: "ss01" on, "cv11" on;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  ::selection {
+    background: var(--scanny-accent-glow);
+    color: var(--scanny-text);
+  }
+
+  :focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--scanny-accent) 70%, white);
+    outline-offset: 2px;
+  }
+
+  /* Slim, dark scrollbars inside scrolling panels. */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--scanny-border-strong) transparent;
+  }
+  *::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  *::-webkit-scrollbar-thumb {
+    border-radius: 999px;
+    background: var(--scanny-border-strong);
+  }
+  *::-webkit-scrollbar-track {
+    background: transparent;
+  }
+}
+
+@layer utilities {
+  .scanny-panel {
+    border: 1px solid var(--scanny-border);
+    background:
+      linear-gradient(
+        180deg,
+        color-mix(in srgb, var(--scanny-surface-raised) 40%, transparent),
+        transparent 42%
+      ),
+      color-mix(in srgb, var(--scanny-surface) 94%, transparent);
+    box-shadow: var(--scanny-panel-shadow);
+  }
+
+  .scanny-panel-raised {
+    border: 1px solid var(--scanny-border-strong);
+    background: color-mix(in srgb, var(--scanny-surface-raised) 94%, transparent);
+    box-shadow: var(--scanny-panel-shadow);
+  }
+
+  .scanny-accent-ring {
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--scanny-accent) 30%, transparent),
+      0 0 60px -22px var(--scanny-accent-glow);
+  }
+
+  /* Ambient light: mint bloom top-left, cyan top-right, faint grid. */
+  .scanny-grain {
+    background-image:
+      radial-gradient(ellipse 70% 45% at 8% -8%, rgba(68, 224, 182, 0.1), transparent 60%),
+      radial-gradient(ellipse 55% 40% at 100% 0%, rgba(56, 214, 239, 0.07), transparent 55%),
+      radial-gradient(ellipse 90% 50% at 50% 110%, rgba(155, 140, 255, 0.05), transparent 70%);
+    background-attachment: fixed;
+  }
+
+  .scanny-grid {
+    background-image:
+      linear-gradient(to right, rgba(255, 255, 255, 0.028) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(255, 255, 255, 0.028) 1px, transparent 1px);
+    background-size: 56px 56px;
+    mask-image: radial-gradient(ellipse 80% 60% at 50% 0%, black, transparent 78%);
+  }
+
+  /* Micro uppercase label used for every field caption. */
+  .scanny-label {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--scanny-text-faint);
+  }
+
+  .scanny-display {
+    font-family: var(--font-display);
+    letter-spacing: -0.03em;
+  }
+
+  .scanny-num {
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: "tnum" on;
+  }
+
+  .scanny-gradient-text {
+    background: linear-gradient(100deg, #ffffff 0%, #9df3dc 55%, var(--scanny-accent) 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+
+  /* Buttons */
+  .scanny-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 40px;
+    padding: 0 14px;
+    border-radius: 10px;
+    border: 1px solid var(--scanny-border);
+    background: color-mix(in srgb, var(--scanny-surface-raised) 80%, transparent);
+    color: var(--scanny-text);
+    font-size: 13px;
+    font-weight: 500;
+    transition: border-color 160ms ease, background 160ms ease, color 160ms ease,
+      transform 160ms ease;
+  }
+  .scanny-btn:hover {
+    border-color: color-mix(in srgb, var(--scanny-accent) 45%, transparent);
+    color: #ffffff;
+  }
+  .scanny-btn:active {
+    transform: translateY(1px);
+  }
+  .scanny-btn:disabled {
+    opacity: 0.55;
+    cursor: default;
+  }
+
+  .scanny-btn-primary {
+    border-color: transparent;
+    background: linear-gradient(180deg, #5cf0c8, var(--scanny-accent-strong));
+    color: #03241d;
+    font-weight: 700;
+    box-shadow: 0 10px 30px -14px var(--scanny-accent-glow);
+  }
+  .scanny-btn-primary:hover {
+    color: #03241d;
+    border-color: transparent;
+    filter: brightness(1.06);
+  }
+
+  .scanny-btn-ghost {
+    border-color: transparent;
+    background: transparent;
+    color: var(--scanny-text-muted);
+  }
+  .scanny-btn-ghost:hover {
+    background: color-mix(in srgb, var(--scanny-surface-raised) 70%, transparent);
+    border-color: transparent;
+    color: var(--scanny-text);
+  }
+
+  /* Status dot that breathes while the feed is live. */
+  .scanny-live-dot {
+    position: relative;
+    display: inline-flex;
+    height: 7px;
+    width: 7px;
+    border-radius: 999px;
+    background: var(--scanny-accent);
+    box-shadow: 0 0 0 3px rgba(68, 224, 182, 0.14);
+  }
+  .scanny-live-dot::after {
+    content: "";
+    position: absolute;
+    inset: -4px;
+    border-radius: 999px;
+    border: 1px solid var(--scanny-accent);
+    opacity: 0.55;
+    animation: scanny-ping 2.4s cubic-bezier(0, 0, 0.2, 1) infinite;
+  }
+
+  .scanny-fade-in {
+    animation: scanny-rise 420ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+
+  /* Thin progress meter (hit rate, multiplier strength). */
+  .scanny-meter {
+    position: relative;
+    height: 4px;
+    width: 100%;
+    overflow: hidden;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--scanny-border) 80%, transparent);
+  }
+  .scanny-meter > span {
+    position: absolute;
+    inset: 0 auto 0 0;
+    border-radius: 999px;
+    background: linear-gradient(90deg, var(--scanny-cyan), var(--scanny-accent));
+  }
+}
+
+@keyframes scanny-ping {
+  0% {
+    transform: scale(0.7);
+    opacity: 0.7;
+  }
+  70% {
+    transform: scale(1.9);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.9);
+    opacity: 0;
+  }
+}
+
+@keyframes scanny-rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }

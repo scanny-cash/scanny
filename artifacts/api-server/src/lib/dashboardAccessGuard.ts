@@ -11,11 +11,14 @@ const publicAuthRoutes: Record<string, string[]> = {
 export const dashboardAccessGuard: RequestHandler = (req, res, next) => {
   const health = req.path === "/healthz" && ["GET", "HEAD"].includes(req.method);
   const auth = publicAuthRoutes[req.path]?.includes(req.method);
+  // Discord sign-in lands on a top-level redirect URI, so it is public.
+  const discordAuth = ["/admin/auth/discord", "/admin/auth/discord/callback"].includes(req.path) &&
+    ["GET", "HEAD"].includes(req.method);
   // Preview handlers still verify their signed tokens. Nothing else under
   // /api is public, including new routes added in the future.
   const card = ["GET", "HEAD"].includes(req.method) &&
-    /^\/share\/(?:pnl|earnings)\/[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+(?:\/image\.png|\/x)?$/.test(req.path);
-  if (health || auth || card) {
+    /^\/share\/(?:pnl|earnings)\/[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+(?:\/image\.(?:png|gif|webp)|\/x)?$/.test(req.path);
+  if (health || auth || discordAuth || card) {
     next();
     return;
   }

@@ -29,6 +29,9 @@ async function buildAll() {
     // - use path traversal to read files (e.g. @google-cloud/secret-manager loads sibling .proto files)
     external: [
       "*.node",
+      // Zod 4 breaks when esbuild bundles its class constructors into one ESM file
+      // ("Class2 is not a constructor" at boot). Keep it as a runtime import.
+      "zod",
       "@resvg/resvg-js",
       "sharp",
       "better-sqlite3",

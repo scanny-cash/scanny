@@ -1,0 +1,12 @@
+.git
+.worktrees
+node_modules
+**/node_modules
+**/dist
+**/.tsbuildinfo
+generated-artifacts
+.local
+.cache
+coverage
+*.md
+!docs/RAILWAY.r1-stub.md

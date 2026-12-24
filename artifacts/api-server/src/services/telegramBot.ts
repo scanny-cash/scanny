@@ -1,21 +1,47 @@
 import { logger } from "../lib/logger";
 import { recordOperationSignal } from "./operationsHealth";
 import { db } from "@workspace/db";
-import { callersTable, tokenScansTable } from "@workspace/db/schema";
+import { callersTable, callsTable, tokenScansTable } from "@workspace/db/schema";
 import { eq } from "drizzle-orm";
 import {
   canDismissScan,
   deleteDismissedScanHistoryEntry,
   executeDiscordCommand,
+  formatCopyCaReply,
+  recordLiveScanAndCall,
   SCAN_DISMISS_WINDOW_MS,
 } from "./discordBot";
 import { getOrCreateCallerGroupProfile } from "./callerGroupService";
 import { syncCallerEligibility } from "./certificationEngine";
 import {
+  listLatestCallThesesForCoin,
+  upsertCallThesis,
+} from "./callThesisService";
+import {
   extractSolanaAddresses,
+  isValidSolanaAddress,
   type LiveTokenAnalytics,
 } from "./solanaScanner";
 import { normalizeTokenImageUrl } from "./pnlCard";
+import { cardFileExtension, isGifBuffer } from "./chromeCardBase";
+import {
+  SCAN_ACTION_LABELS,
+  SCAN_CARD_ACTIONS,
+  SCANNY_HELP_DESCRIPTION,
+  SCANNY_HELP_TITLE,
+  buildHelpSections,
+} from "./botPresentation";
+import {
+  buildCanonicalScanCard,
+  buildScanCardThesisBlocks,
+  escapeTelegramScanHtml,
+  renderScanCardTelegramHtml,
+  withThesesOnTelegramScanHtml,
+  type CanonicalScanCard,
+  type ScanCardThesis,
+  type ScanFirstCallContext,
+  type ScanInitialSnapshot,
+} from "./scanCardModel";
 
 interface TelegramImageAttachment {
   fileName: string;
@@ -145,6 +171,7 @@ export function routePrivateTelegramWalletReply(
 }
 
 export function formatTelegramResult(result: {
+  command?: string;
   content?: string;
   embed?: {
     title: string;
@@ -155,31 +182,61 @@ export function formatTelegramResult(result: {
   };
   imageAttachment?: TelegramImageAttachment;
 }): string {
+  if (result.command === "help" || result.command === "commands") {
+    const helpSections = [
+      `<b>${escapeTelegramHtml(SCANNY_HELP_TITLE)}</b>`,
+      escapeTelegramHtml(SCANNY_HELP_DESCRIPTION),
+      ...buildHelpSections().map(
+        (section) =>
+          `<b>${escapeTelegramHtml(section.name)}</b>\n${section.lines
+            .map((line) => discordMarkdownToTelegramHtml(line))
+            .join("\n")}`,
+      ),
+    ];
+    const helpText = helpSections.join("\n\n");
+    return helpText.length > 3900
+      ? `${helpText.slice(0, 3890)}\n\n[Message shortened]`
+      : helpText;
+  }
+
   const sections: string[] = [];
   if (result.embed) {
-    sections.push(result.embed.title);
-    if (result.embed.description) sections.push(result.embed.description);
-    for (const field of result.embed.fields) {
-      sections.push(`${field.name}\n${field.value}`);
+    if (result.embed.title) {
+      sections.push(`<b>${escapeTelegramHtml(result.embed.title)}</b>`);
     }
-    if (result.embed.url) sections.push(result.embed.url);
-    if (result.embed.footerText) sections.push(result.embed.footerText);
+    if (result.embed.description) {
+      sections.push(discordMarkdownToTelegramHtml(result.embed.description));
+    }
+    for (const field of result.embed.fields) {
+      sections.push(
+        `<b>${escapeTelegramHtml(field.name)}</b>\n${discordMarkdownToTelegramHtml(field.value)}`,
+      );
+    }
+    if (result.embed.url) sections.push(escapeTelegramHtml(result.embed.url));
+    if (result.embed.footerText) {
+      sections.push(discordMarkdownToTelegramHtml(result.embed.footerText));
+    }
   }
-  if (result.content) sections.unshift(result.content);
+  if (result.content) {
+    sections.unshift(discordMarkdownToTelegramHtml(result.content));
+  }
 
-  const plainText = sections
-    .join("\n\n")
-    .replace(/\*\*(.*?)\*\*/g, "$1")
-    .replace(/`([^`]*)`/g, "$1");
-  return plainText.length > 3900
-    ? `${plainText.slice(0, 3890)}\n\n[Message shortened]`
-    : plainText || "Command completed.";
+  const htmlText = sections.join("\n\n");
+  return htmlText.length > 3900
+    ? `${htmlText.slice(0, 3890)}\n\n[Message shortened]`
+    : htmlText || "Command completed.";
 }
 
+type TelegramInlineButton = {
+  text: string;
+  url?: string;
+  callback_data?: string;
+  /** Bot API 7.11+: copies straight to the user's clipboard, no message. */
+  copy_text?: { text: string };
+};
+
 type TelegramInlineKeyboard = {
-  inline_keyboard: Array<
-    Array<{ text: string; url?: string; callback_data?: string }>
-  >;
+  inline_keyboard: Array<Array<TelegramInlineButton>>;
 };
 
 export function createPnlShareMarkup(
@@ -187,7 +244,7 @@ export function createPnlShareMarkup(
 ): TelegramInlineKeyboard | undefined {
   if (!shareUrl) return undefined;
   return {
-    inline_keyboard: [[{ text: "Share on X", url: shareUrl }]],
+    inline_keyboard: [[{ text: SCAN_ACTION_LABELS.shareOnX, url: shareUrl }]],
   };
 }
 
@@ -197,154 +254,102 @@ export interface TelegramScanMessage {
   replyMarkup: TelegramInlineKeyboard;
 }
 
+type TelegramScanActions = {
+  scanId?: number;
+  callId?: number;
+};
+
+export interface TelegramScanFormatOptions {
+  scanCard?: CanonicalScanCard;
+  callContext?: ScanFirstCallContext;
+  initialScan?: ScanInitialSnapshot;
+  firstCallText?: string;
+  theses?: ScanCardThesis[];
+  actions?: TelegramScanActions;
+}
+
+export function createTelegramScanActionKeyboard(
+  scan: LiveTokenAnalytics,
+  actions?: TelegramScanActions,
+): TelegramInlineKeyboard {
+  const buttons: TelegramInlineButton[] = SCAN_CARD_ACTIONS.map((action) => {
+    if (action.id === "copyCa") {
+      return {
+        text: `${action.emoji} ${action.label}`,
+        copy_text: { text: scan.mint },
+      };
+    }
+    const callbackData =
+      action.id === "close"
+        ? `close:${scan.mint}`
+        : action.id === "refresh"
+          ? `refresh:${scan.mint}`
+          : action.id === "addThesis"
+            ? actions?.callId !== undefined && Number.isInteger(actions.callId)
+              ? `thesis:c:${actions.callId}`
+              : `thesis:m:${scan.mint}`
+            : `pnl:${scan.mint}`;
+    return {
+      text: `${action.emoji} ${action.label}`,
+      callback_data: callbackData,
+    };
+  });
+
+  // Telegram forces every button in a single row into equal narrow columns, so
+  // keep the exact 1:1 action order across two clean rows (3 + 2).
+  return {
+    inline_keyboard: [buttons.slice(0, 3), buttons.slice(3)].filter(
+      (row) => row.length > 0,
+    ),
+  };
+}
+
 export function formatTelegramScanResult(
   scan: LiveTokenAnalytics,
-  firstCallText?: string,
-  dismissal?: { scanId: number; callId: number },
+  firstCallOrOptions?: string | TelegramScanFormatOptions,
+  dismissal?: TelegramScanActions,
 ): TelegramScanMessage {
-  const priceChange = `${scan.priceChange24h > 0 ? "+" : ""}${scan.priceChange24h.toFixed(1)}%`;
-  const pumpProgress =
-    scan.isPumpFun && scan.solanaTrackerMetrics?.pumpCurvePct !== null &&
-    scan.solanaTrackerMetrics?.pumpCurvePct !== undefined
-      ? `🧪 Pump @ ${scan.solanaTrackerMetrics.pumpCurvePct.toFixed(0)}%`
-      : null;
-  const tokenAge = formatTelegramAge(scan.tokenCreatedAt ?? scan.pairCreatedAt);
-  const holderCount = scan.solanaTrackerMetrics?.holderCount;
-  const socialLinks = [
-    { label: "X", url: scan.links.twitter },
-    { label: "Web", url: scan.links.website },
-    { label: "Telegram", url: scan.links.telegram },
-  ]
-    .map((link) => ({ ...link, url: toSafeTelegramUrl(link.url) }))
-    .filter((link): link is { label: string; url: string } => Boolean(link.url));
+  const options: TelegramScanFormatOptions =
+    typeof firstCallOrOptions === "string" || firstCallOrOptions === undefined
+      ? {
+          firstCallText: firstCallOrOptions,
+          actions: dismissal,
+        }
+      : {
+          ...firstCallOrOptions,
+          actions: firstCallOrOptions.actions ?? dismissal,
+        };
 
-  const stats = [
-    `├ Price: <b>${escapeTelegramHtml(formatTelegramUsd(scan.priceUsd))}</b> (${priceChange})`,
-    `├ MC: <b>${escapeTelegramHtml(formatTelegramUsd(scan.marketCapUsd))}</b>${scan.fdvUsd !== null ? ` · FDV: <b>${escapeTelegramHtml(formatTelegramUsd(scan.fdvUsd))}</b>` : ""}`,
-    `├ Vol 24h: <b>${escapeTelegramHtml(formatTelegramUsd(scan.volume24hUsd))}</b> · LP: <b>${escapeTelegramHtml(formatTelegramUsd(scan.liquidityUsd))}</b>`,
-    `└ 1H: <b>${scan.priceChange1h > 0 ? "+" : ""}${scan.priceChange1h.toFixed(1)}%</b> · 5M: <b>${scan.priceChange5m > 0 ? "+" : ""}${scan.priceChange5m.toFixed(1)}%</b>`,
-  ];
+  const card =
+    options.scanCard ??
+    buildCanonicalScanCard(scan, options.callContext, options.initialScan);
 
-  const metrics = scan.solanaTrackerMetrics;
-  const security = [
-    `├ Risk: <b>${escapeTelegramHtml(scan.riskLevel.toUpperCase())}</b>${scan.riskScore !== null ? ` · Score ${scan.riskScore}` : ""}`,
-    scan.top10HolderPct !== null
-      ? `├ Top 10: <b>${scan.top10HolderPct.toFixed(1)}%</b>`
-      : null,
-    scan.mintAuthorityRevoked !== null || scan.freezeAuthorityRevoked !== null
-      ? `├ Authorities: Mint ${formatTelegramAuthority(scan.mintAuthorityRevoked)} · Freeze ${formatTelegramAuthority(scan.freezeAuthorityRevoked)}`
-      : null,
-    scan.lpBurnedPct !== null
-      ? `├ LP burned: <b>${scan.lpBurnedPct.toFixed(1)}%</b>`
-      : null,
-    metrics?.devPercentage !== null && metrics?.devPercentage !== undefined
-      ? `├ Dev: <b>${metrics.devPercentage.toFixed(1)}%</b>`
-      : null,
-    metrics?.bundlers?.count !== null && metrics?.bundlers?.count !== undefined
-      ? `├ Bundlers: <b>${metrics.bundlers.count}</b>${metrics.bundlers.percentage !== null ? ` (${metrics.bundlers.percentage.toFixed(1)}%)` : ""}`
-      : null,
-    metrics?.freshWallets?.count !== null && metrics?.freshWallets?.count !== undefined
-      ? `└ Fresh wallets: <b>${metrics.freshWallets.count}</b>${metrics.freshWallets.percentage !== null ? ` (${metrics.freshWallets.percentage.toFixed(1)}%)` : ""}`
-      : null,
-  ].filter((line): line is string => Boolean(line));
-
-  const meta = [
-    pumpProgress,
-    tokenAge ? `🌱 ${tokenAge}` : null,
-    holderCount !== null && holderCount !== undefined
-      ? `👁 ${formatTelegramCount(holderCount)} holders`
-      : null,
-  ].filter(Boolean).join(" · ");
-
-  const sections = [
-    `<b>🆕 ${escapeTelegramHtml(scan.name)} ($${escapeTelegramHtml(scan.symbol)})</b>`,
-    meta,
-    `<b>📊 Stats</b>\n${stats.join("\n")}`,
-    security.length > 0 ? `<b>🔒 Security</b>\n${security.join("\n")}` : null,
-    socialLinks.length > 0
-      ? `<b>🔗 Socials</b> · ${socialLinks.map((link) => `<a href="${escapeTelegramHtml(link.url)}">${link.label}</a>`).join(" · ")}`
-      : null,
-    `<code>${escapeTelegramHtml(scan.mint)}</code>`,
-    firstCallText
-      ? `🔥 ${escapeTelegramHtml(firstCallText.replace(/^🏆\s*/, ""))}`
-      : null,
-  ].filter((section): section is string => Boolean(section));
-
-  const inlineKeyboard: TelegramInlineKeyboard["inline_keyboard"] = [
-    [
-      { text: "📈 Chart", url: scan.links.dexscreener },
-      { text: "🧪 Pump.fun", url: scan.links.pumpfun },
-    ],
-    [
-      { text: "🛡 RugCheck", url: scan.links.rugcheck },
-      { text: "🔎 Solscan", url: scan.links.solscan },
-    ],
-  ];
-  if (dismissal) {
-    inlineKeyboard.push([
-      {
-        text: "❌",
-        callback_data: `dismiss:${dismissal.scanId}:${dismissal.callId}`,
-      },
-    ]);
-  }
+  const text = renderScanCardTelegramHtml(card, {
+    ...(options.firstCallText !== undefined
+      ? { footerTextOverride: options.firstCallText }
+      : {}),
+    theses: options.theses,
+  });
 
   return {
-    text: sections.join("\n\n").slice(0, 3900),
+    text,
     imageUrl: scan.imageUrl
       ? (normalizeTokenImageUrl(scan.imageUrl)?.href ?? null)
       : null,
-    replyMarkup: { inline_keyboard: inlineKeyboard },
+    replyMarkup: createTelegramScanActionKeyboard(scan, options.actions),
   };
 }
 
 function escapeTelegramHtml(value: string): string {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;");
+  return escapeTelegramScanHtml(value);
 }
 
-function formatTelegramUsd(value: number | null | undefined): string {
-  if (value === null || value === undefined || !Number.isFinite(value)) {
-    return "N/A";
-  }
-  const absolute = Math.abs(value);
-  if (absolute >= 1_000_000) return `$${(value / 1_000_000).toFixed(1)}M`;
-  if (absolute >= 1_000) return `$${(value / 1_000).toFixed(1)}K`;
-  if (absolute >= 1) return `$${value.toFixed(2)}`;
-  return `$${Number(value.toPrecision(3)).toString()}`;
-}
-
-function formatTelegramCount(value: number): string {
-  return new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 }).format(value);
-}
-
-function formatTelegramAge(value: string | null | undefined): string | null {
-  if (!value) return null;
-  const milliseconds = Date.now() - new Date(value).getTime();
-  if (!Number.isFinite(milliseconds) || milliseconds < 0) return null;
-  const minutes = Math.floor(milliseconds / 60_000);
-  if (minutes < 60) return `${minutes}m`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h`;
-  return `${Math.floor(hours / 24)}d`;
-}
-
-function formatTelegramAuthority(revoked: boolean | null): string {
-  if (revoked === null) return "Unknown";
-  return revoked ? "Revoked" : "Active";
-}
-
-function toSafeTelegramUrl(value: string | null | undefined): string | null {
-  if (!value) return null;
-  try {
-    const url = new URL(value);
-    return url.protocol === "https:" ? url.toString() : null;
-  } catch {
-    return null;
-  }
+function discordMarkdownToTelegramHtml(value: string): string {
+  const escaped = escapeTelegramHtml(value);
+  return escaped
+    .replace(/\*\*(.+?)\*\*/g, "<b>$1</b>")
+    .replace(/`([^`]+)`/g, "<code>$1</code>")
+    .replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, "$1<i>$2</i>");
 }
 
 async function telegramSendPhoto(
@@ -370,15 +375,20 @@ async function telegramSendPhoto(
   if (options?.replyMarkup) {
     form.append("reply_markup", JSON.stringify(options.replyMarkup));
   }
+  const isGif =
+    isGifBuffer(image.data) || image.fileName.toLowerCase().endsWith(".gif");
+  const method = isGif ? "sendAnimation" : "sendPhoto";
+  const fieldName = isGif ? "animation" : "photo";
+  const mimeType = isGif ? "image/gif" : "image/png";
   form.append(
-    "photo",
-    new Blob([new Uint8Array(image.data)], { type: "image/png" }),
+    fieldName,
+    new Blob([new Uint8Array(image.data)], { type: mimeType }),
     image.fileName,
   );
 
   let response: Response;
   try {
-    response = await fetch(`https://api.telegram.org/bot${token}/sendPhoto`, {
+    response = await fetch(`https://api.telegram.org/bot${token}/${method}`, {
       method: "POST",
       body: form,
       signal: AbortSignal.timeout(35_000),
@@ -395,7 +405,7 @@ async function telegramSendPhoto(
   const payload = (await response.json()) as TelegramApiResponse<unknown>;
   if (!response.ok || !payload.ok) {
     throw new TelegramApiError(
-      `Telegram API sendPhoto failed: ${payload.description ?? `HTTP ${response.status}`}`,
+      `Telegram API ${method} failed: ${payload.description ?? `HTTP ${response.status}`}`,
       response.status || 400,
     );
   }
@@ -454,7 +464,7 @@ export async function sendTelegramMonetizationWelcome(
     await telegramSendPhoto(
       token,
       chatId,
-      { fileName: "scanny-monetized.png", data: image },
+      { fileName: `scanny-monetized.${cardFileExtension(image)}`, data: image },
     );
     return { messageSent: true, cardSent: true };
   } catch {
@@ -484,7 +494,7 @@ export async function sendTelegramMonetizationAnnouncement(
     await telegramSendPhoto(
       token,
       chatId,
-      { fileName: "scanny-monetized.png", data: image },
+      { fileName: `scanny-monetized.${cardFileExtension(image)}`, data: image },
     );
     return { messageSent: true, cardSent: true };
   } catch {
@@ -511,6 +521,20 @@ function getTelegramCommandContext(message: TelegramMessage) {
   };
 }
 
+/** Publish the / command menu Telegram shows when the user types "/". */
+async function registerTelegramCommandMenu(token: string): Promise<void> {
+  await telegramApi(token, "setMyCommands", {
+    commands: [
+      { command: "scan", description: "Scan a Solana token" },
+      { command: "pnl", description: "PnL card for a token or your last call" },
+      { command: "status", description: "Your caller status and hit rate" },
+      { command: "wallet", description: "Set your payout wallet (private chat)" },
+      { command: "treasury", description: "Open the treasury on Solscan" },
+      { command: "help", description: "Every Scanny command" },
+    ],
+  });
+}
+
 export async function startTelegramBotIfConfigured(): Promise<void> {
   const token = process.env["TELEGRAM_BOT_TOKEN"];
   if (!token) {
@@ -531,6 +555,12 @@ export async function startTelegramBotIfConfigured(): Promise<void> {
       lastError: null,
     };
     logger.info({ botTag: me.username }, "Telegram bot connected");
+    await registerTelegramCommandMenu(token).catch((err) =>
+      logger.warn(
+        { error: getSafeTelegramError(err, token) },
+        "Telegram command menu could not be registered",
+      ),
+    );
     void pollTelegramUpdates(token);
   } catch (err) {
     const message = getSafeTelegramError(err, token);
@@ -559,12 +589,12 @@ export async function sendTelegramManualPayoutCard(
   await telegramSendPhoto(
     token,
     chatId,
-    { fileName: "scanny-payment-card.png", data: image },
+    { fileName: `scanny-payment-card.${cardFileExtension(image)}`, data: image },
     message,
     shareUrl
       ? {
           replyMarkup: {
-            inline_keyboard: [[{ text: "Share on X", url: shareUrl }]],
+            inline_keyboard: [[{ text: SCAN_ACTION_LABELS.shareOnX, url: shareUrl }]],
           },
         }
       : undefined,
@@ -576,6 +606,332 @@ function getSafeTelegramError(err: unknown, token: string): string {
   return message
     .replaceAll(token, "[redacted]")
     .replace(/https:\/\/api\.telegram\.org\/bot[^/\s]+/g, "[Telegram API URL]");
+}
+
+const pendingTelegramTheses = new Map<
+  string,
+  {
+    mint: string;
+    callId?: number;
+    chatId: number;
+    userId: number;
+    scanMessageId?: number;
+    expiresAt: number;
+  }
+>();
+
+const recentTelegramScanCards = new Map<
+  string,
+  {
+    html: string;
+    replyMarkup: TelegramInlineKeyboard;
+    imageUrl: string | null;
+  }
+>();
+
+function telegramScanCardKey(chatId: number, messageId: number): string {
+  return `${chatId}:${messageId}`;
+}
+
+function rememberTelegramScanCard(
+  chatId: number,
+  messageId: number | undefined,
+  card: {
+    html: string;
+    replyMarkup: TelegramInlineKeyboard;
+    imageUrl: string | null;
+  },
+): void {
+  if (messageId === undefined) return;
+  const key = telegramScanCardKey(chatId, messageId);
+  recentTelegramScanCards.set(key, card);
+  if (recentTelegramScanCards.size > 500) {
+    const oldestKey = recentTelegramScanCards.keys().next().value;
+    if (oldestKey !== undefined) recentTelegramScanCards.delete(oldestKey);
+  }
+}
+
+async function loadTelegramThesisBlocks(
+  guildId: string | undefined,
+  mint: string,
+  baseCharacters: number,
+): Promise<ScanCardThesis[]> {
+  if (!guildId) return [];
+  try {
+    const submissions = await listLatestCallThesesForCoin(guildId, mint);
+    return buildScanCardThesisBlocks(submissions, baseCharacters);
+  } catch {
+    return [];
+  }
+}
+
+function pendingThesisKey(chatId: number, userId: number): string {
+  return `${chatId}:${userId}`;
+}
+
+async function handleTelegramCallbackQuery(
+  token: string,
+  callback: TelegramCallbackQuery,
+): Promise<void> {
+  const data = callback.data ?? "";
+  if (data.startsWith("dismiss:")) {
+    await handleTelegramScanDismiss(token, callback);
+    return;
+  }
+  if (data.startsWith("close:")) {
+    const message = callback.message;
+    if (!message?.message_id) {
+      await telegramApi(token, "answerCallbackQuery", {
+        callback_query_id: callback.id,
+        text: "Could not close this scan.",
+      });
+      return;
+    }
+    try {
+      await telegramApi(token, "deleteMessage", {
+        chat_id: message.chat.id,
+        message_id: message.message_id,
+      });
+      recentTelegramScanCards.delete(
+        telegramScanCardKey(message.chat.id, message.message_id),
+      );
+      await telegramApi(token, "answerCallbackQuery", {
+        callback_query_id: callback.id,
+      });
+    } catch (err) {
+      logger.warn(
+        { error: getSafeTelegramError(err, token) },
+        "Could not delete closed Telegram scan message",
+      );
+      await telegramApi(token, "answerCallbackQuery", {
+        callback_query_id: callback.id,
+        text: "Could not delete this message.",
+      });
+    }
+    return;
+  }
+  if (data.startsWith("copy:")) {
+    const mint = data.slice("copy:".length);
+    if (!isValidSolanaAddress(mint)) {
+      await telegramApi(token, "answerCallbackQuery", {
+        callback_query_id: callback.id,
+        text: "That mint is invalid.",
+      });
+      return;
+    }
+    await telegramApi(token, "answerCallbackQuery", {
+      callback_query_id: callback.id,
+      text: formatCopyCaReply(mint).slice(0, 200),
+      show_alert: true,
+    });
+    if (callback.message?.chat.id) {
+      await telegramApi(token, "sendMessage", {
+        chat_id: callback.message.chat.id,
+        text: `<code>${escapeTelegramHtml(formatCopyCaReply(mint))}</code>`,
+        parse_mode: "HTML",
+        reply_parameters: callback.message.message_id
+          ? { message_id: callback.message.message_id }
+          : undefined,
+      });
+    }
+    return;
+  }
+  if (data.startsWith("pnl:")) {
+    const mint = data.slice("pnl:".length);
+    if (!isValidSolanaAddress(mint) || !callback.message) {
+      await telegramApi(token, "answerCallbackQuery", {
+        callback_query_id: callback.id,
+        text: "Could not build a PnL card for that mint.",
+      });
+      return;
+    }
+    await telegramApi(token, "answerCallbackQuery", {
+      callback_query_id: callback.id,
+      text: "Building PnL card…",
+    });
+    try {
+      const ctx = getTelegramCommandContext({
+        ...callback.message,
+        from: callback.from,
+        text: `/pnl ${mint}`,
+      });
+      const result = await executeDiscordCommand(`/pnl ${mint}`, ctx);
+      if (result.imageAttachment) {
+        await telegramSendPhoto(
+          token,
+          callback.message.chat.id,
+          result.imageAttachment,
+          undefined,
+          result.xShareUrl
+            ? {
+                replyMarkup: {
+                  inline_keyboard: [
+                    [{ text: SCAN_ACTION_LABELS.shareOnX, url: result.xShareUrl }],
+                  ],
+                },
+              }
+            : undefined,
+        );
+      } else {
+        await telegramApi(token, "sendMessage", {
+          chat_id: callback.message.chat.id,
+          text:
+            formatTelegramResult(result) || `Could not build a PnL card for ${mint}.`,
+          parse_mode: "HTML",
+          disable_web_page_preview: true,
+        });
+      }
+    } catch (err) {
+      logger.warn(
+        { error: getSafeTelegramError(err, token), mint },
+        "Telegram scan PnL card failed",
+      );
+      await telegramApi(token, "sendMessage", {
+        chat_id: callback.message.chat.id,
+        text: "Could not build the PnL card. Try again shortly.",
+      });
+    }
+    return;
+  }
+  if (data.startsWith("refresh:")) {
+    const mint = data.slice("refresh:".length);
+    if (!isValidSolanaAddress(mint) || !callback.message) {
+      await telegramApi(token, "answerCallbackQuery", {
+        callback_query_id: callback.id,
+        text: "Could not refresh this scan.",
+      });
+      return;
+    }
+    await telegramApi(token, "answerCallbackQuery", {
+      callback_query_id: callback.id,
+      text: "Refreshing…",
+    });
+    try {
+      const ctx = getTelegramCommandContext({
+        ...callback.message,
+        from: callback.from,
+        text: mint,
+      });
+      const result = await recordLiveScanAndCall({ mint, ctx });
+      const theses = await loadTelegramThesisBlocks(
+        ctx.guildId,
+        result.scan.mint,
+        0,
+      );
+      const scanMessage = formatTelegramScanResult(result.scan, {
+        scanCard: result.scanCard,
+        theses,
+        actions: { scanId: result.scanHistoryId, callId: result.call.id },
+      });
+      await deliverTelegramScanResult(
+        scanMessage,
+        callback.message.message_id,
+        async (text, replyMarkup, replyToMessageId, linkPreviewUrl) => {
+          const sent = await telegramApi<TelegramMessage>(token, "sendMessage", {
+            chat_id: callback.message!.chat.id,
+            text,
+            parse_mode: "HTML",
+            reply_markup: replyMarkup,
+            link_preview_options: linkPreviewUrl
+              ? {
+                  url: linkPreviewUrl,
+                  prefer_small_media: true,
+                  show_above_text: true,
+                }
+              : { is_disabled: true },
+            ...(replyToMessageId !== undefined
+              ? { reply_parameters: { message_id: replyToMessageId } }
+              : {}),
+          });
+          rememberTelegramScanCard(callback.message!.chat.id, sent.message_id, {
+            html: text,
+            replyMarkup,
+            imageUrl: linkPreviewUrl ?? null,
+          });
+        },
+      );
+    } catch (err) {
+      logger.warn(
+        { error: getSafeTelegramError(err, token), mint },
+        "Telegram scan refresh failed",
+      );
+      await telegramApi(token, "sendMessage", {
+        chat_id: callback.message.chat.id,
+        text: "Could not refresh this scan. Try again shortly.",
+      });
+    }
+    return;
+  }
+  if (data.startsWith("thesis:")) {
+    const parts = data.split(":");
+    const kind = parts[1];
+    const value = parts.slice(2).join(":");
+    const mint =
+      kind === "m" && isValidSolanaAddress(value)
+        ? value
+        : kind === "c"
+          ? undefined
+          : undefined;
+    const callId =
+      kind === "c" && Number.isInteger(Number(value)) ? Number(value) : undefined;
+    if ((!mint && callId === undefined) || !callback.message) {
+      await telegramApi(token, "answerCallbackQuery", {
+        callback_query_id: callback.id,
+        text: "That thesis target is unavailable.",
+      });
+      return;
+    }
+    let resolvedMint = mint;
+    // Resolve mint from calls table when thesis:c:<id>
+    if (!resolvedMint && callId !== undefined) {
+      const [call] = await db
+        .select({ mint: callsTable.mint })
+        .from(callsTable)
+        .where(eq(callsTable.id, callId))
+        .limit(1);
+      resolvedMint = call?.mint;
+    }
+    if (!resolvedMint || !isValidSolanaAddress(resolvedMint)) {
+      await telegramApi(token, "answerCallbackQuery", {
+        callback_query_id: callback.id,
+        text: "That call could not be found.",
+      });
+      return;
+    }
+    pendingTelegramTheses.set(
+      pendingThesisKey(callback.message.chat.id, callback.from.id),
+      {
+        mint: resolvedMint,
+        callId,
+        chatId: callback.message.chat.id,
+        userId: callback.from.id,
+        scanMessageId: callback.message.message_id,
+        expiresAt: Date.now() + 5 * 60_000,
+      },
+    );
+    await telegramApi(token, "answerCallbackQuery", {
+      callback_query_id: callback.id,
+      text: "Reply with your thesis.",
+    });
+    await telegramApi(token, "sendMessage", {
+      chat_id: callback.message.chat.id,
+      text: `📝 Reply to this message with your thesis for <code>${escapeTelegramHtml(resolvedMint)}</code>.`,
+      parse_mode: "HTML",
+      reply_markup: {
+        force_reply: true,
+        selective: true,
+      },
+      reply_parameters: callback.message.message_id
+        ? { message_id: callback.message.message_id }
+        : undefined,
+    });
+    return;
+  }
+
+  await telegramApi(token, "answerCallbackQuery", {
+    callback_query_id: callback.id,
+    text: "This action is no longer available.",
+  });
 }
 
 async function handleTelegramScanDismiss(
@@ -696,11 +1052,111 @@ async function pollTelegramUpdates(token: string): Promise<void> {
       for (const update of updates) {
         offset = update.update_id + 1;
         if (update.callback_query) {
-          await handleTelegramScanDismiss(token, update.callback_query);
+          await handleTelegramCallbackQuery(token, update.callback_query);
           continue;
         }
         const message = update.message;
-        if (!message?.text || message.from?.is_bot) continue;
+        if (!message?.text || !message.from || message.from.is_bot) continue;
+
+        const pendingKey = pendingThesisKey(message.chat.id, message.from.id);
+        const pendingThesis = pendingTelegramTheses.get(pendingKey);
+        if (pendingThesis) {
+          if (pendingThesis.expiresAt < Date.now()) {
+            pendingTelegramTheses.delete(pendingKey);
+          } else {
+            const thesisText = message.text.trim();
+            if (thesisText.length > 0 && !thesisText.startsWith("/")) {
+              pendingTelegramTheses.delete(pendingKey);
+              try {
+                const ctx = getTelegramCommandContext(message);
+                const [tokenMeta] = await db
+                  .select({
+                    symbol: callsTable.symbol,
+                    name: callsTable.name,
+                    mint: callsTable.mint,
+                  })
+                  .from(callsTable)
+                  .where(eq(callsTable.mint, pendingThesis.mint))
+                  .limit(1);
+                const parentMessageId = `telegram:${message.chat.id}:${pendingThesis.mint}`;
+                const guildId = ctx.guildId ?? `telegram:${message.chat.id}`;
+                await upsertCallThesis({
+                  callId: pendingThesis.callId ?? null,
+                  guildId,
+                  channelId: ctx.channelId ?? `telegram:${message.chat.id}`,
+                  parentMessageId,
+                  mint: pendingThesis.mint,
+                  symbol: tokenMeta?.symbol ?? "UNKNOWN",
+                  name: tokenMeta?.name ?? "Unknown",
+                  discordUserId: ctx.discordUserId,
+                  username: ctx.username,
+                  displayName: ctx.displayName || ctx.username,
+                  thesis: thesisText,
+                });
+                if (pendingThesis.scanMessageId !== undefined) {
+                  const cardKey = telegramScanCardKey(
+                    message.chat.id,
+                    pendingThesis.scanMessageId,
+                  );
+                  const storedCard = recentTelegramScanCards.get(cardKey);
+                  if (storedCard) {
+                    try {
+                      const theses = await loadTelegramThesisBlocks(
+                        guildId,
+                        pendingThesis.mint,
+                        0,
+                      );
+                      const updatedHtml = withThesesOnTelegramScanHtml(
+                        storedCard.html,
+                        theses,
+                      );
+                      await telegramApi(token, "editMessageText", {
+                        chat_id: message.chat.id,
+                        message_id: pendingThesis.scanMessageId,
+                        text: updatedHtml,
+                        parse_mode: "HTML",
+                        reply_markup: storedCard.replyMarkup,
+                        link_preview_options: storedCard.imageUrl
+                          ? {
+                              url: storedCard.imageUrl,
+                              prefer_small_media: true,
+                              show_above_text: true,
+                            }
+                          : { is_disabled: true },
+                      });
+                      recentTelegramScanCards.set(cardKey, {
+                        ...storedCard,
+                        html: updatedHtml,
+                      });
+                    } catch (editErr) {
+                      logger.warn(
+                        { error: getSafeTelegramError(editErr, token) },
+                        "Could not update Telegram scan card with thesis",
+                      );
+                    }
+                  }
+                }
+                await telegramApi(token, "sendMessage", {
+                  chat_id: message.chat.id,
+                  text: "Thesis saved.",
+                  reply_parameters: message.message_id
+                    ? { message_id: message.message_id }
+                    : undefined,
+                });
+              } catch (err) {
+                logger.warn(
+                  { error: getSafeTelegramError(err, token) },
+                  "Telegram thesis save failed",
+                );
+                await telegramApi(token, "sendMessage", {
+                  chat_id: message.chat.id,
+                  text: "Could not save that thesis. Try again.",
+                });
+              }
+              continue;
+            }
+          }
+        }
 
         const input = routePrivateTelegramWalletReply(
           message.text,
@@ -749,6 +1205,7 @@ async function pollTelegramUpdates(token: string): Promise<void> {
               await telegramApi(token, "sendMessage", {
                 chat_id: message.chat.id,
                 text,
+                parse_mode: "HTML",
                 disable_web_page_preview: true,
               });
             }
@@ -761,43 +1218,61 @@ async function pollTelegramUpdates(token: string): Promise<void> {
               typeof result.data?.scanId === "number"
                 ? result.data.scanId
                 : undefined;
-            const scanMessage = formatTelegramScanResult(
-              result.scan,
-              result.embed?.footerText,
-              callId !== undefined && scanId !== undefined
-                ? { callId, scanId }
-                : undefined,
+            const telegramCtx = getTelegramCommandContext(message);
+            const theses = await loadTelegramThesisBlocks(
+              telegramCtx.guildId,
+              result.scan.mint,
+              0,
             );
-            const keyboard = scanMessage.replyMarkup;
+            const scanMessage = formatTelegramScanResult(result.scan, {
+              scanCard: result.scanCard,
+              firstCallText: result.scanCard ? undefined : result.embed?.footerText,
+              theses,
+              actions:
+                callId !== undefined && scanId !== undefined
+                  ? { callId, scanId }
+                  : undefined,
+            });
             await deliverTelegramScanResult(
               scanMessage,
               message.message_id,
-              (text, replyMarkup, replyToMessageId, linkPreviewUrl) =>
-                telegramApi(token, "sendMessage", {
-                  chat_id: message.chat.id,
-                  text,
-                  parse_mode: "HTML",
-                  reply_markup: replyMarkup,
-                  link_preview_options: linkPreviewUrl
-                    ? {
-                        url: linkPreviewUrl,
-                        prefer_small_media: true,
-                        show_above_text: true,
-                      }
-                    : { is_disabled: true },
-                  ...(replyToMessageId !== undefined
-                    ? {
-                        reply_parameters: {
-                          message_id: replyToMessageId,
-                        },
-                      }
-                    : {}),
-                }),
+              async (text, replyMarkup, replyToMessageId, linkPreviewUrl) => {
+                const sent = await telegramApi<TelegramMessage>(
+                  token,
+                  "sendMessage",
+                  {
+                    chat_id: message.chat.id,
+                    text,
+                    parse_mode: "HTML",
+                    reply_markup: replyMarkup,
+                    link_preview_options: linkPreviewUrl
+                      ? {
+                          url: linkPreviewUrl,
+                          prefer_small_media: true,
+                          show_above_text: true,
+                        }
+                      : { is_disabled: true },
+                    ...(replyToMessageId !== undefined
+                      ? {
+                          reply_parameters: {
+                            message_id: replyToMessageId,
+                          },
+                        }
+                      : {}),
+                  },
+                );
+                rememberTelegramScanCard(message.chat.id, sent.message_id, {
+                  html: text,
+                  replyMarkup,
+                  imageUrl: linkPreviewUrl ?? null,
+                });
+              },
             );
           } else {
             await telegramApi(token, "sendMessage", {
               chat_id: message.chat.id,
               text,
+              parse_mode: "HTML",
               disable_web_page_preview: true,
             });
           }

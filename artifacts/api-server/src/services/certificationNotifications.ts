@@ -106,12 +106,15 @@ export async function notifyCallerMonetized(
 
   let image: Buffer | undefined;
   try {
-    image = await generateMonetizationCardImage({
-      recipientName: caller.displayName || caller.username,
-      recipientAvatarDataUri: isTelegram
-        ? await getTelegramAvatarDataUri(caller.discordUserId)
-        : null,
-    });
+    image = await generateMonetizationCardImage(
+      {
+        recipientName: caller.displayName || caller.username,
+        recipientAvatarDataUri: isTelegram
+          ? await getTelegramAvatarDataUri(caller.discordUserId)
+          : null,
+      },
+      { format: isTelegram ? "gif" : "webp" },
+    );
   } catch (err) {
     recordOperationSignal(
       "cardDelivery",

@@ -47,10 +47,13 @@ export async function sendManualPayoutCard(input: {
   }
 
   const paidAt = new Date();
-  const image = await generateEarningsCardImage({
-    amountUsd,
-    paidAt,
-  });
+  const image = await generateEarningsCardImage(
+    {
+      amountUsd,
+      paidAt,
+    },
+    { format: isTelegram ? "gif" : "webp" },
+  );
   const previewUrl = createEarningsCardPreviewUrl(amountUsd, paidAt);
   const shareUrl = await createCardShareRedirectUrl(createEarningsShareUrl(
     amountUsd,

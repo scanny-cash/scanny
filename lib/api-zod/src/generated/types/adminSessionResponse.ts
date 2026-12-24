@@ -5,9 +5,17 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
+import type { AdminSessionResponseRole } from './adminSessionResponseRole';
 
 export interface AdminSessionResponse {
   authenticated: boolean;
   /** @nullable */
   walletAddress: string | null;
+  /** @nullable */
+  role: AdminSessionResponseRole;
+  /** @nullable */
+  discordUserId: string | null;
+  /** @nullable */
+  discordUsername: string | null;
+  guildIds: string[];
 }

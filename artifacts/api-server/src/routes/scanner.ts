@@ -21,8 +21,9 @@ import {
 } from "../services/discordBot";
 import { getTelegramBotStatus } from "../services/telegramBot";
 import {
-  getAdminWalletFromLocals,
-  requireAdminWallet,
+  getAdminActor,
+  getAdminSessionFromLocals,
+  requireAdminRole,
   requireSameOrigin,
 } from "../services/adminWalletAuth";
 import {
@@ -116,7 +117,7 @@ router.get("/callers/leaderboard", async (req, res, next) => {
   }
 });
 
-router.get("/callers/:id", requireAdminWallet, async (req, res, next) => {
+router.get("/callers/:id", requireAdminRole("team"), async (req, res, next) => {
   try {
     const id = Number(req.params["id"]);
     const caller = await getGroupCallerByProfileId(id);
@@ -164,7 +165,7 @@ router.get("/callers/:id", requireAdminWallet, async (req, res, next) => {
 router.post(
   "/callers/:id/manual-payout-card",
   requireSameOrigin,
-  requireAdminWallet,
+  requireAdminRole("team"),
   async (req, res): Promise<void> => {
     const id = Number(req.params["id"]);
     if (!Number.isSafeInteger(id) || id <= 0) {
@@ -197,7 +198,7 @@ router.post(
       });
       req.log.info(
         {
-          actor: getAdminWalletFromLocals(res),
+          actor: getAdminActor(getAdminSessionFromLocals(res)),
           callerId: caller.callerId,
           guildId: caller.guildId,
           amountUsd: body.data.amountUsd,
@@ -225,7 +226,7 @@ router.post(
 router.post(
   "/callers/:id/certify",
   requireSameOrigin,
-  requireAdminWallet,
+  requireAdminRole("team"),
   async (req, res) => {
     try {
       const id = Number(req.params["id"]);
@@ -257,9 +258,9 @@ router.post(
         return;
       }
 
-      const actor = getAdminWalletFromLocals(res);
+      const actor = getAdminActor(getAdminSessionFromLocals(res));
       if (!actor) {
-        res.status(401).json({ error: "Admin wallet authentication required" });
+        res.status(401).json({ error: "Sign in required" });
         return;
       }
 
