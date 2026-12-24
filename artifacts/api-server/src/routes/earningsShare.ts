@@ -163,7 +163,7 @@ router.get("/share/earnings/:token", (req, res): void => {
     <main style="max-width:860px;width:100%;text-align:center">
       <h1 style="margin:0 0 8px">Scanny Caller Rewards</h1>
       <p style="margin:0 0 20px;color:#58516d">${escapedDescription}</p>
-      <img src="${escapedAnimatedImageUrl}" alt="Earnings card showing ${escapedAmount}" style="max-width:100%;height:auto;border-radius:16px">
+      <img src="${escapedImageUrl}" alt="Earnings card showing ${escapedAmount}" style="max-width:100%;height:auto;border-radius:16px">
       <p style="margin:20px 0 0"><a href="${escapeHtml(PNL_CARD_ORIGIN)}" style="color:#211d30;font-weight:700">Visit Scanny &rarr;</a></p>
     </main>
   </body>

@@ -213,7 +213,7 @@ function getAnimatedChromePoseStrip(
           pageHeight: ANIMATED_CARD_HEIGHT,
         },
       })
-        .composite([{ input: scaledPoseFrame, tile: true }])
+        .composite([{ input: scaledPoseFrame, tile: true, left: 0, top: 0 }])
         .ensureAlpha()
         .raw()
         .toBuffer();
@@ -284,7 +284,7 @@ export async function compositeChromeCardWebp(
       pageHeight: ANIMATED_CARD_HEIGHT,
     },
   })
-    .composite([{ input: scaledOverlay, tile: true }])
+    .composite([{ input: scaledOverlay, tile: true, left: 0, top: 0 }])
     .webp({
       quality: 78,
       effort: 2,
@@ -314,7 +314,7 @@ export async function compositeChromeCardGif(
       pageHeight: ANIMATED_CARD_HEIGHT,
     },
   })
-    .composite([{ input: scaledOverlay, tile: true }])
+    .composite([{ input: scaledOverlay, tile: true, left: 0, top: 0 }])
     .gif({
       loop: 0,
       delay: poseStrip.delaysMs,

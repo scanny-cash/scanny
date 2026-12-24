@@ -1282,11 +1282,8 @@ export async function executeDiscordCommand(
     };
     let imageAttachment: BotCommandResult["imageAttachment"];
     try {
-      const cardFormat = ctx.discordUserId.startsWith("telegram:")
-        ? "gif"
-        : "webp";
       const cardData = await generatePnlCardImage(pnlCardData, {
-        format: cardFormat,
+        format: "png",
       });
       imageAttachment = {
         fileName: `pnl-card.${cardFileExtension(cardData)}`,

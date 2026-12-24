@@ -113,7 +113,7 @@ export async function notifyCallerMonetized(
           ? await getTelegramAvatarDataUri(caller.discordUserId)
           : null,
       },
-      { format: isTelegram ? "gif" : "webp" },
+      { format: "png" },
     );
   } catch (err) {
     recordOperationSignal(

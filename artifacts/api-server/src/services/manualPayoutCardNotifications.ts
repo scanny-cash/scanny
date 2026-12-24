@@ -52,7 +52,7 @@ export async function sendManualPayoutCard(input: {
       amountUsd,
       paidAt,
     },
-    { format: isTelegram ? "gif" : "webp" },
+    { format: "png" },
   );
   const previewUrl = createEarningsCardPreviewUrl(amountUsd, paidAt);
   const shareUrl = await createCardShareRedirectUrl(createEarningsShareUrl(
