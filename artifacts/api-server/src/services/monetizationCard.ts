@@ -17,7 +17,7 @@ const backgroundPath = resolve(
 );
 const fontPath = resolve(
   appAssetsDirectory,
-  "fonts/DynaPuff-variable.ttf",
+  "fonts/DynaPuff-Bold.ttf",
 );
 
 let backgroundDataUriPromise: Promise<string> | undefined;

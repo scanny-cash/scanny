@@ -49,7 +49,7 @@ const earningsBackgroundPath = resolve(
 );
 const pnlFontPath = resolve(
   assetsDirectory,
-  "fonts/DynaPuff-variable.ttf",
+  "fonts/DynaPuff-Bold.ttf",
 );
 
 let pnlBackgroundDataUriPromise: Promise<string> | undefined;
