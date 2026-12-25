@@ -1,0 +1,67 @@
+name: CI & Deploy to Railway
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  ci:
+    name: Typecheck, Build & Unit Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.23.0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck workspace
+        run: pnpm run typecheck
+
+      - name: Build scanner dashboard
+        run: pnpm --filter @workspace/scanner-dashboard run build
+
+      - name: Build api server
+        run: pnpm --filter @workspace/api-server run build
+
+      - name: Run unit tests
+        run: pnpm --filter @workspace/api-server run test:ci
+
+  deploy:
+    name: Deploy to Railway (production)
+    needs: ci
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    concurrency:
+      group: railway-production
+      cancel-in-progress: false
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Deploy api service
+        env:
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+        run: |
+          if [ -z "$RAILWAY_TOKEN" ]; then
+            echo "::warning::RAILWAY_TOKEN secret is not configured — skipping automatic Railway deploy. Create a production Project Token in Railway (Project Settings → Tokens) and add it as GitHub Actions secret RAILWAY_TOKEN."
+            exit 0
+          fi
+          npm install -g @railway/cli
+          railway up -c --service api --environment production
