@@ -30,27 +30,27 @@ function getBackgroundDataUri(): Promise<string> {
 }
 
 const confettiPieces = [
-  { x: 590, y: 105, color: "#ff7a45", rotate: -24, shape: "rect" },
-  { x: 691, y: 143, color: "#31e3df", rotate: 28, shape: "circle" },
-  { x: 793, y: 95, color: "#ffd166", rotate: 15, shape: "rect" },
-  { x: 894, y: 128, color: "#d99aff", rotate: -39, shape: "circle" },
-  { x: 1017, y: 91, color: "#65e88c", rotate: 31, shape: "rect" },
-  { x: 1102, y: 158, color: "#ff7a45", rotate: -17, shape: "circle" },
-  { x: 572, y: 505, color: "#ffd166", rotate: 34, shape: "circle" },
-  { x: 705, y: 549, color: "#ff7a45", rotate: -32, shape: "rect" },
-  { x: 852, y: 526, color: "#65e88c", rotate: 22, shape: "circle" },
-  { x: 1009, y: 550, color: "#31e3df", rotate: -18, shape: "rect" },
-  { x: 1123, y: 492, color: "#d99aff", rotate: 39, shape: "circle" },
-  { x: 537, y: 220, color: "#ffd166", rotate: -31, shape: "rect" },
-  { x: 1140, y: 236, color: "#65e88c", rotate: 19, shape: "rect" },
-  { x: 548, y: 420, color: "#d99aff", rotate: 26, shape: "circle" },
-  { x: 1070, y: 201, color: "#ff7a45", rotate: -14, shape: "circle" },
-  { x: 638, y: 507, color: "#31e3df", rotate: 37, shape: "rect" },
-  { x: 1050, y: 500, color: "#ffd166", rotate: -28, shape: "rect" },
-  { x: 760, y: 116, color: "#ff7a45", rotate: 12, shape: "circle" },
-  { x: 952, y: 529, color: "#d99aff", rotate: -11, shape: "circle" },
-  { x: 1128, y: 403, color: "#31e3df", rotate: 33, shape: "rect" },
-  { x: 610, y: 170, color: "#65e88c", rotate: -22, shape: "rect" },
+  { x: 310, y: 102, color: "#ff7a45", rotate: -24, shape: "rect" },
+  { x: 430, y: 136, color: "#31e3df", rotate: 28, shape: "circle" },
+  { x: 550, y: 92, color: "#ffd166", rotate: 15, shape: "rect" },
+  { x: 670, y: 124, color: "#d99aff", rotate: -39, shape: "circle" },
+  { x: 795, y: 90, color: "#65e88c", rotate: 31, shape: "rect" },
+  { x: 915, y: 148, color: "#ff7a45", rotate: -17, shape: "circle" },
+  { x: 295, y: 518, color: "#ffd166", rotate: 34, shape: "circle" },
+  { x: 445, y: 556, color: "#ff7a45", rotate: -32, shape: "rect" },
+  { x: 600, y: 534, color: "#65e88c", rotate: 22, shape: "circle" },
+  { x: 760, y: 558, color: "#31e3df", rotate: -18, shape: "rect" },
+  { x: 905, y: 506, color: "#d99aff", rotate: 39, shape: "circle" },
+  { x: 245, y: 218, color: "#ffd166", rotate: -31, shape: "rect" },
+  { x: 960, y: 232, color: "#65e88c", rotate: 19, shape: "rect" },
+  { x: 262, y: 424, color: "#d99aff", rotate: 26, shape: "circle" },
+  { x: 890, y: 196, color: "#ff7a45", rotate: -14, shape: "circle" },
+  { x: 375, y: 516, color: "#31e3df", rotate: 37, shape: "rect" },
+  { x: 830, y: 512, color: "#ffd166", rotate: -28, shape: "rect" },
+  { x: 510, y: 112, color: "#ff7a45", rotate: 12, shape: "circle" },
+  { x: 705, y: 538, color: "#d99aff", rotate: -11, shape: "circle" },
+  { x: 948, y: 408, color: "#31e3df", rotate: 33, shape: "rect" },
+  { x: 335, y: 168, color: "#65e88c", rotate: -22, shape: "rect" },
 ] as const;
 
 function renderConfetti(): string {
@@ -80,12 +80,12 @@ function buildMonetizationCardSvg(
     </style>
   </defs>
   <image href="${backgroundDataUri}" width="${CARD_WIDTH}" height="${CARD_HEIGHT}" preserveAspectRatio="xMidYMid slice" />
-  <rect x="478" y="146" width="680" height="388" rx="38" fill="#14141d" fill-opacity=".74" stroke="#ffe08a" stroke-opacity=".8" stroke-width="3" />
+  <rect x="220" y="140" width="760" height="395" rx="38" fill="#14141d" fill-opacity=".74" stroke="#ffe08a" stroke-opacity=".8" stroke-width="3" />
   ${renderConfetti()}
   <g text-anchor="middle" fill="#fbf8ee">
-    <text class="ol" x="818" y="246" font-size="31">CONGRATULATIONS, YOU'VE BEEN</text>
-    <text x="818" y="366" font-size="98" letter-spacing="-2" fill="url(#gold)" stroke="#4b2b16" stroke-width="7" stroke-linejoin="round" paint-order="stroke">MONETIZED</text>
-    <text class="ol" x="818" y="452" font-size="27">Welcome to Scanny Caller Rewards</text>
+    <text class="ol" x="600" y="246" font-size="33">CONGRATULATIONS, YOU'VE BEEN</text>
+    <text x="600" y="366" font-size="104" letter-spacing="-2" fill="url(#gold)" stroke="#4b2b16" stroke-width="7" stroke-linejoin="round" paint-order="stroke">MONETIZED</text>
+    <text class="ol" x="600" y="454" font-size="28">Welcome to Scanny Caller Rewards</text>
   </g>
   </svg>`;
 }
