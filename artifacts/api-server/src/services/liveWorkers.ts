@@ -2,6 +2,8 @@ interface LiveWorkers {
   startDiscord: () => Promise<void>;
   startTelegram: () => Promise<void>;
   startTreasuryWatcher: () => void;
+  startTradingWalletWatcher?: () => void;
+  startCallOutcomeTracker?: () => void;
 }
 
 // Shared live credentials may exist in preview. Only the production process
@@ -15,6 +17,8 @@ export async function startLiveWorkers(
     await Promise.all([workers.startDiscord(), workers.startTelegram()]);
   } finally {
     workers.startTreasuryWatcher();
+    workers.startTradingWalletWatcher?.();
+    workers.startCallOutcomeTracker?.();
   }
   return true;
 }

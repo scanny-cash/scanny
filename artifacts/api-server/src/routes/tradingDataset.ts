@@ -1,0 +1,270 @@
+/**
+ * Private Team-Admin Trading Wallet Monitoring & RL/ML Dataset Export Routes
+ * ==========================================================================
+ * Strictly gated behind `requireAdminRole("team")` + `Cache-Control: private, no-store`
+ * (and blocked on scannycards.fun by cardDomainGuard). Never exposes private keys
+ * (only read-only public addresses) and never surfaces in public bot/site copy.
+ */
+
+import { Router, type IRouter } from "express";
+import { and, desc, eq, sql } from "drizzle-orm";
+import { db } from "@workspace/db";
+import {
+  callOutcomeSnapshotsTable,
+  callsTable,
+  callersTable,
+  tradingWalletTradesTable,
+  tradingWalletWatcherStateTable,
+} from "@workspace/db/schema";
+import {
+  requireAdminRole,
+  requireSameOrigin,
+} from "../services/adminWalletAuth";
+import { getOperationSignal } from "../services/operationsHealth";
+import {
+  getAllWalletPositions,
+  getConfiguredTradingWallets,
+  pollTradingWalletsOnce,
+} from "../services/tradingWalletWatcher";
+import { pollCallOutcomesOnce } from "../services/callOutcomeTracker";
+import {
+  loadRlDecisionDataset,
+  serializeDatasetToCsv,
+  serializeDatasetToJsonl,
+} from "../services/rlDatasetService";
+
+const router: IRouter = Router();
+
+router.use("/admin/trading", (_req, res, next) => {
+  res.setHeader("Cache-Control", "private, no-store");
+  next();
+});
+
+router.get(
+  "/admin/trading/status",
+  requireAdminRole("team"),
+  async (_req, res): Promise<void> => {
+    const wallets = getConfiguredTradingWallets();
+    const [watcherStates, tradeStats, horizonCounts, positions] =
+      await Promise.all([
+        db.select().from(tradingWalletWatcherStateTable),
+        db
+          .select({
+            totalTrades: sql<number>`count(*)::int`,
+            buys: sql<number>`count(*) filter (where ${tradingWalletTradesTable.side} = 'buy')::int`,
+            sells: sql<number>`count(*) filter (where ${tradingWalletTradesTable.side} = 'sell')::int`,
+            matchedTrades: sql<number>`count(*) filter (where ${tradingWalletTradesTable.matchedCallId} is not null)::int`,
+          })
+          .from(tradingWalletTradesTable),
+        db
+          .select({
+            horizon: callOutcomeSnapshotsTable.horizon,
+            count: sql<number>`count(*)::int`,
+          })
+          .from(callOutcomeSnapshotsTable)
+          .groupBy(callOutcomeSnapshotsTable.horizon),
+        getAllWalletPositions(),
+      ]);
+
+    const openPositions = positions.filter((p) => p.status === "open");
+    const closedPositions = positions.filter((p) => p.status === "closed");
+    const realizedPnlUsd = positions.reduce(
+      (sum, p) => sum + (p.realizedPnlUsd ?? 0),
+      0,
+    );
+    const realizedPnlSol = positions.reduce(
+      (sum, p) => sum + (p.realizedPnlSol ?? 0),
+      0,
+    );
+    const matchedPositions = positions.filter((p) => p.matchedCallId !== null);
+
+    res.json({
+      configuredWallets: wallets,
+      watcherSignal: getOperationSignal("tradingWalletWatcher"),
+      outcomeTrackerSignal: getOperationSignal("callOutcomeTracker"),
+      watcherStates,
+      trades: tradeStats[0] ?? {
+        totalTrades: 0,
+        buys: 0,
+        sells: 0,
+        matchedTrades: 0,
+      },
+      positions: {
+        total: positions.length,
+        open: openPositions.length,
+        closed: closedPositions.length,
+        matchedToCalls: matchedPositions.length,
+        uncalled: positions.length - matchedPositions.length,
+        realizedPnlUsd,
+        realizedPnlSol,
+      },
+      outcomeSnapshotsByHorizon: Object.fromEntries(
+        horizonCounts.map((row) => [row.horizon, row.count]),
+      ),
+    });
+  },
+);
+
+router.get(
+  "/admin/trading/trades",
+  requireAdminRole("team"),
+  async (req, res): Promise<void> => {
+    const wallet =
+      typeof req.query["wallet"] === "string"
+        ? req.query["wallet"].trim()
+        : undefined;
+    const mint =
+      typeof req.query["mint"] === "string"
+        ? req.query["mint"].trim()
+        : undefined;
+    const side =
+      req.query["side"] === "buy" || req.query["side"] === "sell"
+        ? req.query["side"]
+        : undefined;
+    const limit = Math.min(
+      500,
+      Math.max(1, Number(req.query["limit"]) || 100),
+    );
+
+    const conditions = [];
+    if (wallet) {
+      conditions.push(eq(tradingWalletTradesTable.walletAddress, wallet));
+    }
+    if (mint) {
+      conditions.push(eq(tradingWalletTradesTable.mint, mint));
+    }
+    if (side) {
+      conditions.push(eq(tradingWalletTradesTable.side, side));
+    }
+
+    const rows = await db
+      .select({
+        trade: tradingWalletTradesTable,
+        callSymbol: callsTable.symbol,
+        callEntryMarketCapUsd: callsTable.entryMarketCapUsd,
+        callAthMultiplier: callsTable.athMultiplier,
+        callerUsername: callersTable.username,
+      })
+      .from(tradingWalletTradesTable)
+      .leftJoin(
+        callsTable,
+        eq(tradingWalletTradesTable.matchedCallId, callsTable.id),
+      )
+      .leftJoin(callersTable, eq(callsTable.callerId, callersTable.id))
+      .where(conditions.length > 0 ? and(...conditions) : undefined)
+      .orderBy(desc(tradingWalletTradesTable.blockTime))
+      .limit(limit);
+
+    res.json({
+      trades: rows.map((r) => ({
+        ...r.trade,
+        callSymbol: r.callSymbol,
+        callEntryMarketCapUsd: r.callEntryMarketCapUsd,
+        callAthMultiplier: r.callAthMultiplier,
+        callerUsername: r.callerUsername,
+      })),
+    });
+  },
+);
+
+router.get(
+  "/admin/trading/positions",
+  requireAdminRole("team"),
+  async (req, res): Promise<void> => {
+    const wallet =
+      typeof req.query["wallet"] === "string" && req.query["wallet"].trim()
+        ? req.query["wallet"].trim()
+        : undefined;
+    const status =
+      req.query["status"] === "open" || req.query["status"] === "closed"
+        ? req.query["status"]
+        : undefined;
+    const limit = Math.min(
+      500,
+      Math.max(1, Number(req.query["limit"]) || 100),
+    );
+
+    const all = await getAllWalletPositions(wallet);
+    const filtered = status ? all.filter((p) => p.status === status) : all;
+    res.json({
+      positions: filtered.slice(0, limit),
+      total: filtered.length,
+    });
+  },
+);
+
+router.get(
+  "/admin/trading/dataset",
+  requireAdminRole("team"),
+  async (req, res): Promise<void> => {
+    const format =
+      req.query["format"] === "csv" || req.query["format"] === "json"
+        ? req.query["format"]
+        : "jsonl";
+    const includeUncalled =
+      req.query["includeUncalled"] === "true" ||
+      req.query["includeUncalled"] === "1";
+    const guildId =
+      typeof req.query["guildId"] === "string" && req.query["guildId"].trim()
+        ? req.query["guildId"].trim()
+        : undefined;
+    const limit = Math.min(
+      10_000,
+      Math.max(1, Number(req.query["limit"]) || 5000),
+    );
+
+    const parseDate = (value: unknown): Date | undefined => {
+      if (typeof value !== "string" || !value.trim()) return undefined;
+      const d = new Date(value);
+      return Number.isNaN(d.getTime()) ? undefined : d;
+    };
+
+    const rows = await loadRlDecisionDataset({
+      since: parseDate(req.query["since"]),
+      until: parseDate(req.query["until"]),
+      guildId,
+      includeUncalled,
+      limit,
+    });
+
+    if (format === "csv") {
+      res.setHeader("Content-Type", "text/csv; charset=utf-8");
+      res.setHeader(
+        "Content-Disposition",
+        'attachment; filename="scanny-rl-dataset.csv"',
+      );
+      res.send(serializeDatasetToCsv(rows));
+      return;
+    }
+
+    if (format === "json") {
+      res.json({ count: rows.length, rows });
+      return;
+    }
+
+    res.setHeader("Content-Type", "application/x-ndjson; charset=utf-8");
+    res.setHeader(
+      "Content-Disposition",
+      'attachment; filename="scanny-rl-dataset.jsonl"',
+    );
+    res.send(serializeDatasetToJsonl(rows));
+  },
+);
+
+router.post(
+  "/admin/trading/poll",
+  requireSameOrigin,
+  requireAdminRole("team"),
+  async (_req, res): Promise<void> => {
+    const [walletResult, outcomeResult] = await Promise.all([
+      pollTradingWalletsOnce(),
+      pollCallOutcomesOnce(),
+    ]);
+    res.json({
+      wallet: walletResult,
+      outcomes: outcomeResult,
+    });
+  },
+);
+
+export default router;

@@ -3,6 +3,8 @@ import { logger } from "./lib/logger";
 import { startDiscordBotIfConfigured } from "./services/discordBot";
 import { startTelegramBotIfConfigured } from "./services/telegramBot";
 import { startTreasuryPaymentWatcher } from "./services/treasuryPaymentWatcher";
+import { startTradingWalletWatcher } from "./services/tradingWalletWatcher";
+import { startCallOutcomeTracker } from "./services/callOutcomeTracker";
 import { startLiveWorkers } from "./services/liveWorkers";
 
 const rawPort = process.env["PORT"];
@@ -30,6 +32,8 @@ app.listen(port, (err) => {
     startDiscord: startDiscordBotIfConfigured,
     startTelegram: startTelegramBotIfConfigured,
     startTreasuryWatcher: startTreasuryPaymentWatcher,
+    startTradingWalletWatcher,
+    startCallOutcomeTracker,
   })
     .then((started) => {
       if (!started) {

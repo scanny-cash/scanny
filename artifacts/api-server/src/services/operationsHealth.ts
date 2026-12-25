@@ -7,6 +7,8 @@ export type OperationSignalId =
   | "webacy"
   | "chartData"
   | "treasuryWatcher"
+  | "tradingWalletWatcher"
+  | "callOutcomeTracker"
   | "cardDelivery";
 
 export type OperationStatus =
@@ -39,6 +41,8 @@ const SAFE_ERROR_SUMMARIES = new Set([
   "One or more earnings-card deliveries failed.",
   "One or more card or notification deliveries failed.",
   "Treasury watcher polling failed.",
+  "Trading wallet watcher polling failed.",
+  "Call outcome tracker polling failed.",
 ]);
 
 export function recordOperationSignal(

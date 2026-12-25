@@ -454,6 +454,109 @@ export const adminAuthChallengesTable = pgTable("admin_auth_challenges", {
     .defaultNow(),
 });
 
+export const tradingWalletTradesTable = pgTable(
+  "trading_wallet_trades",
+  {
+    id: serial("id").primaryKey(),
+    walletAddress: text("wallet_address").notNull(),
+    transactionSignature: text("transaction_signature").notNull(),
+    slot: bigint("slot", { mode: "number" }),
+    blockTime: timestamp("block_time").notNull(),
+    side: text("side").notNull(), // buy | sell
+    mint: text("mint").notNull(),
+    tokenAmount: doublePrecision("token_amount").notNull(),
+    quoteAsset: text("quote_asset").notNull(), // SOL | USDC | USDT
+    quoteAmount: doublePrecision("quote_amount").notNull(),
+    quoteUsd: doublePrecision("quote_usd"),
+    effectivePriceUsd: doublePrecision("effective_price_usd"),
+    feeLamports: bigint("fee_lamports", { mode: "number" })
+      .notNull()
+      .default(0),
+    matchedCallId: integer("matched_call_id").references(() => callsTable.id, {
+      onDelete: "set null",
+    }),
+    matchedScanId: integer("matched_scan_id").references(
+      () => tokenScansTable.id,
+      { onDelete: "set null" },
+    ),
+    entryLatencySec: doublePrecision("entry_latency_sec"),
+    slippageVsCallPct: doublePrecision("slippage_vs_call_pct"),
+    dexPrograms: jsonb("dex_programs").$type<string[]>().notNull().default([]),
+    rawDeltas: jsonb("raw_deltas").$type<Record<string, unknown>>(),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (table) => ({
+    sideValid: check(
+      "trading_wallet_trades_side_check",
+      sql`${table.side} in ('buy', 'sell')`,
+    ),
+    walletTxMintSideUnique: uniqueIndex(
+      "trading_wallet_trades_wallet_tx_mint_side_unique",
+    ).on(
+      table.walletAddress,
+      table.transactionSignature,
+      table.mint,
+      table.side,
+    ),
+    walletBlockTimeIndex: index(
+      "trading_wallet_trades_wallet_block_time_idx",
+    ).on(table.walletAddress, table.blockTime),
+    mintBlockTimeIndex: index("trading_wallet_trades_mint_block_time_idx").on(
+      table.mint,
+      table.blockTime,
+    ),
+    matchedCallIndex: index("trading_wallet_trades_matched_call_idx").on(
+      table.matchedCallId,
+    ),
+  }),
+);
+
+export const tradingWalletWatcherStateTable = pgTable(
+  "trading_wallet_watcher_state",
+  {
+    walletAddress: text("wallet_address").primaryKey(),
+    lastSignature: text("last_signature"),
+    backfillCompleted: boolean("backfill_completed").notNull().default(false),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+);
+
+export const callOutcomeSnapshotsTable = pgTable(
+  "call_outcome_snapshots",
+  {
+    id: serial("id").primaryKey(),
+    callId: integer("call_id")
+      .notNull()
+      .references(() => callsTable.id, { onDelete: "cascade" }),
+    mint: text("mint").notNull(),
+    horizon: text("horizon").notNull(), // 5m | 15m | 1h | 4h | 24h
+    targetAt: timestamp("target_at").notNull(),
+    capturedAt: timestamp("captured_at").notNull().defaultNow(),
+    captureLagSec: doublePrecision("capture_lag_sec").notNull(),
+    priceUsd: doublePrecision("price_usd"),
+    marketCapUsd: doublePrecision("market_cap_usd"),
+    liquidityUsd: doublePrecision("liquidity_usd"),
+    volume5mUsd: doublePrecision("volume_5m_usd"),
+    volume1hUsd: doublePrecision("volume_1h_usd"),
+    returnMultiple: doublePrecision("return_multiple"),
+    returnPct: doublePrecision("return_pct"),
+    athMultipleSoFar: doublePrecision("ath_multiple_so_far"),
+    pairDead: boolean("pair_dead").notNull().default(false),
+  },
+  (table) => ({
+    horizonValid: check(
+      "call_outcome_snapshots_horizon_check",
+      sql`${table.horizon} in ('5m', '15m', '1h', '4h', '24h')`,
+    ),
+    callHorizonUnique: uniqueIndex(
+      "call_outcome_snapshots_call_horizon_unique",
+    ).on(table.callId, table.horizon),
+    horizonCapturedIndex: index(
+      "call_outcome_snapshots_horizon_captured_idx",
+    ).on(table.horizon, table.capturedAt),
+  }),
+);
+
 export type Caller = typeof callersTable.$inferSelect;
 export type CallerGroupProfile = typeof callerGroupProfilesTable.$inferSelect;
 export type TokenScan = typeof tokenScansTable.$inferSelect;
@@ -467,3 +570,8 @@ export type CallerPayout = typeof callerPayoutsTable.$inferSelect;
 export type CertificationAuditLog =
   typeof certificationAuditLogTable.$inferSelect;
 export type AdminAuthChallenge = typeof adminAuthChallengesTable.$inferSelect;
+export type TradingWalletTrade = typeof tradingWalletTradesTable.$inferSelect;
+export type TradingWalletWatcherState =
+  typeof tradingWalletWatcherStateTable.$inferSelect;
+export type CallOutcomeSnapshot =
+  typeof callOutcomeSnapshotsTable.$inferSelect;
