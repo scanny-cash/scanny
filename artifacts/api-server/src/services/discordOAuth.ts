@@ -32,25 +32,28 @@ export function discordRedirectUri(origin: string): string {
   return `${origin}/api/admin/auth/discord/callback`;
 }
 
-/** Signed state token: binds the flow to this browser origin and a short expiry. */
-export function createOAuthState(origin: string, now = Date.now()): string {
+// The cookie holds only an independent nonce. Include it in the signature
+// without exposing it in the redirect URL or storing the OAuth state locally.
+function signState(secret: string, browserNonce: string, body: string): string {
+  return createHmac("sha256", secret).update(`oauth:${browserNonce}:${body}`).digest("base64url");
+}
+
+export function createOAuthState(origin: string, browserNonce: string, now = Date.now()): string {
   const secret = process.env["SESSION_SECRET"];
   if (!secret || secret.length < 32) throw new Error("SESSION_SECRET is not configured");
   const body = Buffer.from(
     JSON.stringify({ n: randomBytes(16).toString("base64url"), o: origin, e: now + STATE_TTL_MS }),
   ).toString("base64url");
-  const sig = createHmac("sha256", secret).update(`oauth:${body}`).digest("base64url");
+  const sig = signState(secret, browserNonce, body);
   return `${body}.${sig}`;
 }
 
-export function verifyOAuthState(state: string, origin: string, now = Date.now()): boolean {
+export function verifyOAuthState(state: string, origin: string, browserNonce: string, now = Date.now()): boolean {
   const secret = process.env["SESSION_SECRET"];
   if (!secret || secret.length < 32) return false;
   const [body, sig, extra] = state.split(".");
   if (!body || !sig || extra !== undefined) return false;
-  const expected = Buffer.from(
-    createHmac("sha256", secret).update(`oauth:${body}`).digest("base64url"),
-  );
+  const expected = Buffer.from(signState(secret, browserNonce, body));
   const provided = Buffer.from(sig);
   if (expected.length !== provided.length || !timingSafeEqual(expected, provided)) {
     return false;

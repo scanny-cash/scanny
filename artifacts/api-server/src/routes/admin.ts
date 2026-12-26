@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { Router, type IRouter } from "express";
 import { and, desc, eq, gte, gt, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { db } from "@workspace/db";
@@ -250,11 +250,6 @@ router.post(
 
 const oauthCookie = "__Host-scanny_oauth";
 
-// Bind the callback to the browser without putting the signed state in its cookie.
-function oauthStateDigest(state: string): string {
-  return createHash("sha256").update(state).digest("base64url");
-}
-
 router.get("/admin/auth/discord", adminAuthRateLimit, (req, res): void => {
   const teamOrigin = discordTeamOrigin();
   if (isVaultOnlyMode() && !teamOrigin) { res.status(404).end(); return; }
@@ -271,8 +266,9 @@ router.get("/admin/auth/discord", adminAuthRateLimit, (req, res): void => {
     res.redirect(302, teamOrigin + "/api/admin/auth/discord");
     return;
   }
-  const state = createOAuthState(origin);
-  res.cookie(oauthCookie, oauthStateDigest(state), {
+  const browserNonce = randomBytes(32).toString("base64url");
+  const state = createOAuthState(origin, browserNonce);
+  res.cookie(oauthCookie, browserNonce, {
     httpOnly: true, secure: true, sameSite: "lax", path: "/", maxAge: 600_000,
   });
   res.redirect(302, discordAuthorizeUrl(origin, state));
@@ -299,7 +295,8 @@ router.get("/admin/auth/discord/callback", adminAuthRateLimit, async (req, res):
     fail("not_configured");
     return;
   }
-  if (!state || getCookie(req, oauthCookie) !== oauthStateDigest(state) || !verifyOAuthState(state, origin)) {
+  const browserNonce = getCookie(req, oauthCookie);
+  if (!state || !browserNonce || !verifyOAuthState(state, origin, browserNonce)) {
     fail("bad_state");
     return;
   }
