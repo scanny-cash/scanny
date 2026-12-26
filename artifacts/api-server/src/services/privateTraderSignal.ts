@@ -102,6 +102,7 @@ export function buildPrivateTraderSignal(input: {
       freezeAuthorityRevoked: scan.freezeAuthorityRevoked, riskScore: scan.riskScore,
       riskFlags: scan.riskFlags, lpBurnedPct: scan.lpBurnedPct, isPumpFun: scan.isPumpFun,
       pairCreatedAt: scan.pairCreatedAt,
+      priceSource: scan.dataSources?.includes("geckoterminal") ? "geckoterminal" : null,
       webacy: {
         bundlerPct: scan.solanaTrackerMetrics?.bundlers.percentage ?? null,
         sniperPct: scan.solanaTrackerMetrics?.snipers.percentage ?? null,

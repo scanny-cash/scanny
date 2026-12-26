@@ -28,7 +28,6 @@ export interface WebacyMappedMetrics extends Partial<WebacyDisplayMetrics> {
   };
   devPercentage: number | null;
   sniperConfidence: number | null;
-  dexScreenerPaid: boolean | null;
   deployerAddress: string | null;
   devLaunched24Hours: number | null;
   buySellTaxes: {
@@ -96,7 +95,6 @@ export interface WebacyTradingLiteResponse {
   TotalHolders?: number;
   DevHoldingPercentage?: number;
   DevLaunched24Hours?: number;
-  DexScreenerPaid?: boolean;
   buy_sell_taxes?: WebacyBuySellTaxes;
   pool_fees?: WebacyPoolFees;
   total_effective_fee_percentage?: number;
@@ -111,7 +109,6 @@ export interface WebacyScanResult {
   mintable: boolean | null;
   freezable: boolean | null;
   deployerAddress: string | null;
-  dexScreenerPaid: boolean | null;
   totalEffectiveFeePct: number | null;
   error: string | null;
 }
@@ -131,7 +128,6 @@ export function mapWebacyTradingLiteToMetrics(
       mintable: null,
       freezable: null,
       deployerAddress: null,
-      dexScreenerPaid: null,
       totalEffectiveFeePct: null,
       error: "no data",
     };
@@ -152,8 +148,6 @@ export function mapWebacyTradingLiteToMetrics(
 
   const deployerAddress =
     typeof data.DA === "string" && data.DA.trim() !== "" ? data.DA.trim() : null;
-  const dexScreenerPaid =
-    typeof data.DexScreenerPaid === "boolean" ? data.DexScreenerPaid : null;
   const totalEffectiveFeePct = finiteNumber(data.total_effective_fee_percentage);
   const sniperConfidence = finiteNumber(data.SniperConfidence);
   const devLaunched24Hours = finiteNumber(data.DevLaunched24Hours);
@@ -218,8 +212,7 @@ export function mapWebacyTradingLiteToMetrics(
     totalEffectiveFeePct !== null ||
     sniperConfidence !== null ||
     devLaunched24Hours !== null ||
-    deployerAddress !== null ||
-    dexScreenerPaid !== null;
+    deployerAddress !== null;
 
   if (!hasSignal) {
     return {
@@ -230,7 +223,6 @@ export function mapWebacyTradingLiteToMetrics(
       freezable:
         typeof data.freezable === "boolean" ? data.freezable : null,
       deployerAddress,
-      dexScreenerPaid,
       totalEffectiveFeePct,
       error: null,
     };
@@ -261,7 +253,6 @@ export function mapWebacyTradingLiteToMetrics(
       },
       devPercentage: finiteNumber(data.DevHoldingPercentage),
       sniperConfidence,
-      dexScreenerPaid,
       deployerAddress,
       devLaunched24Hours,
       buySellTaxes,
@@ -274,7 +265,6 @@ export function mapWebacyTradingLiteToMetrics(
     mintable: typeof data.mintable === "boolean" ? data.mintable : null,
     freezable: typeof data.freezable === "boolean" ? data.freezable : null,
     deployerAddress,
-    dexScreenerPaid,
     totalEffectiveFeePct,
     error: null,
   };

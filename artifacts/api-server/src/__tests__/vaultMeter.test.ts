@@ -1,3 +1,4 @@
+import { marketFixture } from "./marketFixture";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   getVaultMeterSnapshot,
@@ -26,19 +27,8 @@ function mockVaultApis({
 }) {
   const fetchMock = vi.fn(async (input: string | URL, init?: RequestInit) => {
     const host = new URL(String(input)).hostname;
-    if (host === "dexscreener.com" || host.endsWith(".dexscreener.com")) {
-      return new Response(
-        JSON.stringify({
-          pairs: [
-            {
-              chainId: "solana",
-              priceUsd: String(solPriceUsd),
-              liquidity: { usd: 50_000_000 },
-            },
-          ],
-        }),
-        { status: 200, headers: { "Content-Type": "application/json" } },
-      );
+    if (host === "api.geckoterminal.com") {
+      return Response.json(marketFixture("So11111111111111111111111111111111111111112", solPriceUsd, 50_000_000));
     }
 
     const body = JSON.parse(String(init?.body ?? "{}")) as {

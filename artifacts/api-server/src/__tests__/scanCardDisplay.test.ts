@@ -57,11 +57,11 @@ const scan: LiveTokenAnalytics = {
     earlyBuyers: 62, earlyRetention: 0, earlyHoldingPct: 0, webacyRisk: 14.14213562373095,
   },
   analyticsWarning: "Partial snapshot", riskLevel: "high", riskScore: 73, riskFlags: [],
-  totalEffectiveFeePct: 1, dexScreenerPaid: true, isPumpFun: true,
+  totalEffectiveFeePct: 1, deployerAddress: "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263", isPumpFun: true,
   mintAuthorityRevoked: true, freezeAuthorityRevoked: true, lpBurnedPct: 100,
   pairCreatedAt: null, imageUrl: null, dataSources: ["webacy"], fetchedAt: new Date().toISOString(),
   links: {
-    dexscreener: "https://example.com/chart", photon: "https://example.com/photon",
+    chart: "https://example.com/chart", photon: "https://example.com/photon",
     solscan: "https://example.com/scan", rugcheck: "https://example.com/rug",
     birdeye: "https://example.com/bird", pumpfun: "https://example.com/pump",
   },

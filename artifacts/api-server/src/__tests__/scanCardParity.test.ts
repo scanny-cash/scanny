@@ -51,7 +51,6 @@ function makeFullScan(
       devPercentage: 0,
       sniperConfidence: 88,
       deployerAddress: "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263",
-      dexScreenerPaid: true,
       buySellTaxes: {
         hasBuyTax: true,
         hasSellTax: true,
@@ -89,7 +88,7 @@ function makeFullScan(
     imageUrl: "https://image.solanatracker.io/token.png",
     fallbackImageUrl: null,
     links: {
-      dexscreener: "https://dexscreener.com/solana/bonk",
+      chart: "https://www.geckoterminal.com/solana/tokens/bonk",
       birdeye: "https://birdeye.so/token/bonk",
       solscan: "https://solscan.io/token/bonk",
       rugcheck: "https://rugcheck.xyz/tokens/bonk",
@@ -99,7 +98,7 @@ function makeFullScan(
       twitter: "https://x.com/bonk",
       telegram: "https://t.me/bonk",
     },
-    dataSources: ["dexscreener", "webacy"],
+    dataSources: ["geckoterminal", "webacy"],
     fetchedAt: new Date().toISOString(),
     ...overrides,
   };
@@ -230,9 +229,9 @@ describe("1:1 Discord and Telegram scan card parity", () => {
       "🧑‍💻 DEV: 0%",
       "🎯 1 dumped / 1 holding · 📦 1 dumped / 0 holding",
       "💰 Tax: buy 3% · sell 3% · 💸 Fee: 6.3%",
-      `👤 Deployer: DezX…B263<https://solscan.io/account/${scan.mint}> · 💎 DexScreener paid`,
+      `👤 Deployer: DezX…B263<https://solscan.io/account/${scan.mint}>`,
       "Links",
-      "📈 Chart: DEX<https://dexscreener.com/solana/bonk> · Photon<https://photon-sol.tinyastro.io/en/lp/bonk>",
+      "📈 Chart: DEX<https://www.geckoterminal.com/solana/tokens/bonk> · Photon<https://photon-sol.tinyastro.io/en/lp/bonk>",
       "🧰 More: Birdeye<https://birdeye.so/token/bonk> · Solscan<https://solscan.io/token/bonk> · RugCheck<https://rugcheck.xyz/tokens/bonk> · Pump.fun<https://pump.fun/coin/bonk> · Web<https://bonk.example/> · X<https://x.com/bonk> · Telegram<https://t.me/bonk>",
       "🏆 @laoyski called at $42.5K · 36m · Current 1.50x · Peak 2.00x",
       "📝 Thesis · Alice (@alice)",

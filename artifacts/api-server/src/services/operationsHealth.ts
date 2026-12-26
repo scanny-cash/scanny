@@ -1,7 +1,7 @@
 export type OperationSignalId =
   | "discord"
   | "telegram"
-  | "dexScreener"
+  | "geckoTerminal"
   | "rugCheck"
   | "solanaTracker"
   | "webacy"

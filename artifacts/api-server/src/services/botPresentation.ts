@@ -67,7 +67,7 @@ export interface ScanExternalLink {
 }
 
 export interface ScanLinkSource {
-  dexscreener: string;
+  chart: string;
   pumpfun: string;
   rugcheck: string;
   solscan: string;
@@ -149,7 +149,7 @@ export function buildScanExternalLinks(
       id: "chart",
       label: "Chart",
       emoji: "📈",
-      url: links.dexscreener,
+      url: links.chart,
     },
     {
       id: "pump",

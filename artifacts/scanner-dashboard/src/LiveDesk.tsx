@@ -214,10 +214,10 @@ export default function LiveDesk({
                         </button>
                       )}
                       <a
-                        href={`https://dexscreener.com/solana/${encodeURIComponent(callout.mint)}`}
+                        href={`https://www.geckoterminal.com/solana/tokens/${encodeURIComponent(callout.mint)}`}
                         target="_blank"
                         rel="noreferrer"
-                        aria-label="Inspect token on DexScreener"
+                        aria-label="Inspect token on GeckoTerminal"
                         title="Inspect token"
                         className="inline-flex min-h-9 items-center justify-center rounded-md border border-scanny-border px-2 py-1 text-scanny-muted hover:border-scanny-cyan/40 hover:text-scanny-cyan"
                       >

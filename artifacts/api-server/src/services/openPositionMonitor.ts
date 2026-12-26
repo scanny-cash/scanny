@@ -1,3 +1,4 @@
+import { fetchMarkets } from "./geckoMarket";
 /** Read-only quote trail for real wallet positions and private operator alerts. */
 import { and, desc, eq, sql } from "drizzle-orm";
 import { db } from "@workspace/db";
@@ -8,8 +9,6 @@ import { validateDiscordWebhookUrl } from "./monetizationWebhook";
 
 const POLL_MS = 15_000;
 type Quote = { mint: string; priceUsd: number; liquidityUsd: number; pairAddress: string | null };
-type Pair = { chainId?: string; pairAddress?: string; baseToken?: { address?: string };
-  priceUsd?: string; liquidity?: { usd?: number | null } };
 let timer: NodeJS.Timeout | null = null;
 let inFlight = false;
 
@@ -32,33 +31,11 @@ export function alertKinds(input: {
   return kinds;
 }
 
-export function selectTokenQuotes(mints: string[], pairs: Pair[]): Map<string, Quote> {
-  const wanted = new Set(mints);
-  const selected = new Map<string, Quote>();
-  for (const pair of pairs) {
-    const mint = pair.baseToken?.address;
-    const price = Number(pair.priceUsd);
-    const liquidity = pair.liquidity?.usd;
-    if (pair.chainId !== "solana" || !mint || !wanted.has(mint) || !Number.isFinite(price) ||
-        price <= 0 || typeof liquidity !== "number" || !Number.isFinite(liquidity) || liquidity < 0) continue;
-    const previous = selected.get(mint);
-    if (!previous || liquidity > previous.liquidityUsd) {
-      selected.set(mint, { mint, priceUsd: price, liquidityUsd: liquidity, pairAddress: pair.pairAddress ?? null });
-    }
-  }
-  return selected;
-}
-
-async function fetchQuotes(mints: string[], fetcher = fetch): Promise<Map<string, Quote>> {
+export async function fetchQuotes(mints: string[], fetcher = fetch): Promise<Map<string, Quote>> {
   const result = new Map<string, Quote>();
-  for (let i = 0; i < mints.length; i += 30) {
-    const batch = mints.slice(i, i + 30);
-    const response = await fetcher(`https://api.dexscreener.com/tokens/v1/solana/${batch.join(",")}`,
-      { redirect: "error", signal: AbortSignal.timeout(10_000) });
-    if (!response.ok) throw new Error(`DexScreener HTTP ${response.status}`);
-    const body: unknown = await response.json();
-    if (!Array.isArray(body)) throw new Error("Invalid DexScreener quote response");
-    for (const [mint, quote] of selectTokenQuotes(batch, body as Pair[])) result.set(mint, quote);
+  for (const [mint, item] of await fetchMarkets(mints, fetcher)) {
+    if (item.liquidityUsd) result.set(mint, { mint, priceUsd: item.priceUsd,
+      liquidityUsd: item.liquidityUsd, pairAddress: item.pairAddress });
   }
   return result;
 }

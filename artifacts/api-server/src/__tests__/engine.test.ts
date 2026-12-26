@@ -96,7 +96,7 @@ describe("M1: Live Solana Scanner & Discord Formatting", () => {
     expect(scan.priceUsd).toBeGreaterThan(0);
     expect(scan.marketCapUsd).toBeGreaterThan(0);
     expect(scan.liquidityUsd).toBeGreaterThan(0);
-    expect(scan.dataSources).toContain("dexscreener");
+    expect(scan.dataSources).toContain("geckoterminal");
     expect(["low", "medium", "high", "critical"]).toContain(scan.riskLevel);
     expect(Array.isArray(scan.riskFlags)).toBe(true);
 
@@ -167,7 +167,6 @@ describe("M1: Live Solana Scanner & Discord Formatting", () => {
         devPercentage: 0,
         sniperConfidence: 88,
         deployerAddress: "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263",
-        dexScreenerPaid: true,
         buySellTaxes: {
           hasBuyTax: true,
           hasSellTax: true,
@@ -209,7 +208,7 @@ describe("M1: Live Solana Scanner & Discord Formatting", () => {
     expect(enrichedText).toContain("buy 3% · sell 3%");
     expect(enrichedText).toContain("Fee: **6.3%**");
     expect(enrichedText).toContain("1 dumped / 1 holding");
-    expect(enrichedText).toContain("DexScreener paid");
+    expect(enrichedText).not.toContain("DexScreener paid");
     expect(enrichedText).toContain("Deployer:");
     expect(enrichedEmbed.description).toContain("```");
   }, 15_000);
@@ -342,7 +341,7 @@ describe("scan dismissal", () => {
     const scan = {
       mint: "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263",
       links: {
-        dexscreener: "https://dexscreener.com/solana/bonk",
+        chart: "https://www.geckoterminal.com/solana/tokens/bonk",
         birdeye: "https://birdeye.so/token/bonk",
         solscan: "https://solscan.io/token/bonk",
         rugcheck: "https://rugcheck.xyz/tokens/bonk",
@@ -739,7 +738,7 @@ describe("Discord commands list", () => {
       pairCreatedAt: null,
       imageUrl: null,
       links: {
-        dexscreener: "https://dexscreener.com/solana/test",
+        chart: "https://www.geckoterminal.com/solana/tokens/test",
         birdeye: "https://birdeye.so",
         solscan: "https://solscan.io",
         rugcheck: "https://rugcheck.xyz",
@@ -1050,7 +1049,7 @@ describe("Discord commands list", () => {
       pairCreatedAt: null,
       imageUrl: null,
       links: {
-        dexscreener: "https://dexscreener.com/solana/multi",
+        chart: "https://www.geckoterminal.com/solana/tokens/multi",
         birdeye: "https://birdeye.so",
         solscan: "https://solscan.io",
         rugcheck: "https://rugcheck.xyz",
@@ -1411,9 +1410,9 @@ describe("shareable PnL cards", () => {
     );
     expect(
       normalizeTokenImageUrl(
-        "https://cdn.dexscreener.com/token/logo.png?width=800&format=auto",
+        "https://assets.geckoterminal.com/token/logo.png?width=800&format=auto",
       )?.href,
-    ).toBe("https://cdn.dexscreener.com/token/logo.png?width=800&format=png");
+    ).toBe("https://assets.geckoterminal.com/token/logo.png?width=800&format=auto");
     expect(
       normalizeTokenImageUrl(
         "https://image.solanatracker.io/proxy?url=https%3A%2F%2Farweave.net%2Fabc",
@@ -1498,7 +1497,7 @@ describe("shareable PnL cards", () => {
         tokenName: "Token",
         tokenSymbol: "TKN",
         tokenImageUrl: "https://image.solanatracker.io/token.png",
-        tokenFallbackImageUrl: "https://cdn.dexscreener.com/token/logo.jpg",
+        tokenFallbackImageUrl: "https://assets.geckoterminal.com/token/logo.jpg",
         peakMultiplier: "2.00",
         entryMarketCap: "$10K",
         currentMarketCap: "$20K",
@@ -1550,7 +1549,7 @@ describe("shareable PnL cards", () => {
         tokenSymbol: "TKN",
         tokenMint: "So11111111111111111111111111111111111111112",
         tokenImageUrl: "https://image.solanatracker.io/proxy?url=https%3A%2F%2Farweave.net%2Fabc",
-        tokenFallbackImageUrl: "https://cdn.dexscreener.com/token/logo.png?format=auto",
+        tokenFallbackImageUrl: "https://assets.geckoterminal.com/token/logo.png?format=auto",
         peakMultiplier: "2.00",
         entryMarketCap: "$10K",
         currentMarketCap: "$20K",
@@ -1566,7 +1565,7 @@ describe("shareable PnL cards", () => {
         "https://image.solanatracker.io/proxy?url=https%3A%2F%2Farweave.net%2Fabc",
       );
       expect((fetchMock.mock.calls[1]?.[0] as URL).href).toBe(
-        "https://cdn.dexscreener.com/token/logo.png?format=png",
+        "https://assets.geckoterminal.com/token/logo.png?format=auto",
       );
       expect((fetchMock.mock.calls[2]?.[0] as URL).href).toBe(
         "https://tokens.carbium.io/img/So11111111111111111111111111111111111111112",

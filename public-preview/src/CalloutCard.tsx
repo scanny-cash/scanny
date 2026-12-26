@@ -112,7 +112,7 @@ export default function CalloutCard({
           />
         </div>
         <a
-          href={`https://dexscreener.com/solana/${encodeURIComponent(
+          href={`https://www.geckoterminal.com/solana/tokens/${encodeURIComponent(
             callout.mint,
           )}`}
           target="_blank"

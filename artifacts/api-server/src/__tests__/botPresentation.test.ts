@@ -66,7 +66,7 @@ describe("botPresentation shared helpers", () => {
 
   it("builds labeled Chart/Pump/RugCheck/Solscan links for button rows", () => {
     const links = buildScanExternalLinks({
-      dexscreener: "https://dexscreener.com/solana/bonk",
+      chart: "https://www.geckoterminal.com/solana/tokens/bonk",
       solscan: "https://solscan.io/token/bonk",
       rugcheck: "https://rugcheck.xyz/tokens/bonk",
       pumpfun: "https://pump.fun/coin/bonk",

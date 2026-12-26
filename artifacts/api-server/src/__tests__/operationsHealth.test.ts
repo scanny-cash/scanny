@@ -17,20 +17,20 @@ describe("operations health signals", () => {
     expect(resolveOperationSignalStatus(null, now)).toBe("unknown");
     expect(resolveConnectionStatus(false)).toBe("offline");
 
-    recordOperationSignal("dexScreener", true, null, new Date(now));
+    recordOperationSignal("geckoTerminal", true, null, new Date(now));
     expect(
-      resolveOperationSignalStatus(getOperationSignal("dexScreener"), now),
+      resolveOperationSignalStatus(getOperationSignal("geckoTerminal"), now),
     ).toBe("healthy");
 
     recordOperationSignal(
-      "dexScreener",
+      "geckoTerminal",
       false,
       "Provider request failed.",
       new Date(now + 1),
     );
     expect(
       resolveOperationSignalStatus(
-        getOperationSignal("dexScreener"),
+        getOperationSignal("geckoTerminal"),
         now + 1,
       ),
     ).toBe("degraded");
@@ -38,7 +38,7 @@ describe("operations health signals", () => {
     expect(resolveConnectionStatus(true)).toBe("healthy");
     expect(
       resolveOperationSignalStatus(
-        getOperationSignal("dexScreener"),
+        getOperationSignal("geckoTerminal"),
         now + 16 * 60_000,
       ),
     ).toBe("stale");

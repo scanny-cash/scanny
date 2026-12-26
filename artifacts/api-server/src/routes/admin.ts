@@ -554,7 +554,7 @@ router.get(
           : "No active Telegram connection",
       },
       rpcCheck,
-      providerSystem("dexScreener", "DexScreener"),
+      providerSystem("geckoTerminal", "GeckoTerminal"),
       providerSystem("rugCheck", "RugCheck"),
       providerSystem("webacy", "Webacy / dd.xyz"),
       providerSystem("chartData", "Chart data"),
@@ -803,7 +803,7 @@ router.get(
 
 function providerSystem(
   id:
-    | "dexScreener"
+    | "geckoTerminal"
     | "rugCheck"
     | "solanaTracker"
     | "webacy"

@@ -316,7 +316,7 @@ export const AdminOperationSystemId = {
   discord: 'discord',
   telegram: 'telegram',
   solanaRpc: 'solanaRpc',
-  dexScreener: 'dexScreener',
+  geckoTerminal: 'geckoTerminal',
   rugCheck: 'rugCheck',
   solanaTracker: 'solanaTracker',
   webacy: 'webacy',

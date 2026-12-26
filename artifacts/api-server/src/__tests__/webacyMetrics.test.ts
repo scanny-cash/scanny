@@ -1,3 +1,4 @@
+import { marketFixture } from "./marketFixture";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildPrivateTraderSignal, calculatePriorCallerStats } from "../services/privateTraderSignal";
 import { scanSolanaTokenLive } from "../services/solanaScanner";
@@ -14,10 +15,7 @@ it("keeps authority status unknown when providers supply no proof", async () => 
   const mint = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
   const fetchImpl: typeof fetch = async (input) => {
     const host = new URL(String(input)).hostname;
-    if (host === "dexscreener.com" || host.endsWith(".dexscreener.com")) return Response.json({ pairs: [{
-      chainId: "solana", baseToken: { address: mint, symbol: "TEST", name: "Test" },
-      priceUsd: "0.01", marketCap: 100_000, liquidity: { usd: 50_000 },
-    }] });
+    if (new URL(String(input)).hostname === "api.geckoterminal.com") return Response.json(marketFixture(mint, 0.01, 50000));
     if (host === "rugcheck.xyz" || host.endsWith(".rugcheck.xyz")) return Response.json({ score_normalised: 4, risks: [] });
     return Response.json({ result: { value: null } });
   };
@@ -45,7 +43,6 @@ describe("mapWebacyTradingLiteToMetrics", () => {
       BundlerAddresses: [{ address: "x" }, { address: "y" }, { address: "z" }],
       DevHoldingPercentage: 0,
       DevLaunched24Hours: 1,
-      DexScreenerPaid: true,
       buy_sell_taxes: {
         has_buy_tax: true,
         has_sell_tax: true,
@@ -70,7 +67,6 @@ describe("mapWebacyTradingLiteToMetrics", () => {
     expect(mapped.mintable).toBe(false);
     expect(mapped.freezable).toBe(true);
     expect(mapped.deployerAddress).toBe("DfMxre4cKmvogbLrPigxmibVTTQDuzjdXojWzjCXXhzj");
-    expect(mapped.dexScreenerPaid).toBe(true);
     expect(mapped.totalEffectiveFeePct).toBe(6.25);
     expect(mapped.metrics).toEqual({
       pumpCurvePct: null,
@@ -87,7 +83,6 @@ describe("mapWebacyTradingLiteToMetrics", () => {
       },
       devPercentage: 0,
       sniperConfidence: 88,
-      dexScreenerPaid: true,
       deployerAddress: "DfMxre4cKmvogbLrPigxmibVTTQDuzjdXojWzjCXXhzj",
       devLaunched24Hours: 1,
       buySellTaxes: {
@@ -124,7 +119,6 @@ describe("mapWebacyTradingLiteToMetrics", () => {
       mintable: null,
       freezable: null,
       deployerAddress: null,
-      dexScreenerPaid: null,
       totalEffectiveFeePct: null,
       error: null,
     });
@@ -202,10 +196,7 @@ describe("Webacy bot-scan details", () => {
         return Response.json(url.pathname.startsWith("/tokens/") ? history :
           url.pathname.startsWith("/holder-analysis/") ? holders : lite);
       }
-      if (url.host === "api.dexscreener.com") return Response.json({ pairs: [{
-        chainId: "solana", baseToken: { address: mint, symbol: "TEST", name: "Test" },
-        priceUsd: "0.01", marketCap: 100_000, liquidity: { usd: 50_000 },
-      }] });
+      if (new URL(String(input)).hostname === "api.geckoterminal.com") return Response.json(marketFixture(mint, 0.01, 50000));
       if (url.host === "api.rugcheck.xyz") return Response.json({ score_normalised: 4, risks: [] });
       return Response.json({ result: { value: null } });
     };

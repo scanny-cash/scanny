@@ -187,7 +187,7 @@ function CalloutCard({ callout }: { callout: CalloutFeedEntry }) {
           />
         </div>
         <a
-          href={`https://dexscreener.com/solana/${encodeURIComponent(callout.mint)}`}
+          href={`https://www.geckoterminal.com/solana/tokens/${encodeURIComponent(callout.mint)}`}
           target="_blank"
           rel="noreferrer"
           className="scanny-btn min-h-9 px-3 text-[11px]"
@@ -390,7 +390,7 @@ export default function App() {
                     buttonText="Copy CA"
                   />
                   <a
-                    href={`https://dexscreener.com/solana/${encodeURIComponent(topCall.mint)}`}
+                    href={`https://www.geckoterminal.com/solana/tokens/${encodeURIComponent(topCall.mint)}`}
                     target="_blank"
                     rel="noreferrer"
                     className="scanny-btn scanny-btn-primary min-h-10"

@@ -1,8 +1,9 @@
+import { marketFixture } from "./marketFixture";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@workspace/db", () => ({ db: {} }));
 
-import { alertKinds, selectTokenQuotes } from "../services/openPositionMonitor";
+import { alertKinds, fetchQuotes } from "../services/openPositionMonitor";
 
 describe("position quote alerts", () => {
   it("warns on a 25% drawdown from entry or any later peak, even without a prior rally", () => {
@@ -23,15 +24,14 @@ describe("position quote alerts", () => {
       previousLiquidityUsd: 50_000, liquidityUsd: 30_000 })).toEqual([]);
   });
 
-  it("uses the deepest valid Solana base-token pair and rejects unrelated or malformed quotes", () => {
-    const quotes = selectTokenQuotes(["mint-a"], [
-      { chainId: "ethereum", baseToken: { address: "mint-a" }, priceUsd: "100", liquidity: { usd: 1_000_000 } },
-      { chainId: "solana", baseToken: { address: "mint-a" }, priceUsd: "2", liquidity: { usd: 5_000 } },
-      { chainId: "solana", baseToken: { address: "mint-a" }, priceUsd: "1.5", liquidity: { usd: 10_000 }, pairAddress: "deep" },
-      { chainId: "solana", baseToken: { address: "mint-b" }, priceUsd: "3", liquidity: { usd: 100_000 } },
-      { chainId: "solana", baseToken: { address: "mint-a" }, priceUsd: "NaN", liquidity: { usd: 200_000 } },
-    ]);
-    expect(quotes.size).toBe(1);
-    expect(quotes.get("mint-a")).toMatchObject({ priceUsd: 1.5, liquidityUsd: 10_000, pairAddress: "deep" });
+  it("rejects a wrong mint and uses the deepest eligible pool", async () => {
+    const mint = "B".repeat(32);
+    const body = marketFixture(mint, 2, 5000);
+    const deep = marketFixture(mint, 1.5, 10000, "C".repeat(32));
+    body.included.push(...deep.included);
+    body.data[0]!.relationships.top_pools.data.push(...deep.data[0]!.relationships.top_pools.data);
+    const quotes = await fetchQuotes([mint], async () => Response.json(body));
+    expect(quotes.get(mint)).toMatchObject({ priceUsd: 1.5, liquidityUsd: 10000, pairAddress: "C".repeat(32) });
+    expect((await fetchQuotes(["E".repeat(32)], async () => Response.json(body))).size).toBe(0);
   });
 });

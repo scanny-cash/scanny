@@ -19,7 +19,7 @@ export const SCAN_FIELDS = [
   { id: "dev", label: "Developer holdings", group: "Risk", sample: "1.2%" },
   { id: "dumpHold", label: "Sold vs holding", group: "Risk", sample: "8 sold · 4 holding" },
   { id: "taxes", label: "Taxes & fees", group: "Risk", sample: "Buy 0% · Sell 0% · Pool 0.25%" },
-  { id: "deployer", label: "Deployer & DEX status", group: "Risk", sample: "7po…W32 · DEX paid" },
+  { id: "deployer", label: "Deployer", group: "Risk", sample: "7po…W32" },
   { id: "chartLinks", label: "Chart links", group: "Links", sample: "DEX · Photon" },
   { id: "moreLinks", label: "Explorer & social links", group: "Links", sample: "Birdeye · Solscan · RugCheck" },
 ];

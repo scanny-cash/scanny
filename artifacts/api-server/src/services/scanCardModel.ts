@@ -207,25 +207,11 @@ function buildTaxFeeLine(
   return spans;
 }
 
-function buildDeployerLine(
-  deployerAddress: string | null,
-  dexScreenerPaid: boolean | null,
-): ScanCardLine | null {
-  if (!deployerAddress && dexScreenerPaid !== true) return null;
-  const spans: ScanCardLine = [];
-  if (deployerAddress) {
-    const shortDeployer = `${deployerAddress.slice(0, 4)}…${deployerAddress.slice(-4)}`;
-    const solscanAccountUrl = `https://solscan.io/account/${encodeURIComponent(deployerAddress)}`;
-    spans.push(
-      textSpan("👤 Deployer: "),
-      codeLinkSpan(shortDeployer, solscanAccountUrl),
-    );
-  }
-  if (dexScreenerPaid === true) {
-    if (spans.length > 0) spans.push(textSpan(" · "));
-    spans.push(textSpan("💎 DexScreener paid"));
-  }
-  return spans.length > 0 ? spans : null;
+function buildDeployerLine(deployerAddress: string | null): ScanCardLine | null {
+  if (!deployerAddress) return null;
+  const shortDeployer = `${deployerAddress.slice(0, 4)}…${deployerAddress.slice(-4)}`;
+  return [textSpan("👤 Deployer: "), codeLinkSpan(shortDeployer,
+    `https://solscan.io/account/${encodeURIComponent(deployerAddress)}`)];
 }
 
 function joinLinkSpans(links: Array<{ label: string; url: string }>): ScanCardLine {
@@ -437,7 +423,6 @@ export function buildCanonicalScanCard(
   const taxFeeLine = buildTaxFeeLine(analytics, scan.totalEffectiveFeePct);
   const deployerLine = buildDeployerLine(
     analytics?.deployerAddress ?? scan.deployerAddress ?? null,
-    analytics?.dexScreenerPaid ?? scan.dexScreenerPaid ?? null,
   );
 
   const webacyRisk = analytics?.webacyRisk;
@@ -455,7 +440,7 @@ export function buildCanonicalScanCard(
   }
 
   const chartLinks = [
-    { label: "DEX", url: toSafeHttpsUrl(scan.links.dexscreener) },
+    { label: "DEX", url: toSafeHttpsUrl(scan.links.chart) },
     { label: "Photon", url: toSafeHttpsUrl(scan.links.photon) },
   ].filter((link): link is { label: string; url: string } => Boolean(link.url));
 

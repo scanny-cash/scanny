@@ -12,7 +12,7 @@ import {
 } from "../services/providerLiveProbe";
 
 const providers: CapacityProvider[] = [
-  "dexScreener",
+  "geckoTerminal",
   "rugCheck",
   "solanaRpc",
   "solanaTracker",
@@ -77,7 +77,7 @@ function parseProviderFailures(value: string | undefined): Partial<Record<Capaci
     const every = Number(rawEvery);
     if (!providers.includes(provider as CapacityProvider) || !Number.isInteger(every) || every < 1) {
       throw new Error(
-        `Invalid provider failure "${entry}". Use provider=positiveInteger, e.g. dexScreener=10.`,
+        `Invalid provider failure "${entry}". Use provider=positiveInteger, e.g. geckoTerminal=10.`,
       );
     }
     failures[provider as CapacityProvider] = every;
@@ -128,7 +128,7 @@ function usage(): void {
       "  pnpm --filter @workspace/api-server run capacity:simulate -- --scans-per-minute=1000 --duration-seconds=60 --concurrency=20 --groups=1000",
       "Optional mock scenarios:",
       "  --platform=telegram|discord|mixed --mock-latency-ms=100 --provider-limits=rugCheck=1,solanaTracker=3",
-      "  --provider-fail-every=dexScreener=10 --no-tracker",
+      "  --provider-fail-every=geckoTerminal=10 --no-tracker",
       "  --telegram-global-rps=30 --telegram-group-per-minute=20 --discord-global-rps=N",
       "Live provider probe (disabled unless every approval and cap is set):",
       "  Use --mode=live-probe and set PROVIDER_PROBE_ENABLED=true, PROVIDER_PROBE_APPROVED=true,",

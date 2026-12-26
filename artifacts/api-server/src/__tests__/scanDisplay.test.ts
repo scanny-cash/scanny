@@ -181,7 +181,7 @@ describe("recent scan previews", () => {
     pairCreatedAt: null, solanaTrackerMetrics: null, deployerAddress: wallet.walletAddress,
     analyticsWarning: "provider-sensitive debugging details",
     imageUrl: "https://private.example/photo",
-    links: { dexscreener: "https://private.example/token", website: "https://private.example/site" },
+    links: { chart: "https://private.example/token", website: "https://private.example/site" },
     _botContext: { discordUserId: user.discordUserId, displayName: "Private User" },
     _botAttribution: { username: "secret-sender" },
   };

@@ -1,10 +1,11 @@
+import { fetchMarkets } from "./geckoMarket";
 /**
  * Fixed-Horizon Call Outcome Tracker (Counterfactual Rewards for RL/ML)
  * =====================================================================
  * Captures price, market cap, liquidity, volume, and return multiples at
  * fixed horizons (+5m, +15m, +1h, +4h, +24h) for EVERY Scanny call — both
- * taken and skipped — so decision models have unbiased counterfactual labels
- * without survivorship bias (dead/rugged pairs are recorded with pairDead=true).
+ * taken and skipped — using only observed quotes with positive liquidity,
+ * while leaving unobserved outcomes unknown until the capture window expires.
  */
 
 import { and, gte, inArray, eq } from "drizzle-orm";
@@ -42,7 +43,7 @@ export const OUTCOME_HORIZONS: readonly HorizonSpec[] = [
 const POLL_INTERVAL_MS = 60_000;
 const LOOKBACK_WINDOW_MS = 32 * 60 * 60 * 1000; // Covers 24h + 6h lag window
 export const LIVE_ATH_REFRESH_WINDOW_MS = 24 * 60 * 60 * 1000; // Refresh ATH every 60s for calls <24h old
-const DEXSCREENER_BATCH_SIZE = 30;
+
 
 export interface DueHorizonTask {
   callId: number;
@@ -118,75 +119,16 @@ export function selectDueCallHorizons(
   return due;
 }
 
-type DexScreenerPair = {
-  chainId?: string;
-  baseToken?: { address?: string };
-  priceUsd?: string;
-  marketCap?: number;
-  fdv?: number;
-  liquidity?: { usd?: number };
-  volume?: { m5?: number; h1?: number };
-};
-
-/**
- * Fetches latest quotes for up to 30 Solana mints per request via DexScreener's
- * batch tokens endpoint, picking the highest-liquidity Solana pair per mint.
- */
-export async function fetchBatchTokenQuotes(
-  mints: string[],
-): Promise<Map<string, TokenMarketQuote>> {
-  const unique = Array.from(new Set(mints.filter(Boolean)));
+export async function fetchBatchTokenQuotes(mints: string[], fetcher = fetch) {
   const quotes = new Map<string, TokenMarketQuote>();
-
-  for (let i = 0; i < unique.length; i += DEXSCREENER_BATCH_SIZE) {
-    const chunk = unique.slice(i, i + DEXSCREENER_BATCH_SIZE);
-    const url = `https://api.dexscreener.com/tokens/v1/solana/${chunk.map(encodeURIComponent).join(",")}`;
-    const response = await fetch(url, {
-      headers: { Accept: "application/json" },
-      signal: AbortSignal.timeout(15_000),
+  for (const [mint, item] of await fetchMarkets(mints, fetcher)) {
+    if (!item.liquidityUsd) continue;
+    quotes.set(mint, {
+      mint, priceUsd: item.priceUsd, marketCapUsd: item.marketCap ?? item.fdv ?? null,
+      liquidityUsd: item.liquidityUsd, volume5mUsd: item.volume.m5 ?? null,
+      volume1hUsd: item.volume.h1 ?? null,
     });
-    if (!response.ok) {
-      throw new Error(`DexScreener batch endpoint returned HTTP ${response.status}`);
-    }
-    const pairs = (await response.json()) as DexScreenerPair[];
-    if (!Array.isArray(pairs)) continue;
-
-    for (const pair of pairs) {
-      if (pair.chainId !== "solana") continue;
-      const mint = pair.baseToken?.address;
-      if (!mint) continue;
-
-      const priceUsd = Number(pair.priceUsd);
-      if (!Number.isFinite(priceUsd) || priceUsd <= 0) continue;
-
-      const liquidityUsd =
-        typeof pair.liquidity?.usd === "number" &&
-        Number.isFinite(pair.liquidity.usd)
-          ? pair.liquidity.usd
-          : 0;
-      const existing = quotes.get(mint);
-      if (existing && existing.liquidityUsd >= liquidityUsd) continue;
-
-      const rawMcap =
-        typeof pair.marketCap === "number" && pair.marketCap > 0
-          ? pair.marketCap
-          : typeof pair.fdv === "number" && pair.fdv > 0
-            ? pair.fdv
-            : null;
-
-      quotes.set(mint, {
-        mint,
-        priceUsd,
-        marketCapUsd: rawMcap,
-        liquidityUsd,
-        volume5mUsd:
-          typeof pair.volume?.m5 === "number" ? pair.volume.m5 : null,
-        volume1hUsd:
-          typeof pair.volume?.h1 === "number" ? pair.volume.h1 : null,
-      });
-    }
   }
-
   return quotes;
 }
 
@@ -344,27 +286,14 @@ export async function pollCallOutcomesOnce(now = new Date()): Promise<{
 
     for (const task of due) {
       const quote = quotes.get(task.mint);
-      const pairDead = !quote || quote.priceUsd <= 0 || quote.liquidityUsd <= 0;
-
-      const priceUsd = pairDead ? null : quote.priceUsd;
-      const returnMultiple = pairDead
-        ? 0
-        : task.entryPriceUsd > 0
-          ? quote.priceUsd / task.entryPriceUsd
-          : null;
-      const returnPct =
-        returnMultiple !== null ? (returnMultiple - 1) * 100 : null;
-      const marketCapUsd = pairDead
-        ? 0
-        : quote.marketCapUsd ??
-          (returnMultiple !== null && task.entryMarketCapUsd > 0
-            ? task.entryMarketCapUsd * returnMultiple
-            : null);
-
-      const nextAthPrice =
-        !pairDead && quote.priceUsd > task.athPriceUsd
-          ? quote.priceUsd
-          : task.athPriceUsd;
+      // A missing market is not a verified loss. Leave it due for a bounded retry.
+      if (!quote || task.entryPriceUsd <= 0) continue;
+      const priceUsd = quote.priceUsd;
+      const returnMultiple = priceUsd / task.entryPriceUsd;
+      const returnPct = (returnMultiple - 1) * 100;
+      const marketCapUsd = quote.marketCapUsd ??
+        (task.entryMarketCapUsd > 0 ? task.entryMarketCapUsd * returnMultiple : null);
+      const nextAthPrice = Math.max(priceUsd, task.athPriceUsd);
       const nextAthMult =
         task.entryPriceUsd > 0 && nextAthPrice > 0
           ? Math.max(task.athMultiplier, nextAthPrice / task.entryPriceUsd)
@@ -381,13 +310,13 @@ export async function pollCallOutcomesOnce(now = new Date()): Promise<{
           captureLagSec: task.captureLagSec,
           priceUsd,
           marketCapUsd,
-          liquidityUsd: pairDead ? 0 : quote.liquidityUsd,
-          volume5mUsd: pairDead ? 0 : quote.volume5mUsd,
-          volume1hUsd: pairDead ? 0 : quote.volume1hUsd,
+          liquidityUsd: quote.liquidityUsd,
+          volume5mUsd: quote.volume5mUsd,
+          volume1hUsd: quote.volume1hUsd,
           returnMultiple,
           returnPct,
           athMultipleSoFar: nextAthMult,
-          pairDead,
+          pairDead: false,
         })
         .onConflictDoNothing()
         .returning({ id: callOutcomeSnapshotsTable.id });

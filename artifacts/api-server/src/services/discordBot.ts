@@ -1416,7 +1416,7 @@ export async function executeDiscordCommand(
       ...(xShareUrl ? { xShareUrl } : {}),
       embed: {
         title: buildPnlTitle(scan.symbol, peakMarketCapMultiplier, peakLabel),
-        url: scan.links.dexscreener,
+        url: scan.links.chart,
         description: buildPnlDescription({
           trackingLabel,
           entryMarketCapLabel: formatCompactUsd(entryMarketCapUsd),

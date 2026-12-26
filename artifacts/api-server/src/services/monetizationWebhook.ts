@@ -274,7 +274,7 @@ export function buildMonetizedCallWebhookPayload(
     `[Photon](https://photon-sol.tinyastro.io/en/lp/${encodedMint})`,
     `[Trojan](https://trojan.com/terminal?token=${encodedMint})`,
     `[GMGN](https://gmgn.ai/sol/token/${encodedMint})`,
-    `[DexScreener](https://dexscreener.com/solana/${encodedMint})`,
+    `[GeckoTerminal](https://www.geckoterminal.com/solana/tokens/${encodedMint})`,
     `[Solscan](https://solscan.io/token/${encodedMint})`,
     `[RugCheck](https://rugcheck.xyz/tokens/${encodedMint})`,
   ].join(" · ");
@@ -322,7 +322,7 @@ export function buildMonetizedCallWebhookPayload(
     embeds: [
       {
         title: `Monetized Pick · $${symbol} (${tokenName})`,
-        url: `https://dexscreener.com/solana/${encodedMint}`,
+        url: `https://www.geckoterminal.com/solana/tokens/${encodedMint}`,
         description: `Called by **${callerName}** (${callerHandle})\n\`${mint}\``,
         color,
         fields,
