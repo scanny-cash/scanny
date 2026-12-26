@@ -62,6 +62,7 @@ import {
   resolveOperationSignalStatus,
 } from "../services/operationsHealth";
 import { getPnlMarketCapCandles } from "../services/marketChart";
+import { adminAuthRateLimit } from "../lib/rateLimits";
 
 const router: IRouter = Router();
 
@@ -72,6 +73,7 @@ router.use("/admin", (_req, res, next) => {
 
 router.post(
   "/admin/auth/challenge",
+  adminAuthRateLimit,
   requireSameOrigin,
   async (req, res): Promise<void> => {
     const walletAddress = req.body?.walletAddress;
@@ -126,6 +128,7 @@ router.post(
 
 router.post(
   "/admin/auth/verify",
+  adminAuthRateLimit,
   requireSameOrigin,
   async (req, res): Promise<void> => {
     const { walletAddress, nonce, signature } = req.body as {
@@ -239,7 +242,7 @@ router.post(
   },
 );
 
-router.get("/admin/auth/discord", (req, res): void => {
+router.get("/admin/auth/discord", adminAuthRateLimit, (req, res): void => {
   if (isVaultOnlyMode()) { res.status(404).end(); return; }
   const origin = getRequestOrigin(req);
   if (!origin) {
@@ -254,7 +257,7 @@ router.get("/admin/auth/discord", (req, res): void => {
   res.redirect(302, discordAuthorizeUrl(origin, state));
 });
 
-router.get("/admin/auth/discord/callback", async (req, res): Promise<void> => {
+router.get("/admin/auth/discord/callback", adminAuthRateLimit, async (req, res): Promise<void> => {
   if (isVaultOnlyMode()) { res.status(404).end(); return; }
   const origin = getRequestOrigin(req);
   const fail = (reason: string) => {

@@ -25,8 +25,8 @@ function mockVaultApis({
   solPriceUsd?: number;
 }) {
   const fetchMock = vi.fn(async (input: string | URL, init?: RequestInit) => {
-    const url = String(input);
-    if (url.includes("dexscreener.com")) {
+    const host = new URL(String(input)).hostname;
+    if (host === "dexscreener.com" || host.endsWith(".dexscreener.com")) {
       return new Response(
         JSON.stringify({
           pairs: [

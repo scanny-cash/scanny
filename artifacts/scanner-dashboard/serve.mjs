@@ -1,5 +1,5 @@
 import { createServer } from "node:http";
-import { readFile, stat } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { resolve, extname, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isCardDomain } from "../../shared/cardDomainPolicy.mjs";
@@ -43,16 +43,22 @@ export const server = createServer(async (req, res) => {
       deny();
       return;
     }
+    let body;
     try {
-      if (!(await stat(file)).isFile()) file = resolve(root, "index.html");
-    } catch {
-      if (extname(pathname)) {
+      body = await readFile(file);
+    } catch (err) {
+      const code = err && typeof err === "object" ? err.code : undefined;
+      if (code === "ENOENT" && extname(pathname)) {
+        deny();
+        return;
+      }
+      if (code !== "EISDIR" && code !== "ENOENT") {
         deny();
         return;
       }
       file = resolve(root, "index.html");
+      body = await readFile(file);
     }
-    const body = await readFile(file);
     res.writeHead(200, {
       "Content-Type": mimeTypes[extname(file)] || "application/octet-stream",
       "X-Content-Type-Options": "nosniff",

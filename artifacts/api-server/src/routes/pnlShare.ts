@@ -2,8 +2,10 @@ import { Router, type IRouter, type Request } from "express";
 import { generatePnlCardImage } from "../services/pnlCard";
 import { verifyPnlCardShareToken } from "../services/earningsCardShare";
 import { PNL_CARD_ORIGIN } from "../../../../shared/cardDomainPolicy.mjs";
+import { shareCardRateLimit } from "../lib/rateLimits";
 
 const router: IRouter = Router();
+router.use(shareCardRateLimit);
 
 function getTokenParam(req: Request): string {
   const rawToken = req.params["token"];

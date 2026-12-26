@@ -8,12 +8,12 @@ import {
 it("keeps authority status unknown when providers supply no proof", async () => {
   const mint = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
   const fetchImpl: typeof fetch = async (input) => {
-    const url = String(input);
-    if (url.includes("dexscreener.com")) return Response.json({ pairs: [{
+    const host = new URL(String(input)).hostname;
+    if (host === "dexscreener.com" || host.endsWith(".dexscreener.com")) return Response.json({ pairs: [{
       chainId: "solana", baseToken: { address: mint, symbol: "TEST", name: "Test" },
       priceUsd: "0.01", marketCap: 100_000, liquidity: { usd: 50_000 },
     }] });
-    if (url.includes("rugcheck.xyz")) return Response.json({ score_normalised: 4, risks: [] });
+    if (host === "rugcheck.xyz" || host.endsWith(".rugcheck.xyz")) return Response.json({ score_normalised: 4, risks: [] });
     return Response.json({ result: { value: null } });
   };
   const scan = await scanSolanaTokenLive(mint, { fetchImpl, webacyApiKey: "", rpcUrl: "http://localhost:8899" });
