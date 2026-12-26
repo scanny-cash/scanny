@@ -51,11 +51,25 @@ export function mockupPreviewPlugin(): Plugin {
     }));
   }
 
+  function escapeJsString(value: string): string {
+    return JSON.stringify(value).replace(
+      /[<>/\u2028\u2029]/g,
+      (ch) =>
+        ({
+          "<": "\\u003C",
+          ">": "\\u003E",
+          "/": "\\u002F",
+          "\u2028": "\\u2028",
+          "\u2029": "\\u2029",
+        })[ch] ?? ch,
+    );
+  }
+
   function generateSource(components: Array<DiscoveredComponent>): string {
     const entries = components
       .map(
         (c) =>
-          `  ${JSON.stringify(c.globKey)}: () => import(${JSON.stringify(c.importPath)})`,
+          `  ${escapeJsString(c.globKey)}: () => import(${escapeJsString(c.importPath)})`,
       )
       .join(",\n");
 
