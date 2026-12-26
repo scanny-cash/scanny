@@ -8,7 +8,7 @@ import {
   deleteDismissedScanHistoryEntry,
   executeDiscordCommand,
   formatCopyCaReply,
-  recordLiveScanAndCall,
+  refreshLiveScanCard,
   SCAN_DISMISS_WINDOW_MS,
 } from "./discordBot";
 import { getOrCreateCallerGroupProfile } from "./callerGroupService";
@@ -665,7 +665,7 @@ function pendingThesisKey(chatId: number, userId: number): string {
   return `${chatId}:${userId}`;
 }
 
-async function handleTelegramCallbackQuery(
+export async function handleTelegramCallbackQuery(
   token: string,
   callback: TelegramCallbackQuery,
 ): Promise<void> {
@@ -808,7 +808,7 @@ async function handleTelegramCallbackQuery(
         from: callback.from,
         text: mint,
       });
-      const result = await recordLiveScanAndCall({ mint, ctx });
+      const result = await refreshLiveScanCard(mint, ctx);
       const theses = await loadTelegramThesisBlocks(
         ctx.guildId,
         result.scan.mint,
@@ -817,7 +817,6 @@ async function handleTelegramCallbackQuery(
       const scanMessage = formatTelegramScanResult(result.scan, {
         scanCard: result.scanCard,
         theses,
-        actions: { scanId: result.scanHistoryId, callId: result.call.id },
       });
       await deliverTelegramScanResult(
         scanMessage,

@@ -12,6 +12,7 @@ import {
   type Call,
 } from "@workspace/db/schema";
 import { and, eq } from "drizzle-orm";
+import * as cardShareLinks from "../services/cardShareLinks";
 import { resolveCardShareRedirect } from "../services/cardShareLinks";
 
 async function readShareDraft(buttonUrl: string): Promise<URL> {
@@ -53,6 +54,7 @@ import {
   scanSolanaTokenLive,
   type LiveTokenAnalytics,
 } from "../services/solanaScanner";
+import { handleTelegramCallbackQuery } from "../services/telegramBot";
 import * as solanaScanner from "../services/solanaScanner";
 import {
   canApproveCertificationException,
@@ -779,7 +781,7 @@ describe("Discord commands list", () => {
         endTimeSec: historyEndTimeSec,
       });
     const restoreCardSpy = () => cardSpy.mockRestore();
-    vi.stubEnv("WEBACY_API_KEY", "");
+    vi.stubEnv("SOLANA_TRACKER_API_KEY", "");
     vi.stubEnv("SCANNY_PUBLIC_URL", "");
     vi.stubEnv("SESSION_SECRET", "local-card-test-secret".repeat(2));
 
@@ -1008,22 +1010,12 @@ describe("Discord commands list", () => {
     }
   });
 
-  it("isolates calls, entry prices, PnL attribution, wallets, and qualification per group", async () => {
-    const suffix = `${Date.now()}${Math.floor(Math.random() * 1000)}`
-      .replaceAll("0", "2")
-      .replaceAll("1", "3");
-    const mint = `${suffix}${"B".repeat(Math.max(1, 32 - suffix.length))}`.slice(0, 32);
-    const sharedUserDiscordId = `multi-group-user-${suffix}`;
-    const sharedUsername = `multi_user_${suffix}`;
-    const viewerDiscordId = `multi-group-viewer-${suffix}`;
-    const autoCaDiscordId = `multi-group-auto-ca-${suffix}`;
-    const autoCaChannelId = `auto-ca-channel-${suffix}`;
-    const groupA = `group-a-${suffix}`;
-    const groupB = `group-b-${suffix}`;
-    const groupC = `group-c-${suffix}`;
-    const walletA = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
-
-    const makeLiveScan = (priceUsd: number, marketCapUsd: number): LiveTokenAnalytics => ({
+  function makeGroupScan(
+    mint: string,
+    priceUsd: number,
+    marketCapUsd: number,
+  ): LiveTokenAnalytics {
+    return {
       mint,
       symbol: "MULTI",
       name: "Multi Group Token",
@@ -1067,13 +1059,85 @@ describe("Discord commands list", () => {
       },
       dataSources: ["test"],
       fetchedAt: new Date().toISOString(),
-    });
+    };
+  }
+
+  it.each(["group", "supergroup"])("keeps Telegram %s card views out of the viewer's calls and personal scans", async (type) => {
+    const chat = { id: -Date.now(), type };
+    const guildId = `telegram:${chat.id}`;
+    const mint = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
+    const author = { discordUserId: `telegram:${-chat.id}`, username: "author", guildId, channelId: guildId };
+    const from = { id: -chat.id + 1, first_name: "Viewer", username: "viewer" };
+    const viewer = { discordUserId: `telegram:${from.id}`, username: from.username, guildId, channelId: guildId };
+    const request = vi.fn(async () => Response.json({ ok: true, result: { message_id: 12 } }));
+    vi.stubGlobal("fetch", request);
+    vi.stubEnv("PRIVATE_TRADER_WEBHOOK_URL", "");
+    vi.stubEnv("TELEGRAM_BOT_TOKEN", "");
+    vi.stubEnv("SESSION_SECRET", "local-card-test-secret".repeat(2));
+    vi.spyOn(cardShareLinks, "createCardShareRedirectUrl").mockResolvedValue("https://example.test/share");
+    vi.spyOn(solanaScanner, "scanSolanaTokenLive")
+      .mockResolvedValueOnce(makeGroupScan(mint, 0.01, 10_000))
+      .mockResolvedValueOnce(makeGroupScan(mint, 0.02, 20_000))
+      .mockResolvedValue(makeGroupScan(mint, 0.012, 12_000));
+    vi.spyOn(marketChart, "getPnlMarketCapCandles").mockResolvedValue(null);
+    vi.spyOn(pnlCard, "generatePnlCardImage").mockResolvedValue(Buffer.from("card"));
+    const status = async (ctx: typeof author) => (await executeDiscordCommand("/callstatus", ctx)).data?.summary;
+    try {
+      await executeDiscordCommand(mint, author);
+      expect(await status(viewer)).toMatchObject({ totalCalls: 0, recent: [] });
+      for (const action of ["refresh", "refresh", "pnl"]) {
+        await handleTelegramCallbackQuery("offline", {
+          id: action, from, data: `${action}:${mint}`, message: { chat, message_id: 11 },
+        });
+        expect(await status(viewer)).toMatchObject({ totalCalls: 0, recent: [] });
+        expect(await getPersonalScanTracking(viewer.discordUserId, mint, guildId)).toBeNull();
+      }
+      const observations = await db.select().from(tokenScansTable)
+        .where(eq(tokenScansTable.guildId, guildId));
+      expect(observations.filter(row => row.scannedByDiscordId === null)).toHaveLength(3);
+      expect(JSON.stringify(observations)).not.toContain(viewer.discordUserId);
+      expect(JSON.stringify(request.mock.calls)).toContain("@author");
+      expect(pnlCard.generatePnlCardImage).toHaveBeenCalledWith(
+        expect.objectContaining({ referralCode: "author", peakMultiplier: "2.00" }), expect.anything(),
+      );
+      expect((await executeDiscordCommand("/pnl", viewer)).content).toContain("no scanned coins");
+      expect(await status(author)).toMatchObject({ totalCalls: 1 });
+      await executeDiscordCommand(`/scan ${mint}`, viewer);
+      expect(await status(viewer)).toMatchObject({ totalCalls: 1 });
+    } finally {
+      vi.restoreAllMocks();
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+      await db.delete(tokenScansTable).where(eq(tokenScansTable.guildId, guildId));
+      for (const ctx of [author, viewer]) {
+        await db.delete(callersTable).where(eq(callersTable.discordUserId, ctx.discordUserId));
+      }
+    }
+  });
+
+  it("isolates calls, entry prices, PnL attribution, wallets, and qualification per group", async () => {
+    const suffix = `${Date.now()}${Math.floor(Math.random() * 1000)}`
+      .replaceAll("0", "2")
+      .replaceAll("1", "3");
+    const mint = `${suffix}${"B".repeat(Math.max(1, 32 - suffix.length))}`.slice(0, 32);
+    const sharedUserDiscordId = `multi-group-user-${suffix}`;
+    const sharedUsername = `multi_user_${suffix}`;
+    const viewerDiscordId = `multi-group-viewer-${suffix}`;
+    const autoCaDiscordId = `multi-group-auto-ca-${suffix}`;
+    const autoCaChannelId = `auto-ca-channel-${suffix}`;
+    const groupA = `group-a-${suffix}`;
+    const groupB = `group-b-${suffix}`;
+    const groupC = `group-c-${suffix}`;
+    const walletA = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
+
+    const makeLiveScan = (priceUsd: number, marketCapUsd: number) =>
+      makeGroupScan(mint, priceUsd, marketCapUsd);
 
     const scanSpy = vi.spyOn(solanaScanner, "scanSolanaTokenLive");
     const cardSpy = vi
       .spyOn(pnlCard, "generatePnlCardImage")
       .mockResolvedValue(Buffer.from("pnl-card-multi-group"));
-    vi.stubEnv("WEBACY_API_KEY", "");
+    vi.stubEnv("SOLANA_TRACKER_API_KEY", "");
 
     try {
       // User scans coin X in Group A; scans now create caller records.
@@ -1287,7 +1351,6 @@ describe("shareable PnL cards", () => {
   });
 
   it("requests historical market-cap candles starting at the tracked scan time", async () => {
-    const originalApiKey = process.env["WEBACY_API_KEY"];
     const fetchMock = vi.fn(async (_input: string | URL) =>
       new Response(
         JSON.stringify({
@@ -1308,7 +1371,7 @@ describe("shareable PnL cards", () => {
     const firstTrackingStart = new Date(Date.now() - 60 * 60 * 1000);
     const secondTrackingStart = new Date(Date.now() - 30 * 60 * 1000);
 
-    process.env["WEBACY_API_KEY"] = "test-api-key";
+    vi.stubEnv("SOLANA_TRACKER_API_KEY", "test-api-key");
     vi.stubGlobal("fetch", fetchMock);
     try {
       const firstChart = await getPnlMarketCapCandles(
@@ -1335,11 +1398,7 @@ describe("shareable PnL cards", () => {
       expect(firstUrl.searchParams.get("removeOutliers")).toBe("false");
     } finally {
       vi.unstubAllGlobals();
-      if (originalApiKey === undefined) {
-        delete process.env["WEBACY_API_KEY"];
-      } else {
-        process.env["WEBACY_API_KEY"] = originalApiKey;
-      }
+      vi.unstubAllEnvs();
     }
   });
 

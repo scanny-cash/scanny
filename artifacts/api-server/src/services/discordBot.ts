@@ -86,6 +86,7 @@ import {
   buildScanCardThesisBlocks,
   renderScanCardDiscordEmbed,
   type CanonicalScanCard,
+  type ScanInitialSnapshot,
 } from "./scanCardModel";
 import { mergeByWallet } from "./accountMerge";
 import { FEE_COLLECTION_SOLSCAN_URL } from "./treasuryConstants";
@@ -319,17 +320,21 @@ async function getOrCreateCaller(ctx: BotCommandContext): Promise<GroupCaller> {
 async function saveTokenScanSnapshot(
   scan: LiveTokenAnalytics,
   ctx: BotCommandContext,
-  options?: { chatCaAttribution?: boolean },
+  source: "chat-ca" | "scan" | "refresh" | "pnl",
 ): Promise<number> {
   const guildId = resolveGroupId(ctx);
-  const botContext = {
-    guildId,
-    discordUserId: ctx.discordUserId,
-    username: ctx.username,
-    displayName: ctx.displayName,
-    avatarUrl: ctx.avatarUrl ?? null,
-  };
-  const botAttribution = options?.chatCaAttribution
+  // Keep group prices for peak calculations without making a card viewer a scanner.
+  const observation = source === "refresh" || source === "pnl";
+  const botContext = observation
+    ? { guildId, observation: source }
+    : {
+        guildId,
+        discordUserId: ctx.discordUserId,
+        username: ctx.username,
+        displayName: ctx.displayName,
+        avatarUrl: ctx.avatarUrl ?? null,
+      };
+  const botAttribution = source === "chat-ca"
     ? {
         kind: "chat-ca",
         guildId,
@@ -373,7 +378,7 @@ async function saveTokenScanSnapshot(
       ...(botAttribution ? { _botAttribution: botAttribution } : {}),
     },
     guildId,
-    scannedByDiscordId: ctx.discordUserId,
+    scannedByDiscordId: observation ? null : ctx.discordUserId,
     channelId: ctx.channelId ?? "#scanner",
   }).returning({ id: tokenScansTable.id });
   return savedScan!.id;
@@ -942,13 +947,8 @@ async function getFirstCallerPerformanceForMintInGuild(
     : firstChatCa;
 }
 
-export async function recordLiveScanAndCall(params: {
-  mint: string;
-  ctx: BotCommandContext;
-  chatCaAttribution?: boolean;
-}) {
-  const guildId = resolveGroupId(params.ctx);
-  const scan = await scanSolanaTokenLive(params.mint);
+async function loadLiveScan(mint: string, guildId: string) {
+  const scan = await scanSolanaTokenLive(mint);
   const [initialScan] = await db
     .select({
       fdvUsd: tokenScansTable.fdvUsd,
@@ -963,10 +963,51 @@ export async function recordLiveScanAndCall(params: {
     )
     .orderBy(asc(tokenScansTable.scannedAt), asc(tokenScansTable.id))
     .limit(1);
+  return { scan, initialScan };
+}
 
-  const scanHistoryId = await saveTokenScanSnapshot(scan, params.ctx, {
-    chatCaAttribution: params.chatCaAttribution,
-  });
+async function buildLiveScanCard(
+  scan: LiveTokenAnalytics,
+  ctx: BotCommandContext,
+  initialScan?: ScanInitialSnapshot,
+) {
+  const firstCallPerformance = await getFirstCallerPerformanceForMintInGuild(
+    scan,
+    resolveGroupId(ctx),
+    ctx,
+  );
+
+  return buildCanonicalScanCard(
+    scan,
+    {
+      firstCallPerformance: firstCallPerformance ?? undefined,
+    },
+    initialScan,
+  );
+}
+
+// Viewing an existing card must never create a call or trigger trading signals.
+export async function refreshLiveScanCard(mint: string, ctx: BotCommandContext) {
+  const { scan, initialScan } = await loadLiveScan(mint, resolveGroupId(ctx));
+  if (initialScan) {
+    await saveTokenScanSnapshot(scan, ctx, "refresh");
+  }
+  return { scan, scanCard: await buildLiveScanCard(scan, ctx, initialScan) };
+}
+
+export async function recordLiveScanAndCall(params: {
+  mint: string;
+  ctx: BotCommandContext;
+  chatCaAttribution?: boolean;
+}) {
+  const guildId = resolveGroupId(params.ctx);
+  const { scan, initialScan } = await loadLiveScan(params.mint, guildId);
+
+  const scanHistoryId = await saveTokenScanSnapshot(
+    scan,
+    params.ctx,
+    params.chatCaAttribution ? "chat-ca" : "scan",
+  );
 
   const caller = await getOrCreateCaller(params.ctx);
   const existingForMint = await db
@@ -1021,19 +1062,7 @@ export async function recordLiveScanAndCall(params: {
       { warn: (message) => logger.warn(message) },
     );
   }
-  const firstCallPerformance = await getFirstCallerPerformanceForMintInGuild(
-    scan,
-    guildId,
-    params.ctx,
-  );
-
-  const scanCard = buildCanonicalScanCard(
-    scan,
-    {
-      firstCallPerformance: firstCallPerformance ?? undefined,
-    },
-    initialScan,
-  );
+  const scanCard = await buildLiveScanCard(scan, params.ctx, initialScan);
   const embed = renderScanCardDiscordEmbed(scanCard);
 
   return { scan, scanCard, embed, call: call!, scanHistoryId };
@@ -1278,7 +1307,11 @@ export async function executeDiscordCommand(
         await syncCallerEligibility(callGroupCaller.id);
       }
     }
-    await saveTokenScanSnapshot(scan, ctx);
+    await saveTokenScanSnapshot(
+      scan,
+      ctx,
+      guildId.startsWith("telegram:") ? "pnl" : "scan",
+    );
 
     const trackedAge = formatCallAge(Date.now() - trackedAt.getTime());
     const trackingLabel = call ? "Called" : "First scanned";
