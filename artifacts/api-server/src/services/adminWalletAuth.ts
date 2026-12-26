@@ -14,7 +14,7 @@ import type {
 
 export const ADMIN_SESSION_COOKIE = "scanny_admin_session";
 export const ADMIN_CHALLENGE_TTL_MS = 5 * 60 * 1000;
-const ADMIN_SESSION_TTL_MS = 8 * 60 * 60 * 1000;
+const ADMIN_SESSION_TTL_MS = 60 * 60 * 1000;
 const ED25519_SPKI_PREFIX = Buffer.from("302a300506032b6570032100", "hex");
 const BASE58_ALPHABET =
   "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";

@@ -125,6 +125,8 @@ describe("Solana admin wallet authentication", () => {
     expect(getAdminSessionFromToken(createAdminSessionToken(vault.address)!)).toMatchObject({
       walletAddress: vault.address, role: "team",
     });
+    const issued = createAdminSessionToken(vault.address, 1_800_000_000_000)!;
+    expect(getAdminSessionFromToken(issued, 1_800_000_000_000 + 60 * 60 * 1000)).toBeNull();
   });
   it("accepts an allowlisted wallet signature and rejects altered messages", () => {
     const { address, privateKey } = makeWallet();
