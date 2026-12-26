@@ -208,6 +208,8 @@ describe("Solana admin wallet authentication", () => {
     const { address, privateKey } = makeWallet();
     process.env["SESSION_SECRET"] = SESSION_SECRET;
     process.env["ADMIN_WALLET_ALLOWLIST"] = address;
+    process.env["ADMIN_VAULT_ONLY"] = "true";
+    process.env["VAULT_WALLET_ADDRESS"] = address;
     const unique = `admin_route_${Date.now()}_${Math.floor(Math.random() * 100000)}`;
     const [testCaller] = await db
       .insert(callersTable)
