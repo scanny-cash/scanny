@@ -1,3 +1,4 @@
+import { DEFAULT_FIELDS, SCAN_FIELDS } from "../../../../shared/scanDisplay.mjs";
 import {
   formatRiskLabel,
   type RiskLevel,
@@ -21,6 +22,8 @@ export type ScanCardLine = ScanCardSpan[];
 export interface ScanCardSection {
   name: string;
   lines: ScanCardLine[];
+  /** One stable ID per rendered line, including the mandatory risk summary. */
+  fieldIds?: string[];
 }
 
 export interface ScanCardThesis {
@@ -236,13 +239,14 @@ function joinLinkSpans(links: Array<{ label: string; url: string }>): ScanCardLi
 
 /**
  * Single source of truth for token scan cards across Discord and Telegram.
- * Both platforms render the exact same sections, lines, labels, metrics,
- * links, first-call footer, and theses from this canonical model.
+ * Only optional metric lines can be hidden. Group order, risk assessment,
+ * warnings, identity and first-call attribution are shared across audiences.
  */
 export function buildCanonicalScanCard(
   scan: LiveTokenAnalytics,
   callContext?: ScanFirstCallContext,
   initialScan?: ScanInitialSnapshot,
+  fields: readonly string[] = DEFAULT_FIELDS,
 ): CanonicalScanCard {
   const currentFdv = scan.fdvUsd;
   const initialFdv = initialScan?.fdvUsd ?? null;
@@ -274,26 +278,6 @@ export function buildCanonicalScanCard(
           textSpan(" @ Pump"),
         ]
       : null;
-
-  const marketLines: ScanCardLine[] = [
-    ...(pumpProgress ? [pumpProgress] : []),
-    fdvLine,
-    [
-      textSpan("📊 Vol: "),
-      boldSpan(formatScanUsd(scan.volume24hUsd)),
-      textSpan(" · Age: "),
-      boldSpan(formatScanAge(scan.pairCreatedAt)),
-    ],
-    [
-      textSpan("🚀 5M: "),
-      boldSpan(formatScanUsd(scan.volume5mUsd)),
-      textSpan(" · "),
-      boldSpan(formatScanPct(scan.priceChange5m)),
-      ...(scan.buys5m !== null && scan.sells5m !== null
-        ? [textSpan(" · "), boldSpan(`B ${scan.buys5m} / S ${scan.sells5m}`)]
-        : []),
-    ],
-  ];
 
   const top10Pct =
     scan.top10HolderPct ??
@@ -339,10 +323,6 @@ export function buildCanonicalScanCard(
             : []),
         ]
       : null;
-
-  const holderLines = [topHolderLine, holderAgeLine].filter(
-    (line): line is ScanCardLine => Boolean(line),
-  );
 
   const bundlers = analytics?.bundlers;
   let bundleLine: ScanCardLine | null = null;
@@ -460,17 +440,19 @@ export function buildCanonicalScanCard(
     analytics?.dexScreenerPaid ?? scan.dexScreenerPaid ?? null,
   );
 
-  const walletRiskLines: ScanCardLine[] = [
-    [textSpan("🛡 "), boldSpan(riskLabel)],
-    bundleLine,
-    sniperLine,
-    freshLine,
-    insiderLine,
-    devLine,
-    dumpVsHoldLine,
-    taxFeeLine,
-    deployerLine,
-  ].filter((line): line is ScanCardLine => Boolean(line));
+  const webacyRisk = analytics?.webacyRisk;
+  const earlyBuyerParts: string[] = [];
+  const buyers = analytics?.earlyBuyers;
+  const retained = analytics?.earlyRetention;
+  if (retained != null) {
+    const total = buyers != null ? ` of ${formatScanCount(buyers)}` : "";
+    earlyBuyerParts.push(`${formatScanCount(retained)}${total} holding`);
+  } else if (buyers != null) {
+    earlyBuyerParts.push(formatScanCount(buyers));
+  }
+  if (analytics?.earlyHoldingPct != null) {
+    earlyBuyerParts.push(`${Number(analytics.earlyHoldingPct.toFixed(1))}% of supply`);
+  }
 
   const chartLinks = [
     { label: "DEX", url: toSafeHttpsUrl(scan.links.dexscreener) },
@@ -497,26 +479,72 @@ export function buildCanonicalScanCard(
     (link): link is { label: string; url: string } => Boolean(link?.url),
   );
 
-  const linkLines: ScanCardLine[] = [];
-  if (chartLinks.length > 0) {
-    linkLines.push([textSpan("📈 Chart: "), ...joinLinkSpans(chartLinks)]);
-  }
-  if (moreLinks.length > 0) {
-    linkLines.push([textSpan("🧰 More: "), ...joinLinkSpans(moreLinks)]);
-  }
+  // Missing market data is stored as zero by the scanner. Omit these
+  // optional rows when there is no positive quote.
+  const linesById: Record<string, ScanCardLine | null> = {
+    price: scan.priceUsd > 0
+      ? [textSpan("💵 Price: "), boldSpan(formatScanUsd(scan.priceUsd))] : null,
+    marketCap: scan.marketCapUsd > 0
+      ? [textSpan("🏷️ Market cap: "), boldSpan(formatScanUsd(scan.marketCapUsd))] : null,
+    liquidity: scan.liquidityUsd > 0
+      ? [textSpan("💧 Liquidity: "), boldSpan(formatScanUsd(scan.liquidityUsd))] : null,
+    curve: pumpProgress,
+    fdv: fdvLine,
+    volume: [
+      textSpan("📊 Vol: "),
+      boldSpan(formatScanUsd(scan.volume24hUsd)),
+      textSpan(" · Age: "),
+      boldSpan(formatScanAge(scan.pairCreatedAt)),
+    ],
+    flow: [
+      textSpan("🚀 5M: "),
+      boldSpan(formatScanUsd(scan.volume5mUsd)),
+      textSpan(" · "),
+      boldSpan(formatScanPct(scan.priceChange5m)),
+      ...(scan.buys5m !== null && scan.sells5m !== null
+        ? [textSpan(" · "), boldSpan(`B ${scan.buys5m} / S ${scan.sells5m}`)]
+        : []),
+    ],
+    topHolders: topHolderLine,
+    holders: holderAgeLine,
+    risk: [textSpan("🛡 "), boldSpan(riskLabel)],
+    earlyBuyers: earlyBuyerParts.length
+      ? [textSpan("⏱️ Early buyers: "), boldSpan(earlyBuyerParts.join(" · "))]
+      : null,
+    webacyRisk: webacyRisk != null
+      ? [textSpan("🔎 Webacy risk: "), boldSpan(`${Number(webacyRisk.toFixed(1))} / 100`)]
+      : null,
+    bundlers: bundleLine,
+    snipers: sniperLine,
+    fresh: freshLine,
+    insiders: insiderLine,
+    dev: devLine,
+    dumpHold: dumpVsHoldLine,
+    taxes: taxFeeLine,
+    deployer: deployerLine,
+    chartLinks: chartLinks.length
+      ? [textSpan("📈 Chart: "), ...joinLinkSpans(chartLinks)]
+      : null,
+    moreLinks: moreLinks.length
+      ? [textSpan("🧰 More: "), ...joinLinkSpans(moreLinks)]
+      : null,
+  };
 
-  const sections: ScanCardSection[] = [
-    { name: "Market", lines: marketLines },
-  ];
-  if (holderLines.length > 0) {
-    sections.push({ name: "Holders", lines: holderLines });
+  // The shared catalog determines ordering, regardless of toggle order.
+  const selected = new Set(fields);
+  const groups: Record<string, string[]> = {
+    Market: [], Holders: [], Risk: ["risk"], Links: [],
+  };
+  for (const { id, group } of SCAN_FIELDS) {
+    if (selected.has(id) && linesById[id]) groups[group]!.push(id);
   }
-  if (walletRiskLines.length > 0) {
-    sections.push({ name: "Risk", lines: walletRiskLines });
-  }
-  if (linkLines.length > 0) {
-    sections.push({ name: "Links", lines: linkLines });
-  }
+  const sections = Object.entries(groups)
+    .filter(([, ids]) => ids.length > 0)
+    .map(([name, fieldIds]) => ({
+      name,
+      fieldIds,
+      lines: fieldIds.map((id) => linesById[id]!),
+    }));
 
   const firstCall = callContext?.firstCallPerformance;
   const footerText = firstCall

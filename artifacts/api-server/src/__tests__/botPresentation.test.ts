@@ -57,6 +57,8 @@ describe("botPresentation shared helpers", () => {
     expect(joined).toContain("/help");
     expect(joined).toContain("/commands");
     expect(joined.toLowerCase()).not.toContain("buy");
+    expect(joined).not.toContain("/display");
+    expect(fields[0]?.value).toContain("/display");
     expect(fields).toHaveLength(4);
     expect(fields.every((field) => field.inline === false)).toBe(true);
     expect(fields.map((field) => field.value).join("\n")).toContain("/scan");

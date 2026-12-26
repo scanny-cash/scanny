@@ -14,6 +14,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 export * from "./cardShareLinks";
+export * from "./scanDisplay";
 
 export const callersTable = pgTable("callers", {
   id: serial("id").primaryKey(),

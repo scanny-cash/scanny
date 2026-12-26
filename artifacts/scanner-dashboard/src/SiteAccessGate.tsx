@@ -13,7 +13,7 @@ import LoginPage from "./LoginPage";
 
 function isLoginPathname(pathname: string, search: string): boolean {
   const normalized = pathname.replace(/\/+$/, "") || "/";
-  return normalized === "/login" || new URLSearchParams(search).has("discord_error");
+  return normalized === "/login" || window.location.hash === "#scan-cards" || new URLSearchParams(search).has("discord_error");
 }
 
 const signedOutSession = {
@@ -58,7 +58,11 @@ export default function SiteAccessGate({ children }: { children: ReactNode }) {
       setShowLogin(isLoginPathname(window.location.pathname, window.location.search));
     };
     window.addEventListener("popstate", syncRoute);
-    return () => window.removeEventListener("popstate", syncRoute);
+    window.addEventListener("hashchange", syncRoute);
+    return () => {
+      window.removeEventListener("popstate", syncRoute);
+      window.removeEventListener("hashchange", syncRoute);
+    };
   }, []);
 
   // A wallet session only counts while that wallet is still connected.
@@ -182,7 +186,7 @@ export default function SiteAccessGate({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (permitted && window.location.pathname.replace(/\/+$/, "") === "/login") {
-      window.history.replaceState(null, "", "/");
+      window.history.replaceState(null, "", window.location.hash === "#scan-cards" ? "/#scan-cards" : "/");
       setShowLogin(false);
     }
   }, [permitted]);

@@ -1,5 +1,5 @@
 import { recordOperationSignal } from "./operationsHealth";
-import { fetchWebacyScanMetrics } from "./webacyMetrics";
+import { fetchWebacyScanMetrics, type WebacyDisplayMetrics } from "./webacyMetrics";
 import {
   buildCanonicalScanCard,
   renderScanCardDiscordEmbed,
@@ -67,7 +67,7 @@ export interface LiveTokenAnalytics {
   fetchedAt: string;
 }
 
-export interface SolanaTrackerMetrics {
+export interface SolanaTrackerMetrics extends Partial<WebacyDisplayMetrics> {
   pumpCurvePct: number | null;
   holderCount: number | null;
   topHolderPercentages: number[];
@@ -541,6 +541,8 @@ export interface LiveScanOptions {
   /** @deprecated Tracker scan path removed; use webacyApiKey. */
   solanaTrackerApiKey?: string;
   webacyApiKey?: string;
+  /** Opt in only for initial bot scans, never for price or status polling. */
+  includeWebacyDetails?: boolean;
   fetchImpl?: typeof fetch;
 }
 
@@ -564,7 +566,7 @@ export async function scanSolanaTokenLive(
     process.env["SOLANA_RPC_URL"] ||
     "https://api.mainnet-beta.solana.com";
   const webacyRequest = webacyKey
-    ? fetchWebacyScanMetrics(mint, webacyKey, fetchImpl)
+    ? fetchWebacyScanMetrics(mint, webacyKey, fetchImpl, options.includeWebacyDetails)
     : (recordOperationSignal(
         "webacy",
         false,
@@ -715,7 +717,7 @@ export async function scanSolanaTokenLive(
   const analyticsWarnings: string[] = [];
   if (!webacyKey) {
     analyticsWarnings.push("Webacy API key is not configured");
-  } else if (!webacyResult.metrics) {
+  } else if (webacyResult.error || !webacyResult.metrics) {
     analyticsWarnings.push(
       `Webacy metrics unavailable (${webacyResult.error ?? "no data"})`,
     );

@@ -5,6 +5,7 @@ import {
   deliverPrivateCallStatus,
   formatTelegramResult,
   formatTelegramScanResult,
+  handleTelegramCallbackQuery,
   isGroupPayoutWalletCommand,
   normalizeTelegramCommand,
   routePrivateTelegramWalletReply,
@@ -15,8 +16,13 @@ import {
   SCANNY_HELP_TITLE,
 } from "../services/botPresentation";
 import type { LiveTokenAnalytics } from "../services/solanaScanner";
+import * as solanaScanner from "../services/solanaScanner";
 
-vi.mock("@workspace/db", () => ({ db: {} }));
+const query = vi.hoisted(() => vi.fn(async (_sql: string) => ({ rows: [] })));
+vi.mock("@workspace/db", async () => {
+  const { drizzle } = await import("drizzle-orm/pg-proxy");
+  return { db: drizzle(query) };
+});
 
 function makeScan(overrides: Partial<LiveTokenAnalytics> = {}): LiveTokenAnalytics {
   return {
@@ -81,6 +87,31 @@ function makeScan(overrides: Partial<LiveTokenAnalytics> = {}): LiveTokenAnalyti
     ...overrides,
   };
 }
+
+describe("Telegram card attribution", () => {
+  it("refreshes a stale card without starting a new history for its viewer", async () => {
+    const scan = makeScan();
+    const request = vi.fn(async () => Response.json({ ok: true, result: { message_id: 2 } }));
+    vi.stubGlobal("fetch", request);
+    const live = vi.spyOn(solanaScanner, "scanSolanaTokenLive").mockResolvedValue(scan);
+    try {
+      await handleTelegramCallbackQuery("offline", {
+        id: "refresh",
+        from: { id: 23, first_name: "Viewer" },
+        message: { chat: { id: -42, type: "group" }, message_id: 1 },
+        data: `refresh:${scan.mint}`,
+      });
+      expect(request).toHaveBeenCalledWith(
+        expect.stringContaining("/sendMessage"),
+        expect.objectContaining({ body: expect.stringContaining(`thesis:m:${scan.mint}`) }),
+      );
+      expect(query.mock.calls.some(([sql]) => /^(insert|update|delete)/i.test(sql))).toBe(false);
+    } finally {
+      live.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+});
 
 describe("Telegram scan formatting", () => {
   it("builds a compact, HTML-formatted scan matching Discord 1:1", () => {
