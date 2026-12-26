@@ -63,9 +63,6 @@ catalogs:
     vite:
       specifier: ^7.3.2
       version: 7.3.8
-    zod:
-      specifier: ^4.6.6
-      version: 4.6.7
 
 overrides:
   proxy-addr@^2: ^2.0.8
@@ -164,8 +161,8 @@ importers:
   .:
     dependencies:
       '@replit/connectors-sdk':
-        specifier: ^0.7.0
-        version: 0.7.0
+        specifier: ^0.9.0
+        version: 0.9.0
     devDependencies:
       '@rollup/rollup-darwin-arm64':
         specifier: 4.70.0
@@ -216,7 +213,7 @@ importers:
         specifier: ^0.35.6
         version: 0.35.6(@types/node@25.9.12)
       zod:
-        specifier: 'catalog:'
+        specifier: ^4.6.6
         version: 4.6.7
     devDependencies:
       '@types/cookie-parser':
@@ -427,7 +424,7 @@ importers:
         specifier: 'catalog:'
         version: 7.3.8(@types/node@25.9.12)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15)(yaml@2.9.1)
       zod:
-        specifier: 'catalog:'
+        specifier: ^4.6.6
         version: 4.6.7
 
   artifacts/scanner-dashboard:
@@ -491,7 +488,7 @@ importers:
   lib/api-zod:
     dependencies:
       zod:
-        specifier: 'catalog:'
+        specifier: ^4.6.6
         version: 4.6.7
 
   lib/db:
@@ -506,7 +503,7 @@ importers:
         specifier: ^8.23.1
         version: 8.23.1
       zod:
-        specifier: 'catalog:'
+        specifier: ^4.6.6
         version: 4.6.7
     devDependencies:
       '@types/node':
@@ -1803,8 +1800,8 @@ packages:
   '@radix-ui/rect@1.1.4':
     resolution: {integrity: sha512-1VHE+ydUhKgZZWzIi1cymaFyHNXDq4RKm3/0RFtXlUEp0m0V3M7bZohM4hQNk9EsybFJZRB0yj0q6zaD6x7u/A==}
 
-  '@replit/connectors-sdk@0.7.0':
-    resolution: {integrity: sha512-8AXbiKo5b+0k/x/WjD5O5YIgTGYHx484bydTKLWXDLq6LW3sg0Aq1ClSjp3Mlc91NDpun47TDgIYgFIOKcj0EA==}
+  '@replit/connectors-sdk@0.9.0':
+    resolution: {integrity: sha512-8uc40rb2NGUGOJiMcqztoeO8NPqfM1r5heMpxy8zWw46z66vYZGOzelD63sGHbniaGWnAwkQ5Q1SADRYPZa9Cg==}
 
   '@replit/vite-plugin-cartographer@0.5.21':
     resolution: {integrity: sha512-E5rco8Mov05QDfUOjoim3MVJdDX0/pBYql5Jay3w9cqmU/QOL6cEOUAjsBZPB/V8FEChsk++sZUrcWt1bHaAoQ==}
@@ -4814,7 +4811,7 @@ snapshots:
 
   '@radix-ui/rect@1.1.4': {}
 
-  '@replit/connectors-sdk@0.7.0': {}
+  '@replit/connectors-sdk@0.9.0': {}
 
   '@replit/vite-plugin-cartographer@0.5.21':
     dependencies:
