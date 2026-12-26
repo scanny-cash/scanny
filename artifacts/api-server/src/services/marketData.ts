@@ -34,16 +34,44 @@ function jupiterMarket(token: JupiterToken): Quote {
   };
 }
 
-// Space starts across the scanner and background workers on the keyless tier.
-let nextRequest = 0;
-async function jupiterBatch(batch: string[], fetcher: typeof fetch) {
-  if (fetcher === fetch) {
-    const now = Date.now();
-    const delay = Math.max(0, nextRequest - now);
-    if (delay > 6500) throw new Error("Market quote queue full");
-    nextRequest = now + delay + 2100;
-    if (delay) await new Promise(resolve => setTimeout(resolve, delay));
+// Coalesce concurrent mints and requests for the same mint before reserving
+// a rate-limit slot. Only one background batch is outstanding at a time.
+type RequestGroup = { mints: string[]; resolve: (quotes: Quote[]) => void; reject: (err: unknown) => void };
+export function jupiterQueue(fetcher: typeof fetch) {
+  const waiting: RequestGroup[] = [];
+  let timer: NodeJS.Timeout | undefined;
+  let nextStart = 0;
+  function schedule() {
+    if (timer || !waiting.length) return;
+    timer = setTimeout(() => {
+      timer = undefined;
+      const group: RequestGroup[] = [];
+      let ids = new Set<string>();
+      while (waiting.length) {
+        const merged = new Set([...ids, ...waiting[0]!.mints]);
+        if (merged.size > 30) break;
+        ids = merged;
+        group.push(waiting.shift()!);
+      }
+      nextStart = Date.now() + 2100;
+      void requestJupiter([...ids], fetcher).then(
+        items => group.forEach(req => req.resolve(items.filter(item => req.mints.includes(item.mint)))),
+        err => group.forEach(req => req.reject(err)),
+      );
+      schedule();
+    }, Math.max(40, nextStart - Date.now()));
   }
+  return (mints: string[]) => new Promise<Quote[]>((resolve, reject) => {
+    if (mints.length > 30 || waiting.length >= 120) return reject(new Error("Market quote batch too large"));
+    waiting.push({ mints, resolve, reject });
+    schedule();
+  });
+}
+const queued = jupiterQueue((url, options) => fetch(url, options));
+function jupiterBatch(batch: string[], fetcher: typeof fetch) {
+  return fetcher === fetch ? queued(batch) : requestJupiter(batch, fetcher);
+}
+async function requestJupiter(batch: string[], fetcher: typeof fetch) {
   const response = await fetcher("https://api.jup.ag/tokens/v2/search?query=" + batch.join(","),
     { redirect: "error", signal: AbortSignal.timeout(4500) });
   if (!response.ok) throw new Error("Jupiter market HTTP " + response.status);

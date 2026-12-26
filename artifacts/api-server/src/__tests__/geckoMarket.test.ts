@@ -70,3 +70,18 @@ describe("market data", () => {
     await expect(fetchMarkets([mint], async () => new Response(null, { status: 429 }))).rejects.toThrow("429");
   });
 });
+
+it("coalesces simultaneous scanner requests without sharing another mint's price", async () => {
+  const { jupiterQueue } = await import("../services/marketData");
+  const other = "N".repeat(32);
+  const fetcher = vi.fn(async () => Response.json([
+    { id: mint, liquidity: 100, usdPrice: 1 }, { id: other, liquidity: 200, usdPrice: 2 },
+  ]));
+  const request = jupiterQueue(fetcher);
+  const results = await Promise.all(Array.from({ length: 15 }, (_, i) => request([i % 2 ? mint : other])));
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  results.forEach((items, i) => {
+    expect(items).toHaveLength(1);
+    expect(items[0]?.priceUsd).toBe(i % 2 ? 1 : 2);
+  });
+});
