@@ -13,9 +13,9 @@
     "@replit/connectors-sdk": "^0.7.0"
   },
   "devDependencies": {
-    "@rollup/rollup-darwin-arm64": "4.70.0",
+    "@rollup/rollup-darwin-arm64": "5.2.1",
     "lightningcss-darwin-arm64": "1.33.0",
-    "prettier": "^3.10.2",
-    "typescript": "~5.9.3"
+    "prettier": "^3.10.3",
+    "typescript": "~7.1.2"
   }
 }
