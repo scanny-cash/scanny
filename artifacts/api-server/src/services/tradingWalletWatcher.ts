@@ -793,7 +793,7 @@ async function pollSingleWallet(walletAddress: string): Promise<number> {
       {
         encoding: "jsonParsed",
         commitment: "finalized",
-        maxSupportedTransactionVersion: 0,
+        maxSupportedTransactionVersion: 1,
       },
     ]);
     if (!tx || tx.meta?.err) continue;

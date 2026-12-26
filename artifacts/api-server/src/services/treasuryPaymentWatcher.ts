@@ -678,7 +678,7 @@ export async function pollTreasuryPaymentsOnce(): Promise<void> {
           {
             commitment: "finalized",
             encoding: "jsonParsed",
-            maxSupportedTransactionVersion: 0,
+            maxSupportedTransactionVersion: 1,
           },
         ]);
         if (!transaction) {
