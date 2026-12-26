@@ -20,8 +20,8 @@ import {
 import {
   BOT_COLORS,
   formatMultiplier,
-  statusEmbedColor,
 } from "./botPresentation";
+import type { RewardStanding } from "./rewardStanding";
 import type { ScannerEmbedPayload } from "./solanaScanner";
 
 export const CALL_STATUS_RECENT_LIMIT = 10;
@@ -47,13 +47,29 @@ export interface CallStatusCallLine {
 
 export type MonetizationVerdict =
   | "monetized"
+  | "suspended"
+  | "recovering"
+  | "unavailable"
+  | "paper"
   | "awaiting_approval"
   | "revoked"
   | "not_eligible";
 
+const verdictColors: Record<MonetizationVerdict, number> = {
+  monetized: BOT_COLORS.statusCertified,
+  suspended: BOT_COLORS.pnlNegative,
+  recovering: BOT_COLORS.statusEligible,
+  unavailable: BOT_COLORS.statusDefault,
+  paper: BOT_COLORS.statusDefault,
+  awaiting_approval: BOT_COLORS.statusEligible,
+  revoked: BOT_COLORS.statusDefault,
+  not_eligible: BOT_COLORS.statusDefault,
+};
+
 export interface CallStatusSummary {
   verdict: MonetizationVerdict;
-  /** All-time numbers in this server — these decide eligibility. */
+  points: number | null;
+  /** All-time numbers in this server determine certification only. */
   totalCalls: number;
   totalWins: number;
   allTimeWinRatePct: number;
@@ -100,8 +116,14 @@ export function winsInARowToQualify(totalCalls: number, wins: number): number {
 function resolveVerdict(
   certificationStatus: string,
   meetsAllAutomatedCriteria: boolean,
+  standing?: RewardStanding | null,
 ): MonetizationVerdict {
-  if (certificationStatus === "certified") return "monetized";
+  if (certificationStatus === "certified") {
+    if (!standing) return "unavailable";
+    if (standing.state === "paper") return "paper";
+    if (standing.suspended || standing.points <= -10) return "suspended";
+    return standing.points < 0 ? "recovering" : "monetized";
+  }
   if (certificationStatus === "revoked") return "revoked";
   if (certificationStatus === "eligible" || meetsAllAutomatedCriteria) {
     return "awaiting_approval";
@@ -111,6 +133,7 @@ function resolveVerdict(
 
 export function summarizeCallStatus(input: {
   certificationStatus: string;
+  standing?: RewardStanding | null;
   evaluation: Pick<
     CallerCertificationEvaluation,
     | "totalCallsCount"
@@ -152,7 +175,13 @@ export function summarizeCallStatus(input: {
     verdict: resolveVerdict(
       input.certificationStatus,
       evaluation.meetsAllAutomatedCriteria,
+      input.standing,
     ),
+    points:
+      input.certificationStatus === "certified" &&
+      input.standing?.state === "ledger"
+        ? input.standing.points
+        : null,
     totalCalls: evaluation.totalCallsCount,
     totalWins: evaluation.positiveCallsCount,
     allTimeWinRatePct: evaluation.hitRatePct,
@@ -213,13 +242,30 @@ export function formatCallStatusLine(call: CallStatusCallLine): string {
 function buildVerdictDescription(summary: CallStatusSummary): string {
   const gate = `${CERTIFICATION_RULES.MIN_QUALIFYING_CALLS} calls with a ${CERTIFICATION_RULES.MIN_HIT_RATE_PCT}% win rate`;
   if (summary.verdict === "monetized") {
-    return "✅ **You are monetized.** Your calls here are eligible for rewards.";
+    return "✅ **Monetization active · 0 points.** Only accepted, closed trades count toward rewards.";
+  }
+  if (summary.verdict === "unavailable") {
+    return "⚪ **Certified.** We can’t verify your current reward standing. Try again later.";
+  }
+  if (summary.verdict === "paper") {
+    return "⚪ **Certified · Paper trading.** Paper trades earn no SOL and never change your points.";
+  }
+  if (summary.verdict === "suspended" || summary.verdict === "recovering") {
+    const balance = (summary.points ?? 0).toLocaleString("en-US", {
+      maximumFractionDigits: 9,
+      useGrouping: false,
+    });
+    const status =
+      summary.verdict === "suspended"
+        ? "🔴 **Monetization suspended.**"
+        : "🟡 **Restoring points.** Suspension starts at −10 points.";
+    return `${status} Your balance is **${balance} points**. Your share of profits from accepted trades restores points to zero before you earn new rewards.`;
   }
   if (summary.verdict === "revoked") {
     return "⛔ **Monetization was revoked.** New calls will not restore it automatically — an admin has to review it.";
   }
   if (summary.verdict === "awaiting_approval") {
-    return `🟡 **You meet the requirements** (${gate}). Monetization is waiting on admin approval.`;
+    return `🟡 **You meet the requirements** (${gate}). Certification is waiting on admin approval.`;
   }
 
   const missing: string[] = [];
@@ -233,7 +279,8 @@ function buildVerdictDescription(summary: CallStatusSummary): string {
       `a ${CERTIFICATION_RULES.MIN_HIT_RATE_PCT}% win rate (you are at ${formatPct(summary.allTimeWinRatePct)})`,
     );
   }
-  const need = missing.length > 0 ? ` You still need ${missing.join(" and ")}.` : "";
+  const need =
+    missing.length > 0 ? ` You still need ${missing.join(" and ")}.` : "";
   const streak =
     summary.winsInARowToQualify > 0
       ? ` The fastest path is ${plural(summary.winsInARowToQualify, "winning call")} in a row.`
@@ -286,13 +333,10 @@ export function buildCallStatusEmbed(input: {
     title: `Call Status — ${input.displayName} (@${input.username})`,
     url: "",
     description: buildVerdictDescription(summary),
-    color:
-      summary.verdict === "awaiting_approval"
-        ? BOT_COLORS.statusEligible
-        : statusEmbedColor(input.certificationStatus),
+    color: verdictColors[summary.verdict],
     fields: [
       {
-        name: "Monetization requirements (all-time)",
+        name: "Certification requirements (all-time)",
         value: [
           `${check(summary.meetsCallCount)} Calls: **${summary.totalCalls} / ${CERTIFICATION_RULES.MIN_QUALIFYING_CALLS}**`,
           `${check(summary.meetsWinRate)} Win rate: **${formatPct(summary.allTimeWinRatePct)}** of ${CERTIFICATION_RULES.MIN_HIT_RATE_PCT}% needed (${summary.totalWins} of ${plural(summary.totalCalls, "call")} won)`,
@@ -308,7 +352,7 @@ export function buildCallStatusEmbed(input: {
         inline: false,
       },
     ],
-    footerText: `A win is a call whose market cap peaked at ${minMultiplier}x or more after you called it. Eligibility counts every call you made here, not only the last ${CALL_STATUS_RECENT_LIMIT}.`,
+    footerText: `A win is a call whose market cap peaked at ${minMultiplier}x or more after you called it. Certification counts every call you made here. Only accepted trades affect points.`,
     timestamp: (input.now ?? new Date()).toISOString(),
   };
 }

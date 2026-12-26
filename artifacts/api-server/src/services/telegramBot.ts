@@ -1056,6 +1056,27 @@ async function safeSendTelegramMessage(
   }
 }
 
+// Keep the original group context for call history, but never post points to the group.
+export async function deliverPrivateCallStatus(
+  message: TelegramMessage,
+  text: string,
+  send: (payload: Record<string, unknown>) => Promise<unknown>,
+): Promise<void> {
+  const userId = message.from?.id;
+  if (userId && !message.from?.is_bot) {
+    try {
+      await send({ chat_id: userId, text, parse_mode: "HTML", disable_web_page_preview: true });
+      return;
+    } catch {
+      // A bot cannot open a private conversation until the user starts one.
+    }
+  }
+  await send({
+    chat_id: message.chat.id,
+    text: "I couldn’t send your private status. Start a private chat with me and try /callstatus here again.",
+  });
+}
+
 async function pollTelegramUpdates(token: string): Promise<void> {
   let offset = 0;
 
@@ -1217,6 +1238,10 @@ async function pollTelegramUpdates(token: string): Promise<void> {
             getTelegramCommandContext(message),
           );
           const text = formatTelegramResult(result);
+          if (result.command === "callstatus") {
+            await deliverPrivateCallStatus(message, text, (payload) => telegramApi(token, "sendMessage", payload));
+            continue;
+          }
           if (result.imageAttachment) {
             let photoSent = false;
             try {

@@ -284,6 +284,35 @@ describe("M1: Caller Stats and Private Payout Wallet Commands", () => {
   });
 });
 
+describe("private standing", () => {
+  it("looks up the caller account and keeps a suspended verdict ephemeral", async () => {
+    const discordUserId = `standing-test-${Date.now()}`;
+    const ctx = { discordUserId, username: "standing_test", guildId: "standing-test" };
+    try {
+      await executeDiscordCommand("/callstatus", ctx);
+      const [identity] = await db.select().from(callersTable)
+        .where(eq(callersTable.discordUserId, discordUserId));
+      await db.update(callerGroupProfilesTable).set({ certificationStatus: "certified" })
+        .where(eq(callerGroupProfilesTable.callerId, identity!.id));
+      vi.stubEnv("PRIVATE_TRADER_WEBHOOK_URL", "https://trader.invalid/signals");
+      vi.stubEnv("PRIVATE_TRADER_WEBHOOK_SECRET", "test".repeat(10));
+      const request = vi.fn().mockResolvedValue(Response.json({
+        state: "ledger", callerId: identity!.id, points: -8, suspended: true, calculatedMs: Date.now(),
+      }));
+      vi.stubGlobal("fetch", request);
+      const result = await executeDiscordCommand("/callstatus", ctx);
+      expect(result.ephemeral).toBe(true);
+      expect(result.embed?.description).toContain("Monetization suspended");
+      expect(result.embed?.description).toContain("-8 points");
+      expect(JSON.parse(request.mock.calls[0]![1].body)).toEqual({callerId:identity!.id});
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+      await db.delete(callersTable).where(eq(callersTable.discordUserId, discordUserId));
+    }
+  });
+});
+
 describe("private Discord wallet replies", () => {
   it("accepts a valid raw wallet or /wallet command and rejects other text", () => {
     const wallet = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
@@ -752,6 +781,7 @@ describe("Discord commands list", () => {
     const restoreCardSpy = () => cardSpy.mockRestore();
     vi.stubEnv("WEBACY_API_KEY", "");
     vi.stubEnv("SCANNY_PUBLIC_URL", "");
+    vi.stubEnv("SESSION_SECRET", "local-card-test-secret".repeat(2));
 
     try {
       await db.insert(tokenScansTable).values([
@@ -826,6 +856,7 @@ describe("Discord commands list", () => {
           peakLabel: "Peak",
           peakMarketCap: "$8.90K",
         }),
+        { format: "png" },
       );
 
       const [caller] = await db
@@ -904,6 +935,7 @@ describe("Discord commands list", () => {
           referralCode: firstCallerUsername,
           callerAvatarUrl: avatarUrl,
         }),
+        { format: "png" },
       );
       const [viewerCaller] = await db
         .select()
@@ -948,6 +980,7 @@ describe("Discord commands list", () => {
           referralCode: firstAutoCaUsername,
           callerAvatarUrl: firstAutoCaAvatarUrl,
         }),
+        { format: "png" },
       );
     } finally {
       restoreCardSpy();
