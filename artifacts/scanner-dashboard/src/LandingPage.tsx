@@ -517,7 +517,7 @@ export default function LandingPage() {
             </div>
           </section>
 
-          <VaultMeter variant="landing" />
+          <VaultMeter variant="landing" motionPaused={motionPaused} />
 
           <section className="step step-call" aria-labelledby="call-title">
             <div className="step-text">

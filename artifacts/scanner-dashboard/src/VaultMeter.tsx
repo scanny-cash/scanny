@@ -41,7 +41,188 @@ function shortAddress(address: string): string {
   return `${address.slice(0, 6)}...${address.slice(-4)}`;
 }
 
-export default function VaultMeter({ variant = "landing" }: { variant?: "landing" | "dashboard" }) {
+const TANK = { x: 62, y: 40, width: 108, height: 208 } as const;
+const WAVE_AMPLITUDE = 3;
+const LAYER_GAP = 2;
+
+/**
+ * The vault drawn as a straight-sided tank whose full height is the goal, so
+ * the liquid level reads directly as progress. SOL sits at the bottom and
+ * stablecoins stack on top, each sized by its dollar value.
+ */
+function VaultTank({
+  data,
+  goalUsd,
+}: {
+  data: VaultMeterData | null;
+  goalUsd: number;
+}) {
+  const clipId = useId();
+  const [risen, setRisen] = useState(false);
+  const hasData = data !== null;
+
+  useEffect(() => {
+    if (!hasData) return;
+    // Start hidden below the window, then rise once so the first paint animates.
+    const frame = window.requestAnimationFrame(() => setRisen(true));
+    return () => window.cancelAnimationFrame(frame);
+  }, [hasData]);
+
+  const solUsd = Math.max(0, data?.solUsd ?? 0);
+  const stableUsd = Math.max(0, data?.stableUsd ?? 0);
+  const totalUsd = solUsd + stableUsd;
+  // Past the goal the tank is simply full; the split keeps its proportions.
+  const scale = totalUsd > goalUsd && totalUsd > 0 ? goalUsd / totalUsd : 1;
+  const solHeight = goalUsd > 0 ? (solUsd * scale * TANK.height) / goalUsd : 0;
+  const stableHeight = goalUsd > 0 ? (stableUsd * scale * TANK.height) / goalUsd : 0;
+  const bottom = TANK.y + TANK.height;
+  const solTop = bottom - solHeight;
+  const gap = solHeight > 0 && stableHeight > LAYER_GAP ? LAYER_GAP : 0;
+  const stableTop = solTop - stableHeight;
+  const surfaceY = stableHeight > 0 ? stableTop : solTop;
+  const filledHeight = bottom - surfaceY;
+  const showWave = filledHeight >= 8 && filledHeight < TANK.height - WAVE_AMPLITUDE;
+  const surfaceClass = stableHeight > 0 ? "vault-layer-stable" : "vault-layer-sol";
+
+  // Two wavelengths wider than the window so it can slide one wavelength forever.
+  const wavelength = 54;
+  let wave = `M ${TANK.x - wavelength} ${surfaceY}`;
+  for (let x = TANK.x - wavelength; x < TANK.x + TANK.width + wavelength; x += wavelength) {
+    wave += ` q ${wavelength / 4} ${-WAVE_AMPLITUDE * 2} ${wavelength / 2} 0 t ${wavelength / 2} 0`;
+  }
+  wave += ` v ${WAVE_AMPLITUDE + 2} H ${TANK.x - wavelength} Z`;
+
+  const marks = [0.25, 0.5, 0.75, 1];
+
+  return (
+    <svg
+      className="vault-tank"
+      viewBox="0 0 280 300"
+      role="img"
+      aria-label={
+        data
+          ? `Vault tank filled to ${Math.min(100, data.progressPct).toFixed(1)}% of the ${formatMoney(goalUsd)} goal`
+          : "Vault tank, loading"
+      }
+      data-testid="vault-tank"
+    >
+      <defs>
+        <clipPath id={clipId}>
+          <rect x={TANK.x} y={TANK.y} width={TANK.width} height={TANK.height} rx="12" />
+        </clipPath>
+      </defs>
+
+      {/* Safe body with the site's hard drop shadow */}
+      <rect className="vault-tank-shadow" x="44" y="18" width="220" height="264" rx="28" />
+      <rect className="vault-tank-body" x="44" y="10" width="220" height="264" rx="28" />
+      <rect className="vault-tank-slot" x="98" y="20" width="36" height="7" rx="3.5" />
+      {[
+        [60, 26],
+        [248, 26],
+        [60, 258],
+        [248, 258],
+      ].map(([cx, cy]) => (
+        <circle key={`${cx}-${cy}`} className="vault-tank-rivet" cx={cx} cy={cy} r="3.5" />
+      ))}
+
+      {/* Window */}
+      <rect
+        className="vault-tank-glass"
+        x={TANK.x}
+        y={TANK.y}
+        width={TANK.width}
+        height={TANK.height}
+        rx="12"
+      />
+      <g clipPath={`url(#${clipId})`}>
+        <g className={`vault-liquid ${risen ? "is-risen" : ""}`}>
+          {solHeight > 0 && (
+            <rect
+              className="vault-layer-sol"
+              x={TANK.x}
+              y={solTop + gap}
+              width={TANK.width}
+              height={Math.max(0, solHeight - gap)}
+            >
+              <title>{`SOL: ${data?.solBalance.toFixed(2)} SOL · ${formatMoney(solUsd)}`}</title>
+            </rect>
+          )}
+          {stableHeight > 0 && (
+            <rect
+              className="vault-layer-stable"
+              x={TANK.x}
+              y={stableTop}
+              width={TANK.width}
+              height={stableHeight}
+            >
+              <title>{`USDC/USDT: ${formatMoney(stableUsd)}`}</title>
+            </rect>
+          )}
+          {showWave && <path className={`vault-wave ${surfaceClass}`} d={wave} />}
+        </g>
+        {marks.slice(0, 3).map((mark) => (
+          <line
+            key={mark}
+            className="vault-tank-gridline"
+            x1={TANK.x}
+            x2={TANK.x + TANK.width}
+            y1={bottom - TANK.height * mark}
+            y2={bottom - TANK.height * mark}
+          />
+        ))}
+        <rect className="vault-tank-sheen" x={TANK.x + 10} y={TANK.y + 12} width="9" height="72" rx="4.5" />
+      </g>
+      <rect
+        className="vault-tank-frame"
+        x={TANK.x}
+        y={TANK.y}
+        width={TANK.width}
+        height={TANK.height}
+        rx="12"
+      />
+
+      {/* Goal scale: the top of the window is the goal */}
+      {marks.map((mark) => (
+        <text
+          key={mark}
+          className="vault-tank-tick"
+          x="38"
+          y={bottom - TANK.height * mark}
+          textAnchor="end"
+          dominantBaseline="middle"
+        >
+          {formatTick(goalUsd * mark)}
+        </text>
+      ))}
+
+      {/* Door wheel */}
+      <g className="vault-tank-wheel">
+        <circle cx="217" cy="118" r="27" />
+        {[0, 60, 120].map((angle) => (
+          <line
+            key={angle}
+            x1="193"
+            x2="241"
+            y1="118"
+            y2="118"
+            transform={`rotate(${angle} 217 118)`}
+          />
+        ))}
+        <circle className="vault-tank-hub" cx="217" cy="118" r="7" />
+      </g>
+      <rect className="vault-tank-handle" x="207" y="176" width="20" height="56" rx="10" />
+    </svg>
+  );
+}
+
+export default function VaultMeter({
+  variant = "landing",
+  motionPaused = false,
+}: {
+  variant?: "landing" | "dashboard";
+  /** Freezes decorative motion; the landing page passes its pause control. */
+  motionPaused?: boolean;
+}) {
   const headingId = useId();
   const [data, setData] = useState<VaultMeterData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -170,88 +351,112 @@ export default function VaultMeter({ variant = "landing" }: { variant?: "landing
       className={`vault-card ${reached ? "vault-card-reached" : ""}`}
       aria-labelledby={headingId}
       data-testid="vault-meter"
+      data-motion={motionPaused ? "paused" : "running"}
     >
-      <div className="vault-top">
-        <div>
-          <div className="vault-kicker">
-            <span className="vault-dot" aria-hidden="true" />
-            {reached ? "VAULT FULL" : "LIVE VAULT METER"}
+      <div className="vault-body">
+        <VaultTank data={data} goalUsd={goalUsd} />
+
+        <div className="vault-copy">
+          <div className="vault-top">
+            <div>
+              <div className="vault-kicker">
+                <span className="vault-dot" aria-hidden="true" />
+                {reached ? "VAULT FULL" : "LIVE VAULT"}
+              </div>
+              <h2 id={headingId} className="vault-title">
+                {reached
+                  ? `${formatMoney(goalUsd)} goal reached!`
+                  : `Filling the vault to ${formatMoney(goalUsd)}`}
+              </h2>
+            </div>
+
+            <div className="vault-amounts">
+              <div className="vault-current" data-testid="vault-meter-total">
+                {data ? formatMoney(totalUsd) : loading ? "..." : "\u2014"}
+              </div>
+              <div className="vault-goal">
+                of {formatMoney(goalUsd)}
+                {data ? ` (${progressPct.toFixed(1)}%)` : ""}
+              </div>
+            </div>
           </div>
-          <h2 id={headingId} className="vault-title">
-            {reached
-              ? `${formatMoney(goalUsd)} goal reached!`
-              : `Filling the vault to ${formatMoney(goalUsd)}`}
-          </h2>
-        </div>
 
-        <div className="vault-amounts">
-          <div className="vault-current" data-testid="vault-meter-total">
-            {loading && !data ? "..." : formatMoney(totalUsd)}
-          </div>
-          <div className="vault-goal">
-            of {formatMoney(goalUsd)} ({progressPct.toFixed(1)}%)
-          </div>
-        </div>
-      </div>
+          {/* The tank is the visible meter; this keeps it readable to assistive tech. */}
+          <progress
+            className="vault-sr-only"
+            aria-labelledby={headingId}
+            max={goalUsd}
+            value={data ? Math.min(totalUsd, goalUsd) : undefined}
+            data-testid="vault-meter-progress"
+          />
 
-      <div className="vault-bar-wrap">
-        <progress
-          className={`vault-progress ${reached ? "is-full" : ""}`}
-          aria-labelledby={headingId}
-          max={goalUsd}
-          value={data ? Math.min(totalUsd, goalUsd) : undefined}
-          data-testid="vault-meter-progress"
-        />
-        <div className="vault-ticks" aria-hidden="true">
-          <span>{formatTick(0)}</span>
-          <span>{formatTick(goalUsd * 0.25)}</span>
-          <span>{formatTick(goalUsd * 0.5)}</span>
-          <span>{formatTick(goalUsd * 0.75)}</span>
-          <span>{formatTick(goalUsd)}</span>
-        </div>
-      </div>
-
-      <div className="vault-meta" aria-live="polite">
-        <div className="vault-status">
-          {error && !data ? (
-            <span>{error}</span>
-          ) : data ? (
-            <span>
-              {reached
-                ? `Target hit (${formatMoney(totalUsd)} in vault).`
-                : `${formatMoney(remainingUsd)} to go · ${data.solBalance.toFixed(2)} SOL${
-                    data.stableUsd > 0 ? ` + ${formatMoney(data.stableUsd)} USDC/USDT` : ""
-                  }`}
-              {data.stale ? " (cached)" : ""}
-            </span>
-          ) : (
-            <span>Checking live Solana vault balance...</span>
-          )}
-        </div>
-
-        <div className="vault-links">
           {data && (
-            <a
-              className="vault-address"
-              href={data.solscanUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              title={`View ${data.walletAddress} on Solscan`}
-            >
-              Vault: {shortAddress(data.walletAddress)}
-              <ExternalLink size={14} aria-hidden="true" />
-            </a>
+            <dl className="vault-breakdown" data-testid="vault-breakdown">
+              <div className="vault-breakdown-row">
+                <dt>
+                  <span className="vault-swatch vault-layer-sol" aria-hidden="true" />
+                  SOL
+                </dt>
+                <dd>
+                  {formatMoney(data.solUsd)}
+                  <span className="vault-breakdown-note">
+                    {data.solBalance.toFixed(2)} SOL at {formatMoney(data.solPriceUsd)}
+                  </span>
+                </dd>
+              </div>
+              {data.stableUsd > 0 && (
+                <div className="vault-breakdown-row">
+                  <dt>
+                    <span className="vault-swatch vault-layer-stable" aria-hidden="true" />
+                    USDC / USDT
+                  </dt>
+                  <dd>{formatMoney(data.stableUsd)}</dd>
+                </div>
+              )}
+            </dl>
           )}
-          <button
-            type="button"
-            className="vault-refresh"
-            onClick={() => void load(true)}
-            disabled={refreshing}
-            aria-label="Refresh vault meter"
-          >
-            <RefreshCw size={14} className={refreshing ? "animate-spin" : ""} aria-hidden="true" />
-            Refresh
-          </button>
+
+          <div className="vault-meta" aria-live="polite">
+            <div className="vault-status">
+              {error && !data ? (
+                <span>{error}</span>
+              ) : data ? (
+                <span>
+                  {reached
+                    ? `Target hit (${formatMoney(totalUsd)} in vault).`
+                    : `${formatMoney(remainingUsd)} to go`}
+                  {data.stale ? " (cached)" : ""}
+                </span>
+              ) : (
+                <span>Checking live Solana vault balance...</span>
+              )}
+            </div>
+
+            <div className="vault-links">
+              {data && (
+                <a
+                  className="vault-address"
+                  href={data.solscanUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title={`View ${data.walletAddress} on Solscan`}
+                >
+                  Vault: {shortAddress(data.walletAddress)}
+                  <ExternalLink size={14} aria-hidden="true" />
+                </a>
+              )}
+              <button
+                type="button"
+                className="vault-refresh"
+                onClick={() => void load(true)}
+                disabled={refreshing}
+                aria-label="Refresh vault meter"
+              >
+                <RefreshCw size={14} className={refreshing ? "animate-spin" : ""} aria-hidden="true" />
+                Refresh
+              </button>
+            </div>
+          </div>
         </div>
       </div>
     </section>
