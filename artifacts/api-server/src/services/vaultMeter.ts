@@ -1,4 +1,4 @@
-import { solUsd } from "./geckoMarket";
+import { solUsd } from "./marketData";
 import { TREASURY_WALLET_ADDRESS } from "./treasuryConstants";
 
 const SOL_LAMPORTS = 1_000_000_000;
@@ -88,7 +88,7 @@ async function rpcCall<T>(method: string, params: unknown[]): Promise<T> {
 }
 
 function fetchSolPriceUsd(): Promise<number> {
-  return solUsd(WSOL_MINT);
+  return solUsd();
 }
 
 function sumKnownTokens(result: TokenAccountsResult | null): { wsol: number; stableUsd: number } {

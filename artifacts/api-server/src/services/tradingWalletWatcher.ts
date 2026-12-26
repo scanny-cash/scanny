@@ -1,4 +1,4 @@
-import { solUsd } from "./geckoMarket";
+import { solUsd } from "./marketData";
 /**
  * Read-Only Trading Wallet Watcher
  * ================================
@@ -210,7 +210,7 @@ async function getSolPriceUsd(): Promise<number | null> {
     return cachedSolPrice.priceUsd;
   }
   try {
-    const price = await solUsd(WSOL_MINT);
+    const price = await solUsd();
     if (Number.isFinite(price) && price > 0) {
       cachedSolPrice = { priceUsd: price, fetchedAt: Date.now() };
       return price;

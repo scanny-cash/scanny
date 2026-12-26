@@ -2049,18 +2049,25 @@ export async function startDiscordBotIfConfigured(): Promise<void> {
     });
 
     client.on("interactionCreate", async (interaction) => {
-      if (interaction.isChatInputCommand()) {
-        await handleSlashInteraction(interaction);
-      } else if (
-        (interaction.isStringSelectMenu() || interaction.isButton()) &&
-        interaction.customId.startsWith("display:")
-      ) {
-        await handleDisplayChange(interaction);
-      } else if (interaction.isButton()) {
-        if (await handleSupportTicketButton(interaction)) return;
-        await handleScanButton(interaction);
-      } else if (interaction.isModalSubmit()) {
-        await handleThesisModalSubmit(interaction);
+      try {
+        if (interaction.isChatInputCommand()) {
+          await handleSlashInteraction(interaction);
+        } else if (
+          (interaction.isStringSelectMenu() || interaction.isButton()) &&
+          interaction.customId.startsWith("display:")
+        ) {
+          await handleDisplayChange(interaction);
+        } else if (interaction.isButton()) {
+          if (await handleSupportTicketButton(interaction)) return;
+          await handleScanButton(interaction);
+        } else if (interaction.isModalSubmit()) {
+          await handleThesisModalSubmit(interaction);
+        }
+      } catch (error) {
+        // A duplicate or expired interaction during a rolling deploy must not
+        // terminate the scanner. Never log request bodies or interaction tokens.
+        const code = (error as { code?: unknown })?.code;
+        logger.warn({ code: typeof code === "number" ? code : undefined }, "Discord interaction failed");
       }
     });
 

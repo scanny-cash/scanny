@@ -1,4 +1,4 @@
-import { solUsd } from "./geckoMarket";
+import { solUsd } from "./marketData";
 import { and, asc, eq, isNotNull, lte } from "drizzle-orm";
 import { db } from "@workspace/db";
 import {
@@ -23,7 +23,6 @@ function rewardPayer(): string | null {
 const watcherId = (address: string) => `mainnet-treasury:${address}`;
 const POLL_INTERVAL_MS = 30_000;
 const SOL_LAMPORTS = 1_000_000_000;
-const SOL_USD_PAIR_TOKEN = "So11111111111111111111111111111111111111112";
 const STABLECOIN_MINTS = new Set([
   "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", // USDC
   "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB", // USDT
@@ -296,7 +295,7 @@ export function parseTreasuryTransfers(
 }
 
 function getSolPriceUsd(): Promise<number> {
-  return solUsd(SOL_USD_PAIR_TOKEN);
+  return solUsd();
 }
 
 function buildGroupCaller(

@@ -1,4 +1,4 @@
-import { fetchMarkets, tokenLinks } from "./geckoMarket";
+import { quotesFor, scanLinks } from "./marketData";
 import { recordOperationSignal } from "./operationsHealth";
 import { fetchWebacyScanMetrics, type WebacyDisplayMetrics } from "./webacyMetrics";
 import {
@@ -563,14 +563,8 @@ export async function scanSolanaTokenLive(
     top10RpcPct,
     webacyResult,
   ] = await Promise.all([
-    fetchMarkets([mint], fetchImpl).then(result => {
-      recordOperationSignal("geckoTerminal", true);
-      return result;
-    }).catch(error => {
-      recordOperationSignal("geckoTerminal", false, "Provider request failed.");
-      throw error;
-    }),
-    tokenLinks(mint, fetchImpl),
+    quotesFor([mint], fetchImpl, true),
+    scanLinks(mint, fetchImpl),
     fetchJsonWithTimeout<RugCheckSummary>(
       `https://api.rugcheck.xyz/v1/tokens/${encodeURIComponent(mint)}/report/summary`,
       {},
@@ -584,7 +578,7 @@ export async function scanSolanaTokenLive(
 
   const topPair = markets.get(mint);
   if (!topPair?.liquidityUsd) throw new Error("No priced Solana pool with verified liquidity for " + mint);
-  dataSources.push("geckoterminal");
+  dataSources.push(topPair.source);
   const { priceUsd, liquidityUsd } = topPair;
   const marketCapUsd = topPair.marketCap ?? topPair.fdv ?? 0;
   const fdvUsd = topPair.fdv ?? null;
@@ -726,7 +720,7 @@ export async function scanSolanaTokenLive(
     imageUrl: topPair.imageUrl || null,
     fallbackImageUrl: topPair.imageUrl || null,
     links: {
-      chart: `https://www.geckoterminal.com/solana/pools/${topPair.pairAddress}`,
+      chart: topPair.pairAddress ? `https://www.geckoterminal.com/solana/pools/${topPair.pairAddress}` : `https://www.geckoterminal.com/solana/tokens/${mint}`,
       birdeye: `https://birdeye.so/token/${encodeURIComponent(mint)}?chain=solana`,
       solscan: `https://solscan.io/token/${encodeURIComponent(mint)}`,
       rugcheck: `https://rugcheck.xyz/tokens/${encodeURIComponent(mint)}`,

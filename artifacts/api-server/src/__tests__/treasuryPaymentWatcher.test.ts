@@ -1,4 +1,3 @@
-import { marketFixture } from "./marketFixture";
 import { describe, expect, it, vi } from "vitest";
 import { sendManualPayoutCard } from "../services/manualPayoutCardNotifications";
 import {
@@ -323,8 +322,8 @@ it("delivers a finalized payout from the dedicated payer privately and advances 
   } as Awaited<ReturnType<typeof sendManualPayoutCard>>);
   vi.stubEnv("REWARD_PAYOUT_WALLET_ADDRESS", payer);
   vi.stubGlobal("fetch", async (url: string, options: RequestInit) => {
-    if (url.startsWith("https://api.geckoterminal.com/"))
-      return Response.json(marketFixture("So11111111111111111111111111111111111111112", 100, 10000));
+    if (url.startsWith("https://api.exchange.coinbase.com/"))
+      return Response.json({ price: String(100), time: new Date().toISOString() });
     const { method, params } = JSON.parse(String(options.body));
     expect(params[1].commitment).toBe("finalized");
     if (method === "getSignaturesForAddress")

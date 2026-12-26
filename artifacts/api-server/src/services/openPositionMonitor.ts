@@ -1,4 +1,4 @@
-import { fetchMarkets } from "./geckoMarket";
+import { quotesFor } from "./marketData";
 /** Read-only quote trail for real wallet positions and private operator alerts. */
 import { and, desc, eq, sql } from "drizzle-orm";
 import { db } from "@workspace/db";
@@ -33,9 +33,9 @@ export function alertKinds(input: {
 
 export async function fetchQuotes(mints: string[], fetcher = fetch): Promise<Map<string, Quote>> {
   const result = new Map<string, Quote>();
-  for (const [mint, item] of await fetchMarkets(mints, fetcher)) {
+  for (const [mint, item] of await quotesFor(mints, fetcher)) {
     if (item.liquidityUsd) result.set(mint, { mint, priceUsd: item.priceUsd,
-      liquidityUsd: item.liquidityUsd, pairAddress: item.pairAddress });
+      liquidityUsd: item.liquidityUsd, pairAddress: item.pairAddress ?? null });
   }
   return result;
 }

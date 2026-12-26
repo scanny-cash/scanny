@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { fetchMarkets, parseMarkets, solUsd } from "../services/geckoMarket";
+import { quotesFor, solUsd } from "../services/marketData";
+import { fetchMarkets, parseMarkets } from "../services/geckoMarket";
 import { marketFixture } from "./marketFixture";
 import { fetchBatchTokenQuotes } from "../services/callOutcomeTracker";
 import { normalizeTokenImageUrl } from "../services/pnlCard";
@@ -41,11 +42,25 @@ describe("market data", () => {
     }
     expect(normalizeTokenImageUrl("https://cdn.dexscreener.com/token.png")).toBeNull();
   });
-  it("prices SOL from its token record, never an unrelated base token", async () => {
-    const sol = marketFixture(mint, 59, 4000, destination, true);
-    expect(await solUsd(mint, async () => Response.json(sol))).toBe(59);
-    sol.data[0]!.attributes.price_usd = "NaN";
-    await expect(solUsd(mint, async () => Response.json(sol))).rejects.toThrow("unavailable");
+  it("uses an independent SOL/USD ticker, rejecting stale or invalid rates", async () => {
+    const get = (price: string, at = Date.now()) => solUsd(async input => {
+      expect(String(input)).toBe("https://api.exchange.coinbase.com/products/SOL-USD/ticker");
+      return Response.json({ price, time: new Date(at).toISOString() });
+    });
+    expect(await get("59")).toBe(59);
+    await expect(get("NaN")).rejects.toThrow("unavailable");
+    await expect(get("91", Date.now() - 130000)).rejects.toThrow("unavailable");
+  });
+  it("uses only the requested mint from Jupiter when the pool feed throttles", async () => {
+    const fetcher: typeof fetch = async input => {
+      if (new URL(String(input)).hostname === "api.geckoterminal.com") return new Response(null, { status: 429 });
+      expect(String(input)).toBe("https://api.jup.ag/tokens/v2/search?query=" + mint);
+      return Response.json([{ id: "other", usdPrice: 99, liquidity: 60 },
+        { id: mint, usdPrice: 0.05, liquidity: 5000, graduatedPool: destination, stats5m: { buyVolume: 10, sellVolume: 5 } }]);
+    };
+    const result = await quotesFor([mint], fetcher, true);
+    expect(result.size).toBe(1);
+    expect(result.get(mint)).toMatchObject({ source: "jupiter", pairAddress: destination, priceUsd: 0.05, volume: { m5: 15 } });
   });
   it("deduplicates, batches and propagates rate limits without a fallback provider", async () => {
     const mints = Array.from({ length: 31 }, (_, i) => mint + (i+11).toString().replaceAll("0","X"));

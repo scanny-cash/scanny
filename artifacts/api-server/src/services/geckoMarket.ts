@@ -148,13 +148,6 @@ export async function fetchMarkets(mints: string[], fetcher = fetch) {
   return results;
 }
 
-// SOL is frequently the quote asset of an unrelated token. Use its own USD price.
-export async function solUsd(wrappedSol: string, fetcher = fetch) {
-  const market = (await fetchMarkets([wrappedSol], fetcher)).get(wrappedSol);
-  if (!market?.tokenPriceUsd || !market.liquidityUsd) throw new Error("SOL price unavailable");
-  return market.tokenPriceUsd;
-}
-
 export async function tokenLinks(mint: string, fetcher = fetch) {
   try {
     const response = await fetcher(endpoint + "/" + encodeURIComponent(mint) + "/info",

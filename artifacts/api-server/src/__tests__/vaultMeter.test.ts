@@ -1,4 +1,3 @@
-import { marketFixture } from "./marketFixture";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   getVaultMeterSnapshot,
@@ -27,8 +26,8 @@ function mockVaultApis({
 }) {
   const fetchMock = vi.fn(async (input: string | URL, init?: RequestInit) => {
     const host = new URL(String(input)).hostname;
-    if (host === "api.geckoterminal.com") {
-      return Response.json(marketFixture("So11111111111111111111111111111111111111112", solPriceUsd, 50_000_000));
+    if (host === "api.exchange.coinbase.com") {
+      return Response.json({ price: String(solPriceUsd), time: new Date().toISOString() });
     }
 
     const body = JSON.parse(String(init?.body ?? "{}")) as {

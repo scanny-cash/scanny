@@ -1,4 +1,4 @@
-import { fetchMarkets } from "./geckoMarket";
+import { quotesFor } from "./marketData";
 /**
  * Fixed-Horizon Call Outcome Tracker (Counterfactual Rewards for RL/ML)
  * =====================================================================
@@ -121,7 +121,7 @@ export function selectDueCallHorizons(
 
 export async function fetchBatchTokenQuotes(mints: string[], fetcher = fetch) {
   const quotes = new Map<string, TokenMarketQuote>();
-  for (const [mint, item] of await fetchMarkets(mints, fetcher)) {
+  for (const [mint, item] of await quotesFor(mints, fetcher)) {
     if (!item.liquidityUsd) continue;
     quotes.set(mint, {
       mint, priceUsd: item.priceUsd, marketCapUsd: item.marketCap ?? item.fdv ?? null,
@@ -210,6 +210,8 @@ export async function pollCallOutcomesOnce(now = new Date()): Promise<{
     }
 
     const quotes = await fetchBatchTokenQuotes(mintsToFetch);
+    // Quotes arriving late in a paced run must not be backdated to its start.
+    const capturedAt = new Date(Math.max(now.getTime(), Date.now()));
     let snapshotsRecorded = 0;
     const refreshedCallIds = new Set<number>();
     const callersToSync = new Map<
@@ -261,13 +263,13 @@ export async function pollCallOutcomesOnce(now = new Date()): Promise<{
           athPriceUsd: nextAthPrice,
           athMarketCapUsd: nextAthMcap,
           athMultiplier: nextAthMult,
-          lastUpdatedAt: now,
+          lastUpdatedAt: capturedAt,
         })
         .where(eq(callsTable.id, call.id));
 
       if (nextAthMult > call.athMultiplier + 1e-9) {
         await db.insert(callPeakObservationsTable).values({
-          callId: call.id, observedAt: now, priceUsd: quote.priceUsd,
+          callId: call.id, observedAt: capturedAt, priceUsd: quote.priceUsd,
           marketCapUsd, athMultiplier: nextAthMult,
         });
       }
@@ -288,6 +290,8 @@ export async function pollCallOutcomesOnce(now = new Date()): Promise<{
       const quote = quotes.get(task.mint);
       // A missing market is not a verified loss. Leave it due for a bounded retry.
       if (!quote || task.entryPriceUsd <= 0) continue;
+      const lag = (capturedAt.getTime() - task.targetAt.getTime()) / 1000;
+      if (lag > OUTCOME_HORIZONS.find(spec => spec.name === task.horizon)!.maxLagSec) continue;
       const priceUsd = quote.priceUsd;
       const returnMultiple = priceUsd / task.entryPriceUsd;
       const returnPct = (returnMultiple - 1) * 100;
@@ -306,8 +310,8 @@ export async function pollCallOutcomesOnce(now = new Date()): Promise<{
           mint: task.mint,
           horizon: task.horizon,
           targetAt: task.targetAt,
-          capturedAt: now,
-          captureLagSec: task.captureLagSec,
+          capturedAt,
+          captureLagSec: lag,
           priceUsd,
           marketCapUsd,
           liquidityUsd: quote.liquidityUsd,
