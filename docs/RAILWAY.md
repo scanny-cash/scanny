@@ -180,3 +180,14 @@ Expect:
 - A real signed share URL: 200 `text/html`. `.../image.png`: 200 `image/png`. A made-up token: 404, which does not prove the route is down. `.../x`: 302, not 200.
 
 Before `scannycards.fun` DNS points here, the card-host checks cannot pass against this service. The `*.up.railway.app` host is the dashboard-host check only.
+
+## Optional caller reward notifications
+
+The API can look up a caller's saved payout address and watch a second public address for finalized payments. Leave both settings unset to keep only the normal treasury watcher.
+
+- Set `REWARD_PAYOUT_WALLET_ADDRESS` to the dedicated payer's public address, separate from the treasury. Keep all signing keys outside Scanny. Reserve this address for caller rewards because the watcher treats matching transfers as earnings.
+- Set `REWARD_RECIPIENT_TOKEN` to a separate random secret of 32–256 printable, non-space ASCII characters. Share it only with the private payout operator. It allows only `GET /api/admin/trading/reward-recipient?callerId=<id>` with bearer authentication. Use a different token for dataset exports.
+- The response contains the caller ID, wallet, payer and `watcherReady`. An unknown caller, revoked certification, conflicting registrations or a shared wallet yields a null wallet. This checks the saved registration only. It does not establish wallet ownership.
+- The first successful poll records the current chain position for that payer. Wait for `watcherReady` before sending. This flag indicates initialization only. Monitor watcher health separately. Later finalized payments feed the existing private earnings-card queue. Earlier transfers are skipped.
+
+The API has no payout approval or signing route. Disabling the watcher does not cancel transactions already submitted.

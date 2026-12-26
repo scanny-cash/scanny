@@ -325,7 +325,14 @@ export const requireAdminWallet: RequestHandler = (
 
 /** Machine-only read access for the team dataset; never enables other admin routes. */
 export function hasTradingDatasetBearer(req: Request): boolean {
-  const configured = process.env["TRADING_DATASET_EXPORT_TOKEN"];
+  return matchesMachineToken(req, process.env["TRADING_DATASET_EXPORT_TOKEN"]);
+}
+
+export function hasRewardRecipientBearer(req: Request): boolean {
+  return matchesMachineToken(req, process.env["REWARD_RECIPIENT_TOKEN"]);
+}
+
+function matchesMachineToken(req: Request, configured: string | undefined): boolean {
   const candidate = /^Bearer ([!-~]{32,256})$/.exec(req.get("authorization") ?? "")?.[1];
   if (!configured || configured.length < 32 || !candidate) return false;
   const expected = Buffer.from(configured);
