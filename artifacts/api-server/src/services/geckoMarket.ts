@@ -1,3 +1,7 @@
+import { quoteCooldown } from "./quoteCooldown";
+
+export const geckoCooldown = quoteCooldown("GeckoTerminal");
+
 // Public, read-only feed. Never send wallet, caller or service credentials.
 const network = "https://api.geckoterminal.com/api/v2/networks/solana";
 const endpoint = network + "/tokens";
@@ -114,7 +118,7 @@ export async function fetchMarkets(mints: string[], fetcher = fetch) {
   const results = new Map<string, Market>();
   for (let i = 0; i < unique.length; i += 30) {
     const batch = unique.slice(i, i + 30);
-    const response = await fetcher(marketUrl(batch), { redirect: "error", signal: AbortSignal.timeout(6000) });
+    const response = await geckoCooldown.request(fetcher, marketUrl(batch), { redirect: "error", signal: AbortSignal.timeout(6000) });
     if (!response.ok) throw new Error("GeckoTerminal HTTP " + response.status);
     const body = await response.json() as { data: Token[] };
     for (const [mint, market] of parseMarkets(body, batch)) results.set(mint, market);
@@ -130,7 +134,7 @@ export async function fetchMarkets(mints: string[], fetcher = fetch) {
     }
     if (!pending.size) continue;
     try {
-      const pools = await fetcher(network + "/pools/multi/" + [...pending.keys()].join(","),
+      const pools = await geckoCooldown.request(fetcher, network + "/pools/multi/" + [...pending.keys()].join(","),
         { redirect: "error", signal: AbortSignal.timeout(4000) });
       if (!pools.ok) throw new Error("GeckoTerminal destination HTTP " + pools.status);
       const payload = await pools.json() as { data: Pool[] };
@@ -150,7 +154,7 @@ export async function fetchMarkets(mints: string[], fetcher = fetch) {
 
 export async function tokenLinks(mint: string, fetcher = fetch) {
   try {
-    const response = await fetcher(endpoint + "/" + encodeURIComponent(mint) + "/info",
+    const response = await geckoCooldown.request(fetcher, endpoint + "/" + encodeURIComponent(mint) + "/info",
       { redirect: "error", signal: AbortSignal.timeout(2200) });
     if (!response.ok) return;
     const { data } = await response.json() as { data?: { id: string; attributes?: {

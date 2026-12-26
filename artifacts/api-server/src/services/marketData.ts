@@ -1,4 +1,5 @@
-import { fetchMarkets, type Market, tokenLinks } from "./geckoMarket";
+import { quoteCooldown } from "./quoteCooldown";
+import { fetchMarkets, geckoCooldown, type Market, tokenLinks } from "./geckoMarket";
 import { recordOperationSignal } from "./operationsHealth";
 
 type Stats = { buyVolume?: number; sellVolume?: number; numBuys?: number; numSells?: number; priceChange?: number };
@@ -34,8 +35,31 @@ function jupiterMarket(token: JupiterToken): Quote {
   };
 }
 
-// Coalesce concurrent mints and requests for the same mint before reserving
-// a rate-limit slot. Only one background batch is outstanding at a time.
+const jupiterCooldown = quoteCooldown("Jupiter");
+
+// Share parsed results only while a batch is pending. Keep provider choice,
+// fallback and per-caller result collection independent. No price cache.
+function sharePending<T>() {
+  const pending = new WeakMap<typeof fetch, Map<string, Promise<T>>>();
+  return (fetcher: typeof fetch, key: string, start: () => Promise<T>): Promise<T> => {
+    let work = pending.get(fetcher);
+    if (!work) {
+      work = new Map();
+      pending.set(fetcher, work);
+    }
+    const existing = work.get(key);
+    if (existing) return existing;
+    // Register first, even when the transport synchronously starts another scan.
+    const request = Promise.resolve().then(start).finally(() => work.delete(key));
+    work.set(key, request);
+    return request;
+  };
+}
+const shareJupiter = sharePending<Quote[]>();
+const shareGecko = sharePending<Quote[]>();
+const shareLinks = sharePending<Awaited<ReturnType<typeof tokenLinks>>>();
+
+// Coalesce waiting mints before reserving a rate-limit slot.
 type RequestGroup = { mints: string[]; resolve: (quotes: Quote[]) => void; reject: (err: unknown) => void };
 export function jupiterQueue(fetcher: typeof fetch) {
   const waiting: RequestGroup[] = [];
@@ -43,8 +67,11 @@ export function jupiterQueue(fetcher: typeof fetch) {
   let nextStart = 0;
   function schedule() {
     if (timer || !waiting.length) return;
+    const delay = Math.max(40, nextStart - Date.now(), jupiterCooldown.remaining(fetcher));
     timer = setTimeout(() => {
       timer = undefined;
+      // A 429 may have arrived while this batch was already waiting.
+      if (jupiterCooldown.remaining(fetcher)) return schedule();
       const group: RequestGroup[] = [];
       let ids = new Set<string>();
       while (waiting.length) {
@@ -59,7 +86,7 @@ export function jupiterQueue(fetcher: typeof fetch) {
         err => group.forEach(req => req.reject(err)),
       );
       schedule();
-    }, Math.max(40, nextStart - Date.now()));
+    }, Math.min(delay, 2_147_483_647));
   }
   return (mints: string[]) => new Promise<Quote[]>((resolve, reject) => {
     if (mints.length > 30 || waiting.length >= 120) return reject(new Error("Market quote batch too large"));
@@ -67,12 +94,22 @@ export function jupiterQueue(fetcher: typeof fetch) {
     schedule();
   });
 }
-const queued = jupiterQueue((url, options) => fetch(url, options));
-function jupiterBatch(batch: string[], fetcher: typeof fetch) {
-  return fetcher === fetch ? queued(batch) : requestJupiter(batch, fetcher);
+const queues = new WeakMap<typeof fetch, ReturnType<typeof jupiterQueue>>();
+async function jupiterBatch(batch: string[], fetcher: typeof fetch) {
+  // New callers can fall back immediately. Previously queued work stays paced.
+  if (jupiterCooldown.remaining(fetcher)) throw new Error("Jupiter cooling down");
+  return shareJupiter(fetcher, [...batch].sort().join(","), () => {
+    if (fetcher !== fetch) return requestJupiter(batch, fetcher);
+    let queue = queues.get(fetcher);
+    if (!queue) {
+      queue = jupiterQueue(fetcher);
+      queues.set(fetcher, queue);
+    }
+    return queue(batch);
+  });
 }
 async function requestJupiter(batch: string[], fetcher: typeof fetch) {
-  const response = await fetcher("https://api.jup.ag/tokens/v2/search?query=" + batch.join(","),
+  const response = await jupiterCooldown.request(fetcher, "https://api.jup.ag/tokens/v2/search?query=" + batch.join(","),
     { redirect: "error", signal: AbortSignal.timeout(4500) });
   if (!response.ok) throw new Error("Jupiter market HTTP " + response.status);
   const tokens = await response.json() as JupiterToken[];
@@ -80,22 +117,23 @@ async function requestJupiter(batch: string[], fetcher: typeof fetch) {
   return tokens.filter(t => t && batch.includes(t.id) && positive(t.usdPrice) && positive(t.liquidity)).map(jupiterMarket);
 }
 
-let retryGeckoAt = 0;
 async function geckoBatch(batch: string[], fetcher: typeof fetch): Promise<Quote[]> {
-  if (fetcher === fetch && Date.now() < retryGeckoAt) throw new Error("GeckoTerminal cooling down");
-  try {
-    const results = await fetchMarkets(batch, fetcher);
-    recordOperationSignal("geckoTerminal", true);
-    return Array.from(results.values(), m => ({ ...m, source: "geckoterminal" }));
-  } catch (error) {
-    if (fetcher === fetch && String(error).includes("429")) retryGeckoAt = Date.now() + 60000;
-    recordOperationSignal("geckoTerminal", false, "Provider request failed.");
-    throw error;
-  }
+  if (geckoCooldown.remaining(fetcher)) throw new Error("GeckoTerminal cooling down");
+  return shareGecko(fetcher, [...batch].sort().join(","), async () => {
+    try {
+      const results = await fetchMarkets(batch, fetcher);
+      recordOperationSignal("geckoTerminal", true);
+      return Array.from(results.values(), m => ({ ...m, source: "geckoterminal" as const }));
+    } catch (error) {
+      recordOperationSignal("geckoTerminal", false, "Provider request failed.");
+      throw error;
+    }
+  });
 }
 
 export function scanLinks(mint: string, fetcher: typeof fetch) {
-  return Date.now() < retryGeckoAt ? undefined : tokenLinks(mint, fetcher);
+  if (geckoCooldown.remaining(fetcher)) return;
+  return shareLinks(fetcher, mint, () => tokenLinks(mint, fetcher));
 }
 
 // Interactive scans prefer pool-specific data. Background refreshes are batched
@@ -110,7 +148,7 @@ export async function quotesFor(
     const receivedAt = new Date();
     for (const item of items) {
       if (positive(item.priceUsd) && positive(item.liquidityUsd) && !quotes.has(item.mint)) {
-        quotes.set(item.mint, { ...item, receivedAt });
+        quotes.set(item.mint, { ...structuredClone(item), receivedAt });
       }
     }
   }
