@@ -461,6 +461,7 @@ export default function LandingPage() {
           <div className="guide-brand">Scanny</div>
 
           <div className="guide-controls">
+            <a className="guide-pill" href="/rules.html" data-testid="link-rules-header">Rules</a>
             <a
               className="guide-icon-btn"
               href={X_URL}
@@ -565,6 +566,7 @@ export default function LandingPage() {
               <h2 id="paid-title">Get paid</h2>
               <p>When you earn rewards, you get a card to show for it.</p>
               <p className="note">Amounts change, and rewards are not guaranteed.</p>
+              <p><a className="guide-pill" href="/rules.html" data-testid="link-rules-rewards">Read the caller rules</a></p>
             </div>
             <Arrow />
             <div className="step-image">
@@ -614,6 +616,7 @@ export default function LandingPage() {
           <p className="note">
             Coins are risky, and a scan can&apos;t catch everything. Nothing here is financial advice.
           </p>
+          <a href="/rules.html" data-testid="link-rules-footer">Caller rules</a>
           <a href={X_URL} target="_blank" rel="noopener noreferrer" data-testid="link-x">
             <XIcon />
             @scannycash
