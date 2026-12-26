@@ -11,7 +11,7 @@ const publicAuthRoutes: Record<string, string[]> = {
 export const dashboardAccessGuard: RequestHandler = (req, res, next) => {
   const health = req.path === "/healthz" && ["GET", "HEAD"].includes(req.method);
   const vaultMeter = req.path === "/vault/meter" && ["GET", "HEAD"].includes(req.method);
-  const machineDataset = ["/admin/trading/dataset", "/admin/trading/exit-quotes"].includes(req.path) && req.method === "GET" &&
+  const machineDataset = ["/admin/trading/dataset", "/admin/trading/exit-quotes", "/admin/trading/reward-positions"].includes(req.path) && req.method === "GET" &&
     hasTradingDatasetBearer(req);
   const auth = publicAuthRoutes[req.path]?.includes(req.method);
   // Discord sign-in lands on a top-level redirect URI, so it is public.

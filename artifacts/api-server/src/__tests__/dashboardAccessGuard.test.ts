@@ -54,7 +54,8 @@ describe("site-wide admin authorization", () => {
     const headers = { Authorization: "Bearer test-dataset-export-token-at-least-32-characters" };
     expect((await fetch(base + "/admin/trading/dataset", { headers })).status).toBe(200);
     expect((await fetch(base + "/admin/trading/exit-quotes", { headers })).status).toBe(200);
-    for (const path of ["/admin/operations", "/admin/trading/dataset/extra", "/admin/trading/exit-quotes/extra"]) {
+    expect((await fetch(base + "/admin/trading/reward-positions", { headers })).status).toBe(200);
+    for (const path of ["/admin/operations", "/admin/trading/dataset/extra", "/admin/trading/exit-quotes/extra", "/admin/trading/reward-positions/extra"]) {
       expect((await fetch(base + path, { headers })).status).toBe(401);
     }
     expect((await fetch(base + "/admin/trading/dataset", {
