@@ -45,8 +45,14 @@ export const OUTCOME_HORIZONS: readonly HorizonSpec[] = [
 
 const POLL_INTERVAL_MS = 60_000;
 const LOOKBACK_WINDOW_MS = 32 * 60 * 60 * 1000; // Covers 24h + 6h lag window
-export const LIVE_ATH_REFRESH_WINDOW_MS = CALL_WINDOW_MS; // Refresh ATH every 60s for calls <24h old
+export const LIVE_ATH_REFRESH_WINDOW_MS = CALL_WINDOW_MS; // Refresh candidates through the 24h boundary
 
+// Same (calledAt, calledAt + 24h] convention as scanPeaks and scoredCallFields.
+// A paced batch may receive its quote well after the scheduler selected a call.
+function inPeakWindow(calledAt: Date, receivedAt: Date): boolean {
+  const ageMs = receivedAt.getTime() - calledAt.getTime();
+  return ageMs > 0 && ageMs <= CALL_WINDOW_MS;
+}
 
 export interface DueHorizonTask {
   callId: number;
@@ -270,21 +276,11 @@ export async function pollCallOutcomesOnce(now = new Date()): Promise<{
     const refreshedCallIds = new Set<number>();
     const callersToSync = new Map<string, CallerToSync>();
 
-    const updateCallPeak = async (call: {
-      id: number;
-      callerId: number;
-      guildId: string;
-      mint: string;
-      entryPriceUsd: number;
-      entryMarketCapUsd: number;
-      athPriceUsd: number;
-      athMarketCapUsd: number;
-      athMultiplier: number;
-    }) => {
+    const updateCallPeak = async (call: (typeof recentCalls)[number]) => {
       if (refreshedCallIds.has(call.id)) return;
       const quote = quotes.get(call.mint);
       if (!quote || quote.priceUsd <= 0 || quote.liquidityUsd <= 0) return;
-      if (call.entryPriceUsd <= 0) return;
+      if (call.entryPriceUsd <= 0 || !inPeakWindow(call.calledAt, quote.receivedAt)) return;
 
       const capturedAt = quote.receivedAt;
       refreshedCallIds.add(call.id);
@@ -353,11 +349,12 @@ export async function pollCallOutcomesOnce(now = new Date()): Promise<{
       const returnPct = (returnMultiple - 1) * 100;
       const marketCapUsd = quote.marketCapUsd ??
         (task.entryMarketCapUsd > 0 ? task.entryMarketCapUsd * returnMultiple : null);
-      const nextAthPrice = Math.max(priceUsd, task.athPriceUsd);
-      const nextAthMult =
-        task.entryPriceUsd > 0 && nextAthPrice > 0
-          ? Math.max(task.athMultiplier, nextAthPrice / task.entryPriceUsd)
-          : task.athMultiplier;
+      // A delayed checkpoint is still a raw price observation. Freeze the
+      // scored peak at the pre-existing value once the call window has ended.
+      const parentCall = recentCalls.find((c) => c.id === task.callId);
+      const nextAthMult = parentCall && inPeakWindow(parentCall.calledAt, capturedAt)
+        ? Math.max(task.athMultiplier, Math.max(priceUsd, task.athPriceUsd) / task.entryPriceUsd)
+        : task.athMultiplier;
 
       const checkpoint = {
         callId: task.callId,
@@ -390,7 +387,6 @@ export async function pollCallOutcomesOnce(now = new Date()): Promise<{
         snapshotsRecorded += 1;
       }
 
-      const parentCall = recentCalls.find((c) => c.id === task.callId);
       if (parentCall) {
         await updateCallPeak(parentCall);
       }

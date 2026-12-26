@@ -1,10 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
-import { fetchBatchTokenQuotes } from "../services/callOutcomeTracker";
-import { tradedPoolMinutes } from "../services/geckoMarket";
-import { quotesFor } from "../services/marketData";
+import { fetchBatchTokenQuotes, pollCallOutcomesOnce } from "../services/callOutcomeTracker";
+import { parseMarkets, tradedPoolMinutes } from "../services/geckoMarket";
+import * as marketData from "../services/marketData";
 import { marketFixture } from "./marketFixture";
+import { callOutcomeSnapshotsTable, callPeakObservationsTable } from "@workspace/db/schema";
 
-vi.mock("@workspace/db", () => ({ db: {} }));
+const db = vi.hoisted(() => ({
+  execute: vi.fn(), select: vi.fn(), insert: vi.fn(), update: vi.fn(),
+}));
+vi.mock("@workspace/db", () => ({ db }));
 
 const mint = "M".repeat(32);
 const other = "N".repeat(32);
@@ -91,7 +95,57 @@ describe("outcome quote coverage", () => {
     expect((await fetchBatchTokenQuotes(mints, fetcher)).size).toBe(0);
     expect(fetcher).toHaveBeenCalledTimes(4);
     fetcher.mockClear();
-    await quotesFor(mints, fetcher);
+    await marketData.quotesFor(mints, fetcher);
     expect(fetcher).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe("official call peak deadline", () => {
+  // Times relative to the 24h deadline. The scheduler runs before batch quotes arrive.
+  it.each([
+    { pollMs: -60_000, receivedMs: -60_000, score: true },
+    { pollMs: -60_000, receivedMs: 60_000, score: false },
+    { pollMs: 0, receivedMs: 0, score: true },
+    { pollMs: 0, receivedMs: 1, score: false },
+    { pollMs: 60_000, receivedMs: 60_000, score: false },
+  ])("poll $pollMs ms, receipt $receivedMs ms, score $score", async ({ pollMs, receivedMs, score }) => {
+    const expiry = Date.parse("2026-01-02T00:00:00Z");
+    const receivedAt = new Date(expiry + receivedMs);
+    const call = {
+      id: 1, mint, callerId: 7, guildId: "g", calledAt: new Date("2026-01-01T00:00:00Z"),
+      entryPriceUsd: 1, entryMarketCapUsd: 50_000,
+      athMultiplier: 1.1, athMarketCapUsd: 55_000, athPriceUsd: 1.1,
+    };
+    const market = parseMarkets(marketFixture(mint, 2, 500), [mint]).get(mint)!;
+    const quotes = vi.spyOn(marketData, "quotesFor").mockResolvedValue(
+      new Map([[mint, { ...market, source: "geckoterminal" as const, receivedAt }]]),
+    );
+    const eligibilityLookup = vi.fn(async () => []);
+    const checkpoint = vi.fn(() => ({ onConflictDoUpdate: () => ({ returning: async () => [{ id: 1 }] }) }));
+    db.execute.mockResolvedValue({ rows: [] }); // No independent scan evidence.
+    db.select
+      .mockReturnValueOnce({ from: () => ({ where: () => ({ orderBy: async () => [call] }) }) })
+      .mockReturnValueOnce({ from: () => ({ where: async () => [] }) })
+      .mockReturnValueOnce({ from: () => ({ where: () => ({ limit: eligibilityLookup }) }) });
+    db.update.mockReturnValue({ set: () => ({ where: async () => [] }) });
+    db.insert.mockImplementation(table => ({
+      values: table === callOutcomeSnapshotsTable ? checkpoint : async () => undefined,
+    }));
+    try {
+      const result = await pollCallOutcomesOnce(new Date(expiry + pollMs));
+      expect(result.snapshotsRecorded).toBe(pollMs >= 0 ? 1 : 0);
+      if (pollMs >= 0) {
+        expect(checkpoint).toHaveBeenCalledWith(expect.objectContaining({
+          horizon: "24h", capturedAt: receivedAt, captureLagSec: receivedMs / 1000,
+          returnMultiple: 2, priceUsd: 2, athMultipleSoFar: score ? 2 : 1.1,
+        }));
+      }
+      expect(db.update).toHaveBeenCalledTimes(Number(score));
+      expect(db.insert.mock.calls.filter(([table]) => table === callPeakObservationsTable)).toHaveLength(Number(score));
+      expect(eligibilityLookup).toHaveBeenCalledTimes(Number(score));
+    } finally {
+      quotes.mockRestore();
+      vi.resetAllMocks();
+    }
   });
 });
