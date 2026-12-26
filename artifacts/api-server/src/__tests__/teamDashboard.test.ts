@@ -61,8 +61,19 @@ it("binds OAuth to the initiating browser, accepts only current dev team members
   expect(redirect.searchParams.get("scope")).toBe("identify");
   expect(redirect.searchParams.get("redirect_uri")).toBe("https://dashboard.test" + auth + "/callback");
   const url = base + auth + "/callback?code=example&state=" + redirect.searchParams.get("state");
-  const Cookie = start.headers.get("set-cookie")!.split(";")[0]!;
+  const cookieHeader = start.headers.get("set-cookie")!;
+  const Cookie = cookieHeader.split(";")[0]!;
+  expect(Cookie).toMatch(/^__Host-scanny_oauth=[A-Za-z0-9_-]{43}$/);
+  expect(cookieHeader).not.toContain(redirect.searchParams.get("state")!);
+  for (const flag of ["HttpOnly", "Secure", "SameSite=Lax", "Path=/", "Max-Age=600"]) {
+    expect(cookieHeader.split("; ")).toContain(flag);
+  }
   expect((await requestWithHost(url, { headers })).headers.get("location")).toContain("bad_state");
+  const other = await requestWithHost(base + auth, { headers });
+  const otherCookie = other.headers.get("set-cookie")!.split(";")[0]!;
+  const mismatch = await requestWithHost(url, { headers: { ...headers, Cookie: otherCookie } });
+  expect(mismatch.headers.get("location")).toContain("bad_state");
+  expect(mismatch.headers.get("set-cookie")).toContain("__Host-scanny_oauth=;");
   expect(fetch).not.toHaveBeenCalled();
   const callback = () => requestWithHost(url, { headers: { ...headers, Cookie } });
   expect((await callback()).headers.get("location")).toContain("team_required");
