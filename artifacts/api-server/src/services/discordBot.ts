@@ -4,6 +4,7 @@ import {
   ButtonBuilder,
   ButtonStyle,
   Client,
+  ComponentType,
   Partials,
   GatewayIntentBits,
   EmbedBuilder,
@@ -2377,6 +2378,23 @@ async function handleSlashInteraction(
   }
 }
 
+// The thesis button identifies this exact call, even if the same mint was called again.
+function scanCardCallId(message: ButtonInteraction["message"]): number | undefined {
+  for (const component of message.components) {
+    const item = component.toJSON();
+    const rows = item.type === ComponentType.Container ? item.components : [item];
+    for (const row of rows) {
+      if (row.type !== ComponentType.ActionRow) continue;
+      for (const button of row.components) {
+        if (button.type !== ComponentType.Button || !("custom_id" in button)) continue;
+        const match = /^call:thesis:([1-9]\d*)$/.exec(button.custom_id);
+        if (match && Number.isSafeInteger(Number(match[1]))) return Number(match[1]);
+      }
+    }
+  }
+  return undefined;
+}
+
 async function handleScanButton(interaction: ButtonInteraction): Promise<void> {
   const [namespace, action, resourceId, scanHistoryIdText, callIdText] =
     interaction.customId.split(":");
@@ -2542,31 +2560,23 @@ async function handleScanButton(interaction: ButtonInteraction): Promise<void> {
       const refreshGuildId =
         interaction.guildId ?? `discord-dm:${interaction.user.id}`;
       const ephemeral = interaction.message.flags.has(MessageFlags.Ephemeral);
-      const result = await recordLiveScanAndCall({
-        mint,
-        ctx: {
-          ephemeral,
-          discordUserId: interaction.user.id,
-          username: interaction.user.username,
-          displayName: interaction.user.displayName,
-          avatarUrl: interaction.user.displayAvatarURL({ size: 64 }),
-          channelId: interaction.channelId,
-          guildId: refreshGuildId,
-        },
+      const result = await refreshLiveScanCard(mint, {
+        ephemeral,
+        discordUserId: interaction.user.id,
+        username: interaction.user.username,
+        displayName: interaction.user.displayName,
+        avatarUrl: interaction.user.displayAvatarURL({ size: 64 }),
+        channelId: interaction.channelId,
+        guildId: refreshGuildId,
       });
-      const replyMessage = await interaction.followUp(
-        await buildScanCardMessage({
-          payload: result.embed,
-          scan: result.scan,
-          callId: result.call.id,
-          guildId: refreshGuildId,
-          ephemeral,
-        }),
-      );
-      await db
-        .update(callsTable)
-        .set({ messageId: replyMessage.id })
-        .where(eq(callsTable.id, result.call.id));
+      const { components } = await buildScanCardMessage({
+        payload: renderScanCardDiscordEmbed(result.scanCard),
+        scan: result.scan,
+        callId: scanCardCallId(interaction.message),
+        guildId: refreshGuildId,
+      });
+      // After deferUpdate, edit the original message. Visibility and call.messageId stay intact.
+      await interaction.editReply({ components, flags: SCAN_CARD_FLAGS, content: null, embeds: [] });
     } catch (err) {
       logger.warn({ err, mint }, "Discord scan refresh failed");
       await interaction.followUp({
