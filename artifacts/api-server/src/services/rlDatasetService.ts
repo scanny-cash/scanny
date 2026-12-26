@@ -37,6 +37,19 @@ import { calculateSmartMoneyConfluence, getConfiguredSmartMoneyWallets } from ".
 const HIT_THRESHOLD_MULTIPLIER = 1.5;
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 
+// The old and new API replicas briefly overlapped during the feed change.
+const SOURCE_CUTOVER = Date.parse("2026-12-26T13:48:00Z");
+export function entryPriceSource(scan: Pick<TokenScan, "mint" | "guildId" | "priceUsd" | "scannedAt" | "rawSnapshot"> | null, call: Pick<Call, "mint" | "calledAt" | "guildId" | "entryPriceUsd">) {
+  const at = call.calledAt.getTime();
+  if (!scan || at < SOURCE_CUTOVER || scan.mint !== call.mint || scan.guildId !== call.guildId ||
+      scan.priceUsd !== call.entryPriceUsd || !(scan.priceUsd > 0) ||
+      scan.scannedAt.getTime() < Math.max(SOURCE_CUTOVER, at - 30_000) || scan.scannedAt.getTime() > at) return null;
+  const sources = scan.rawSnapshot?.["dataSources"];
+  if (!Array.isArray(sources) || sources.includes("dexscreener")) return null;
+  const prices = sources.filter(source => source === "geckoterminal" || source === "jupiter");
+  return prices.length === 1 ? prices[0] as "geckoterminal" | "jupiter" : null;
+}
+
 export interface RlDecisionRow {
   // Identifiers
   record_type: "call" | "uncalled_trade";
@@ -53,6 +66,7 @@ export interface RlDecisionRow {
 
   // State s_t — Token / market snapshot at call time
   entry_price_usd: number | null;
+  entry_price_source: "geckoterminal" | "jupiter" | null;
   entry_mcap_usd: number | null;
   liquidity_usd: number | null;
   mcap_to_liq_ratio: number | null;
@@ -169,7 +183,7 @@ function boolToInt(value: boolean | null | undefined): number | null {
 export function buildRlDecisionDataset(input: {
   calls: Array<Call & { callerUsername: string | null }>;
   allCallsForHistory: Array<
-    Pick<Call, "id" | "callerId" | "guildId" | "calledAt" | "athMultiplier">
+    Pick<Call, "id" | "callerId" | "guildId" | "calledAt" | "athMultiplier" | "mint" | "entryPriceUsd">
   >;
   scans: TokenScan[];
   theses: CallThesis[];
@@ -183,7 +197,10 @@ export function buildRlDecisionDataset(input: {
 }): RlDecisionRow[] {
   // Index scans by mint sorted descending by scannedAt for fast point-in-time lookup
   const scansByMint = new Map<string, TokenScan[]>();
+  const entryByCall = new Map<number, TokenScan>();
   for (const scan of input.scans) {
+    const entryId = readNumericField(scan.rawSnapshot, ["_botContext", "entryCallId"]);
+    if (entryId !== null) entryByCall.set(entryId, scan);
     const list = scansByMint.get(scan.mint) ?? [];
     list.push(scan);
     scansByMint.set(scan.mint, list);
@@ -211,6 +228,9 @@ export function buildRlDecisionDataset(input: {
   const snapByKey = new Map<string, CallOutcomeSnapshot>();
   const snapshotsByCallId = new Map<number, CallOutcomeSnapshot[]>();
   for (const snap of input.snapshots) {
+    // Older polls recorded a failed price lookup as a dead pool and a
+    // -100% return. Keep that row in storage, but never train on the outage.
+    if (snap.pairDead && snap.priceUsd == null && !(Number(snap.liquidityUsd) > 0)) continue;
     snapByKey.set(`${snap.callId}:${snap.horizon}`, snap);
     const list = snapshotsByCallId.get(snap.callId) ?? [];
     list.push(snap);
@@ -241,7 +261,7 @@ export function buildRlDecisionDataset(input: {
   // Index full call history per caller sorted ascending by calledAt for leak-free stats
   const historyByCaller = new Map<
     string,
-    Array<Pick<Call, "id" | "callerId" | "guildId" | "calledAt" | "athMultiplier">>
+    Array<Pick<Call, "id" | "callerId" | "guildId" | "calledAt" | "athMultiplier" | "mint" | "entryPriceUsd">>
   >();
   for (const c of input.allCallsForHistory) {
     const key = `${c.callerId}:${c.guildId}`;
@@ -263,21 +283,28 @@ export function buildRlDecisionDataset(input: {
     list.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
   }
 
-  const findPointInTimeScan = (mint: string, at: Date): TokenScan | null => {
+  const findPointInTimeScan = (mint: string, at: Date, call?: Pick<Call, "id" | "guildId">): TokenScan | null => {
+    const entry = call && entryByCall.get(call.id);
+    if (entry && entry.mint === mint && entry.guildId === call.guildId &&
+        entry.scannedAt.getTime() === at.getTime()) return entry;
     const list = scansByMint.get(mint);
     if (!list) return null;
     const cutoff = at.getTime();
     for (const scan of list) {
+      if (call && scan.guildId !== call.guildId) continue;
       if (scan.scannedAt.getTime() <= cutoff) return scan;
     }
     return null;
   };
 
+  const sourcedIds = new Set(input.allCallsForHistory
+    .filter(call => entryPriceSource(findPointInTimeScan(call.mint, call.calledAt, call), call))
+    .map(call => call.id));
   const rows: RlDecisionRow[] = [];
 
   for (const call of input.calls) {
     const calledMs = call.calledAt.getTime();
-    const scan = findPointInTimeScan(call.mint, call.calledAt);
+    const scan = findPointInTimeScan(call.mint, call.calledAt, call);
     const thesis = (thesesByCallId.get(call.id) ?? [])
       .filter((item) => item.createdAt.getTime() <= calledMs)
       .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())[0] ?? null;
@@ -302,6 +329,7 @@ export function buildRlDecisionDataset(input: {
       const prevMs = prev.calledAt.getTime();
       if (prevMs >= calledMs) break; // Sorted ascending; stop at current call time
       if (prev.id === call.id) continue;
+      if (calledMs >= SOURCE_CUTOVER && !sourcedIds.has(prev.id)) continue;
       priorCalls += 1;
       // calls.athMultiplier is continually updated. Reading it here would
       // expose a later ATH to an earlier decision. Only captured observations
@@ -341,6 +369,9 @@ export function buildRlDecisionDataset(input: {
     const s4h = snapByKey.get(`${call.id}:4h`);
     const s24h = snapByKey.get(`${call.id}:24h`);
 
+    // A witnessed high is evidence immediately. An unobserved threshold
+    // stays unknown until we have an actual 24h checkpoint.
+    const hit = (threshold: number) => call.athMultiplier >= threshold ? 1 : s24h ? 0 : null;
     const exitEfficiency =
       pos?.realizedMultiple !== null &&
       pos?.realizedMultiple !== undefined &&
@@ -364,6 +395,7 @@ export function buildRlDecisionDataset(input: {
       is_first_call: call.isFirstCall ? 1 : 0,
 
       entry_price_usd: call.entryPriceUsd,
+      entry_price_source: entryPriceSource(scan, call),
       entry_mcap_usd: call.entryMarketCapUsd,
       liquidity_usd: scan?.liquidityUsd ?? null,
       mcap_to_liq_ratio: mcapToLiq,
@@ -467,9 +499,9 @@ export function buildRlDecisionDataset(input: {
       time_to_ath_sec: recordedPeak
         ? Math.max(0, (recordedPeak.observedAt.getTime() - calledMs) / 1000) : null,
       current_multiplier: call.currentMultiplier,
-      hit_1_5x: call.athMultiplier >= 1.5 ? 1 : 0,
-      hit_2x: call.athMultiplier >= 2.0 ? 1 : 0,
-      hit_3x: call.athMultiplier >= 3.0 ? 1 : 0,
+      hit_1_5x: hit(1.5),
+      hit_2x: hit(2),
+      hit_3x: hit(3),
       exit_efficiency: exitEfficiency,
     });
   }
@@ -494,6 +526,7 @@ export function buildRlDecisionDataset(input: {
         caller_certified_at_call: 0,
         is_first_call: null,
 
+        entry_price_source: null,
         entry_price_usd: pos.avgEntryPriceUsd ?? scan?.priceUsd ?? null,
         entry_mcap_usd: scan?.marketCapUsd ?? null,
         liquidity_usd: scan?.liquidityUsd ?? null,
@@ -656,6 +689,8 @@ export async function loadTradingCohort(options: DatasetOptions) {
           guildId: callsTable.guildId,
           calledAt: callsTable.calledAt,
           athMultiplier: callsTable.athMultiplier,
+          mint: callsTable.mint,
+          entryPriceUsd: callsTable.entryPriceUsd,
         })
         .from(callsTable),
       db.select().from(tokenScansTable),

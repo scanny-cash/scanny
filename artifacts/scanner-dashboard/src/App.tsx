@@ -8,12 +8,14 @@ import {
   RefreshCw,
   Server,
   ShieldCheck,
+  SlidersHorizontal,
   TrendingUp,
   Users,
   Zap,
 } from "lucide-react";
 import { useGetAdminWalletSession } from "@workspace/api-client-react";
 import AdminPanel from "./AdminPanel";
+import ScanDisplayPanel from "./ScanDisplayPanel";
 import GuildsPanel from "./GuildsPanel";
 import CopyAddressButton from "./CopyAddressButton";
 import LiveDesk from "./LiveDesk";
@@ -24,7 +26,7 @@ import type {
   OverviewResponse,
 } from "./types";
 
-type TabId = "desk" | "feed" | "leaderboard" | "admin" | "guilds";
+type TabId = "desk" | "feed" | "leaderboard" | "admin" | "guilds" | "cards";
 type Timeframe = "7d" | "30d" | "all";
 type SortBy = "hitRate" | "aggregateReturn" | "avgAth" | "calls";
 
@@ -185,7 +187,7 @@ function CalloutCard({ callout }: { callout: CalloutFeedEntry }) {
           />
         </div>
         <a
-          href={`https://dexscreener.com/solana/${encodeURIComponent(callout.mint)}`}
+          href={`https://www.geckoterminal.com/solana/tokens/${encodeURIComponent(callout.mint)}`}
           target="_blank"
           rel="noreferrer"
           className="scanny-btn min-h-9 px-3 text-[11px]"
@@ -201,9 +203,27 @@ export default function App() {
   const session = useGetAdminWalletSession({ query: { retry: false } });
   const role = session.data?.role ?? null;
   const isTeam = role === "team";
-  const [activeTab, setActiveTab] = useState<TabId>("desk");
+  const account = JSON.stringify([session.data?.walletAddress, session.data?.discordUserId, role]);
+  const [activeTab, setActiveTab] = useState<TabId>(() => window.location.hash === "#scan-cards" ? "cards" : "desk");
+  function selectTab(tab: TabId) {
+    if (tab === "cards" || activeTab === "cards") {
+      const url = new URL(window.location.href);
+      url.hash = tab === "cards" ? "scan-cards" : "";
+      window.history.replaceState(window.history.state, "", url);
+      window.scrollTo({ top: 0 });
+    }
+    setActiveTab(tab);
+  }
   useEffect(() => {
-    if (role && role !== "team") setActiveTab("guilds");
+    function handleHash() {
+      if (window.location.hash === "#scan-cards") setActiveTab("cards");
+      else setActiveTab(current => current === "cards" ? isTeam ? "desk" : "guilds" : current);
+    }
+    window.addEventListener("hashchange", handleHash);
+    return () => window.removeEventListener("hashchange", handleHash);
+  }, [isTeam]);
+  useEffect(() => {
+    if (role && role !== "team") setActiveTab(current => current === "cards" ? current : "guilds");
     if (role === "team") setActiveTab((current) => (current === "guilds" ? "desk" : current));
   }, [role]);
   const [overview, setOverview] = useState<OverviewResponse | null>(null);
@@ -267,6 +287,7 @@ export default function App() {
     return [...visibleCallouts].sort((a, b) => b.athMultiplier - a.athMultiplier)[0];
   }, [visibleCallouts]);
 
+  const cardsTab = { id: "cards" as const, label: "Scan cards", icon: SlidersHorizontal };
   const tabs = isTeam
     ? [
         { id: "desk" as const, label: "Live desk", icon: Activity },
@@ -274,8 +295,9 @@ export default function App() {
         { id: "leaderboard" as const, label: "Leaderboard", icon: Users },
         { id: "admin" as const, label: "Caller admin", icon: ShieldCheck },
         { id: "guilds" as const, label: "Servers", icon: Server },
+        cardsTab,
       ]
-    : [{ id: "guilds" as const, label: "Servers", icon: Server }];
+    : [{ id: "guilds" as const, label: "Servers", icon: Server }, cardsTab];
 
   const discordOnline = overview?.botStatus.discord.connected ?? false;
   const telegramOnline = overview?.botStatus.telegram.connected ?? false;
@@ -292,7 +314,7 @@ export default function App() {
               <div className="flex items-center gap-2">
                 <img src="/wordmark.svg" alt="Scanny" className="h-6 w-auto" />
               </div>
-              <p className="mt-0.5 text-[11px] text-scanny-muted">
+              <p className={`mt-0.5 text-[11px] text-scanny-muted ${activeTab === "cards" ? "hidden sm:block" : ""}`}>
                 Solana caller feed · every call, tracked
               </p>
             </div>
@@ -303,7 +325,7 @@ export default function App() {
               <span className="scanny-live-dot" />
               Live
             </span>
-            <div className="flex items-center gap-3 rounded-full border border-scanny-border bg-scanny-surface/70 px-3 py-1.5 text-[11px] text-scanny-muted">
+            <div className={`${activeTab === "cards" ? "hidden sm:flex" : "flex"} items-center gap-3 rounded-full border border-scanny-border bg-scanny-surface/70 px-3 py-1.5 text-[11px] text-scanny-muted`}>
               <span className="inline-flex items-center gap-1.5">
                 <span
                   className={`h-1.5 w-1.5 rounded-full ${
@@ -321,19 +343,20 @@ export default function App() {
                 Telegram
               </span>
             </div>
-            <button
+            {activeTab !== "cards" && <button
               onClick={() => void loadAll()}
               disabled={refreshing}
               className="scanny-btn min-h-10"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`} />
               Refresh
-            </button>
+            </button>}
           </div>
         </div>
       </header>
 
       <main className="relative mx-auto max-w-7xl px-4 pb-16 pt-6 sm:px-6">
+        {activeTab !== "cards" && <>
         {/* Hero: the single best call, then the four counts. */}
         <section className="grid gap-3 lg:grid-cols-[1.35fr_1fr]">
           <div className="scanny-panel scanny-accent-ring relative overflow-hidden rounded-2xl p-5 sm:p-7">
@@ -367,7 +390,7 @@ export default function App() {
                     buttonText="Copy CA"
                   />
                   <a
-                    href={`https://dexscreener.com/solana/${encodeURIComponent(topCall.mint)}`}
+                    href={`https://www.geckoterminal.com/solana/tokens/${encodeURIComponent(topCall.mint)}`}
                     target="_blank"
                     rel="noreferrer"
                     className="scanny-btn scanny-btn-primary min-h-10"
@@ -444,16 +467,18 @@ export default function App() {
           </div>
         )}
 
+        </>}
         {/* Tabs as a segmented rail. */}
-        <nav className="mt-6 flex flex-wrap gap-1.5 rounded-2xl border border-scanny-border/70 bg-scanny-surface/50 p-1.5">
+        <nav className={`${activeTab === "cards" ? "" : "mt-6"} grid ${isTeam ? "grid-cols-3" : "grid-cols-2"} gap-1.5 rounded-2xl border border-scanny-border/70 bg-scanny-surface/50 p-1.5 sm:flex sm:flex-wrap`}>
           {tabs.map((tab) => {
             const Icon = tab.icon;
             const selected = activeTab === tab.id;
             return (
               <button
                 key={tab.id}
-                onClick={() => setActiveTab(tab.id)}
-                className={`inline-flex min-h-10 flex-1 items-center justify-center gap-2 rounded-xl px-3 py-2 text-[13px] font-medium transition ${
+                onClick={() => selectTab(tab.id)}
+                aria-current={selected ? "page" : undefined}
+                className={`inline-flex min-h-10 flex-1 flex-col items-center justify-center gap-1 rounded-xl px-1 py-2 text-[11px] font-medium transition sm:flex-row sm:gap-2 sm:px-3 sm:text-[13px] ${
                   selected
                     ? "bg-scanny-accent/15 text-scanny-accent shadow-[inset_0_0_0_1px_var(--scanny-accent-dim)]"
                     : "text-scanny-muted hover:bg-scanny-surface-raised/70 hover:text-scanny-text"
@@ -648,6 +673,9 @@ export default function App() {
           </div>
         )}
 
+        {activeTab === "cards" && (
+          <ScanDisplayPanel key={account} account={account} role={role} discord={!!session.data?.discordUserId} />
+        )}
         {activeTab === "guilds" && <GuildsPanel role={role} />}
       </main>
     </div>

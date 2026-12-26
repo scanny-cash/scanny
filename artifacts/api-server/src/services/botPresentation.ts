@@ -67,7 +67,7 @@ export interface ScanExternalLink {
 }
 
 export interface ScanLinkSource {
-  dexscreener: string;
+  chart: string;
   pumpfun: string;
   rugcheck: string;
   solscan: string;
@@ -102,13 +102,14 @@ export function statusEmbedColor(certificationStatus: string): number {
   return BOT_COLORS.statusDefault;
 }
 
-export function buildHelpSections(): HelpSection[] {
+export function buildHelpSections(discord = false): HelpSection[] {
   return [
     {
       name: "Scanning",
       lines: [
         `\`/scan <mint>\` — Full token scan; counts as caller activity unless removed within ${DISMISS_WINDOW_SECONDS} seconds`,
         "*Or paste any Solana CA directly in chat*",
+        ...(discord ? ["`/display` — Choose scan fields for your DMs or a server you own"] : []),
       ],
     },
     {
@@ -133,7 +134,7 @@ export function buildHelpSections(): HelpSection[] {
 }
 
 export function buildHelpEmbedFields(): HelpEmbedField[] {
-  return buildHelpSections().map((section) => ({
+  return buildHelpSections(true).map((section) => ({
     name: section.name,
     value: section.lines.join("\n"),
     inline: false,
@@ -148,7 +149,7 @@ export function buildScanExternalLinks(
       id: "chart",
       label: "Chart",
       emoji: "📈",
-      url: links.dexscreener,
+      url: links.chart,
     },
     {
       id: "pump",

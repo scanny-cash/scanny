@@ -1,7 +1,15 @@
 import { recordOperationSignal } from "./operationsHealth";
 
-/** Same shape as SolanaTrackerMetrics — kept local to avoid a circular import. */
-export interface WebacyMappedMetrics {
+/** Optional display-only evidence, separate from the trading-lite risk inputs. */
+export interface WebacyDisplayMetrics {
+  webacyRisk: number | null;
+  earlyBuyers: number | null;
+  earlyHoldingPct: number | null;
+  /** Number of early buyers still holding, not a percentage. */
+  earlyRetention: number | null;
+}
+
+export interface WebacyMappedMetrics extends Partial<WebacyDisplayMetrics> {
   pumpCurvePct: number | null;
   holderCount: number | null;
   topHolderPercentages: number[];
@@ -20,7 +28,6 @@ export interface WebacyMappedMetrics {
   };
   devPercentage: number | null;
   sniperConfidence: number | null;
-  dexScreenerPaid: boolean | null;
   deployerAddress: string | null;
   devLaunched24Hours: number | null;
   buySellTaxes: {
@@ -88,7 +95,6 @@ export interface WebacyTradingLiteResponse {
   TotalHolders?: number;
   DevHoldingPercentage?: number;
   DevLaunched24Hours?: number;
-  DexScreenerPaid?: boolean;
   buy_sell_taxes?: WebacyBuySellTaxes;
   pool_fees?: WebacyPoolFees;
   total_effective_fee_percentage?: number;
@@ -103,7 +109,6 @@ export interface WebacyScanResult {
   mintable: boolean | null;
   freezable: boolean | null;
   deployerAddress: string | null;
-  dexScreenerPaid: boolean | null;
   totalEffectiveFeePct: number | null;
   error: string | null;
 }
@@ -114,6 +119,7 @@ function finiteNumber(value: unknown): number | null {
 
 export function mapWebacyTradingLiteToMetrics(
   data: WebacyTradingLiteResponse | null,
+  details?: WebacyDisplayMetrics,
 ): WebacyScanResult {
   if (!data) {
     return {
@@ -122,7 +128,6 @@ export function mapWebacyTradingLiteToMetrics(
       mintable: null,
       freezable: null,
       deployerAddress: null,
-      dexScreenerPaid: null,
       totalEffectiveFeePct: null,
       error: "no data",
     };
@@ -143,8 +148,6 @@ export function mapWebacyTradingLiteToMetrics(
 
   const deployerAddress =
     typeof data.DA === "string" && data.DA.trim() !== "" ? data.DA.trim() : null;
-  const dexScreenerPaid =
-    typeof data.DexScreenerPaid === "boolean" ? data.DexScreenerPaid : null;
   const totalEffectiveFeePct = finiteNumber(data.total_effective_fee_percentage);
   const sniperConfidence = finiteNumber(data.SniperConfidence);
   const devLaunched24Hours = finiteNumber(data.DevLaunched24Hours);
@@ -187,9 +190,10 @@ export function mapWebacyTradingLiteToMetrics(
         typeof entry === "object" && entry !== null,
     ),
   );
-  const bundlerWallets = mapWallets(bundlerAddresses);
+  const bundlerWallets = mapWallets(bundlerAddresses.filter(value => value && typeof value === "object"));
 
   const hasSignal =
+    (details && Object.values(details).some(value => value !== null)) ||
     holderCount !== null ||
     top10HolderPct !== null ||
     sniperAddresses.length > 0 ||
@@ -208,8 +212,7 @@ export function mapWebacyTradingLiteToMetrics(
     totalEffectiveFeePct !== null ||
     sniperConfidence !== null ||
     devLaunched24Hours !== null ||
-    deployerAddress !== null ||
-    dexScreenerPaid !== null;
+    deployerAddress !== null;
 
   if (!hasSignal) {
     return {
@@ -220,7 +223,6 @@ export function mapWebacyTradingLiteToMetrics(
       freezable:
         typeof data.freezable === "boolean" ? data.freezable : null,
       deployerAddress,
-      dexScreenerPaid,
       totalEffectiveFeePct,
       error: null,
     };
@@ -228,6 +230,7 @@ export function mapWebacyTradingLiteToMetrics(
 
   return {
     metrics: {
+      ...details,
       pumpCurvePct: null,
       holderCount,
       // trading-lite returns a single Top10 aggregate, not per-wallet %.
@@ -250,7 +253,6 @@ export function mapWebacyTradingLiteToMetrics(
       },
       devPercentage: finiteNumber(data.DevHoldingPercentage),
       sniperConfidence,
-      dexScreenerPaid,
       deployerAddress,
       devLaunched24Hours,
       buySellTaxes,
@@ -263,28 +265,44 @@ export function mapWebacyTradingLiteToMetrics(
     mintable: typeof data.mintable === "boolean" ? data.mintable : null,
     freezable: typeof data.freezable === "boolean" ? data.freezable : null,
     deployerAddress,
-    dexScreenerPaid,
     totalEffectiveFeePct,
     error: null,
   };
 }
 
-const WEBACY_CACHE_TTL_MS = 60_000;
-const WEBACY_CACHE_MAX_ENTRIES = 500;
-const webacyCache = new Map<
-  string,
-  { expiresAt: number; result: Promise<WebacyScanResult> }
->();
+type Cache<T> = WeakMap<typeof fetch, Map<string, { expiresAt: number; result: Promise<T> }>>;
+let liteCache: Cache<WebacyScanResult> = new WeakMap();
+let detailCache: Cache<WebacyDisplayMetrics> = new WeakMap();
+
+// Share in-flight requests across simultaneous bot calls. Lite-only scans must never
+// initiate or await an optional request, even on the same mint.
+function cached<T>(cache: Cache<T>, fetchImpl: typeof fetch, key: string, ttlMs: number,
+  load: () => Promise<T>): Promise<T> {
+  let entries = cache.get(fetchImpl);
+  if (!entries) {
+    entries = new Map();
+    cache.set(fetchImpl, entries);
+  }
+  const existing = entries.get(key);
+  if (existing && existing.expiresAt > Date.now()) return existing.result;
+  const result = load();
+  entries.delete(key);
+  entries.set(key, { expiresAt: Date.now() + ttlMs, result });
+  if (entries.size > 500) entries.delete(entries.keys().next().value!);
+  return result;
+}
 
 async function fetchWebacyJson<T>(
   url: string,
   apiKey: string,
-  fetchImpl: typeof fetch = fetch,
+  fetchImpl: typeof fetch,
+  optional = false,
 ): Promise<{ data: T | null; error: string | null }> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 12_000);
+  const timer = setTimeout(() => controller.abort(), optional ? 2_500 : 12_000);
   try {
     const response = await fetchImpl(url, {
+      redirect: "error",
       signal: controller.signal,
       headers: {
         Accept: "application/json",
@@ -293,19 +311,19 @@ async function fetchWebacyJson<T>(
       },
     });
     if (!response.ok) {
-      recordOperationSignal("webacy", false, "Provider request failed.");
+      if (!optional) recordOperationSignal("webacy", false, "Provider request failed.");
       return { data: null, error: `HTTP ${response.status}` };
     }
     try {
       const data = (await response.json()) as T;
-      recordOperationSignal("webacy", true);
+      if (!optional) recordOperationSignal("webacy", true);
       return { data, error: null };
     } catch {
-      recordOperationSignal("webacy", false, "Provider returned invalid data.");
+      if (!optional) recordOperationSignal("webacy", false, "Provider returned invalid data.");
       return { data: null, error: "invalid JSON response" };
     }
   } catch (error) {
-    recordOperationSignal("webacy", false, "Provider request failed.");
+    if (!optional) recordOperationSignal("webacy", false, "Provider request failed.");
     return {
       data: null,
       error:
@@ -318,56 +336,85 @@ async function fetchWebacyJson<T>(
   }
 }
 
-export function fetchWebacyScanMetrics(
+interface HolderAnalysis {
+  token_address?: string;
+  data_availability?: string;
+  first_buyers_analysis?: {
+    unique_buyers_count?: number;
+    buyers_still_holding_count?: number;
+    current_holding_percentage?: number;
+  };
+}
+
+interface TokenHistory {
+  metadata?: { chain?: string; contract_address?: string };
+  risk?: { overallRisk?: number; analyzed?: boolean };
+}
+
+function count(value: unknown): number | null {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
+}
+
+function percentage(value: unknown): number | null {
+  const n = finiteNumber(value);
+  return n !== null && n >= 0 && n <= 100 ? n : null;
+}
+
+async function fetchDetails(mint: string, apiKey: string, fetchImpl: typeof fetch,
+  date: string): Promise<WebacyDisplayMetrics> {
+  const encoded = encodeURIComponent(mint);
+  const [{ data: holders }, { data: history }] = await Promise.all([
+    fetchWebacyJson<HolderAnalysis>(
+      `https://api.webacy.com/holder-analysis/${encoded}?chain=sol`, apiKey, fetchImpl, true),
+    fetchWebacyJson<TokenHistory>(
+      `https://api.webacy.com/tokens/${encoded}?chain=sol&metrics-date=${date}`, apiKey, fetchImpl, true),
+  ]);
+  // These endpoints can return HTTP 200 with unavailable data. Never turn
+  // missing evidence into a zero risk score or classify early buyers as insiders.
+  const first = holders && !holders.data_availability &&
+    (!holders.token_address || holders.token_address === mint) ? holders.first_buyers_analysis : null;
+  const buyers = count(first?.unique_buyers_count);
+  const remaining = count(first?.buyers_still_holding_count);
+  const metadata = history?.metadata;
+  const risk = history?.risk;
+  const validToken = (!metadata?.contract_address || metadata.contract_address === mint) &&
+    (!metadata?.chain || /^(sol|solana)$/i.test(metadata.chain));
+  return {
+    webacyRisk: validToken && risk?.analyzed !== false ? percentage(risk?.overallRisk) : null,
+    earlyBuyers: buyers,
+    earlyHoldingPct: percentage(first?.current_holding_percentage),
+    earlyRetention: buyers !== null && remaining !== null && remaining > buyers ? null : remaining,
+  };
+}
+
+export async function fetchWebacyScanMetrics(
   mint: string,
   apiKey: string,
   fetchImpl: typeof fetch = fetch,
+  includeDetails = false,
 ): Promise<WebacyScanResult> {
-  const useSharedCache = fetchImpl === fetch;
-  const cached = useSharedCache ? webacyCache.get(mint) : undefined;
-  if (cached && cached.expiresAt > Date.now()) return cached.result;
-
-  const url = `https://api.webacy.com/trading-lite/${encodeURIComponent(mint)}?chain=sol`;
-  const result = fetchWebacyJson<WebacyTradingLiteResponse>(
-    url,
-    apiKey,
-    fetchImpl,
-  ).then(({ data, error }) => {
-    if (!data) {
-      return {
-        metrics: null,
-        top10HolderPct: null,
-        mintable: null,
-        freezable: null,
-        deployerAddress: null,
-        dexScreenerPaid: null,
-        totalEffectiveFeePct: null,
-        error: error ?? "no data",
-      } satisfies WebacyScanResult;
-    }
-    return mapWebacyTradingLiteToMetrics(data);
+  if (!apiKey.trim()) return { ...mapWebacyTradingLiteToMetrics(null), error: "API key not configured" };
+  const lite = cached(liteCache, fetchImpl, mint, 60_000, async () => {
+    const url = `https://api.webacy.com/trading-lite/${encodeURIComponent(mint)}?chain=sol`;
+    const { data, error } = await fetchWebacyJson<WebacyTradingLiteResponse>(url, apiKey, fetchImpl);
+    const mapped = mapWebacyTradingLiteToMetrics(data);
+    return error ? { ...mapped, error } : mapped;
   });
+  if (!includeDetails) return lite;
 
-  if (useSharedCache) {
-    webacyCache.set(mint, {
-      expiresAt: Date.now() + WEBACY_CACHE_TTL_MS,
-      result,
-    });
-  }
-  if (useSharedCache && webacyCache.size > WEBACY_CACHE_MAX_ENTRIES) {
-    const now = Date.now();
-    for (const [cachedMint, entry] of webacyCache) {
-      if (entry.expiresAt <= now) webacyCache.delete(cachedMint);
-    }
-    while (webacyCache.size > WEBACY_CACHE_MAX_ENTRIES) {
-      const oldestMint = webacyCache.keys().next().value;
-      if (oldestMint === undefined) break;
-      webacyCache.delete(oldestMint);
-    }
-  }
-  return result;
+  const utcDate = new Date().toISOString().slice(0, 10).split("-").reverse().join("-");
+  const [base, details] = await Promise.all([
+    lite,
+    cached(detailCache, fetchImpl, mint + ":" + utcDate, 300_000,
+      () => fetchDetails(mint, apiKey, fetchImpl, utcDate)),
+  ]);
+  const metrics = base.metrics
+    ? { ...base.metrics, ...details }
+    : mapWebacyTradingLiteToMetrics({}, details).metrics;
+  return { ...base, metrics };
 }
 
 export function resetWebacyCacheForTests(): void {
-  webacyCache.clear();
+  liteCache = new WeakMap();
+  detailCache = new WeakMap();
 }

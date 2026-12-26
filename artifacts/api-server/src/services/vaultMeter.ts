@@ -1,3 +1,4 @@
+import { solUsd } from "./marketData";
 import { TREASURY_WALLET_ADDRESS } from "./treasuryConstants";
 
 const SOL_LAMPORTS = 1_000_000_000;
@@ -86,36 +87,8 @@ async function rpcCall<T>(method: string, params: unknown[]): Promise<T> {
   return payload.result;
 }
 
-async function fetchSolPriceUsd(): Promise<number> {
-  const response = await fetch(
-    `https://api.dexscreener.com/latest/dex/tokens/${WSOL_MINT}`,
-    { signal: AbortSignal.timeout(10_000) },
-  );
-  if (!response.ok) {
-    throw new Error(`DexScreener SOL price returned HTTP ${response.status}`);
-  }
-  const payload = (await response.json()) as {
-    pairs?: Array<{
-      chainId?: string;
-      priceUsd?: string | number;
-      liquidity?: { usd?: number };
-    }>;
-  };
-  const pairs = Array.isArray(payload.pairs) ? payload.pairs : [];
-  const best = pairs
-    .filter(
-      (pair) =>
-        pair.chainId === "solana" &&
-        Number.isFinite(Number(pair.priceUsd)) &&
-        Number(pair.priceUsd) > 0 &&
-        Number(pair.liquidity?.usd ?? 0) > 0,
-    )
-    .sort((a, b) => Number(b.liquidity?.usd ?? 0) - Number(a.liquidity?.usd ?? 0))[0];
-  const price = Number(best?.priceUsd);
-  if (!Number.isFinite(price) || price <= 0) {
-    throw new Error("SOL price unavailable");
-  }
-  return price;
+function fetchSolPriceUsd(): Promise<number> {
+  return solUsd();
 }
 
 function sumKnownTokens(result: TokenAccountsResult | null): { wsol: number; stableUsd: number } {

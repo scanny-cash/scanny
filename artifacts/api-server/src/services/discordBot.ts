@@ -15,10 +15,13 @@ import {
   REST,
   Routes,
   SlashCommandBuilder,
+  StringSelectMenuBuilder,
   type ButtonInteraction,
   type ChatInputCommandInteraction,
   type ModalSubmitInteraction,
+  type StringSelectMenuInteraction,
 } from "discord.js";
+import { SCAN_FIELDS, isScanFieldList } from "../../../../shared/scanDisplay.mjs";
 import { db } from "@workspace/db";
 import { postMonetizedCallWebhook } from "./monetizationWebhook";
 import { sendNewCallPrivateSignal } from "./privateTraderSignal";
@@ -86,7 +89,14 @@ import {
   buildScanCardThesisBlocks,
   renderScanCardDiscordEmbed,
   type CanonicalScanCard,
+  type ScanInitialSnapshot,
 } from "./scanCardModel";
+import {
+  getScanDisplayFields,
+  getScanDisplayPreference,
+  resetScanDisplayPreference,
+  saveScanDisplayPreference,
+} from "./scanDisplay";
 import { mergeByWallet } from "./accountMerge";
 import { FEE_COLLECTION_SOLSCAN_URL } from "./treasuryConstants";
 import { getAttributedTelegramAvatarDataUri } from "./telegramAvatar";
@@ -119,6 +129,7 @@ export interface BotCommandContext {
   callerAvatarDataUri?: string;
   channelId?: string;
   guildId?: string;
+  ephemeral?: boolean;
 }
 
 export interface BotCommandResult {
@@ -193,7 +204,7 @@ function buildDiscordScanHeading(scan: LiveTokenAnalytics): string {
 }
 
 export function isPrivateSlashCommand(commandName: string): boolean {
-  return commandName === "wallet" || commandName === "callstatus";
+  return commandName === "wallet" || commandName === "callstatus" || commandName === "display";
 }
 
 export function maskPayoutWalletAddress(address: string): string {
@@ -261,6 +272,15 @@ function isPrivateGroupId(guildId: string): boolean {
   );
 }
 
+function scanFieldsForAudience(ctx: BotCommandContext) {
+  // Telegram shares the scan and call pipeline but keeps its default card.
+  if (ctx.discordUserId.startsWith("telegram:")) return undefined;
+  const scope = ctx.guildId && !ctx.ephemeral && !isPrivateGroupId(ctx.guildId)
+    ? `guild:${ctx.guildId}`
+    : `discord:${ctx.discordUserId}`;
+  return getScanDisplayFields(scope);
+}
+
 async function getOrCreateCaller(ctx: BotCommandContext): Promise<GroupCaller> {
   const guildId = resolveGroupId(ctx);
   const existing = await db
@@ -319,17 +339,23 @@ async function getOrCreateCaller(ctx: BotCommandContext): Promise<GroupCaller> {
 async function saveTokenScanSnapshot(
   scan: LiveTokenAnalytics,
   ctx: BotCommandContext,
-  options?: { chatCaAttribution?: boolean },
+  source: "chat-ca" | "scan" | "refresh" | "pnl",
+  writer: Pick<typeof db, "insert"> = db,
+  entryCallId?: number,
 ): Promise<number> {
   const guildId = resolveGroupId(ctx);
-  const botContext = {
-    guildId,
-    discordUserId: ctx.discordUserId,
-    username: ctx.username,
-    displayName: ctx.displayName,
-    avatarUrl: ctx.avatarUrl ?? null,
-  };
-  const botAttribution = options?.chatCaAttribution
+  // Keep group prices for peak calculations without making a card viewer a scanner.
+  const observation = source === "refresh" || source === "pnl";
+  const botContext = observation
+    ? { guildId, observation: source }
+    : {
+        guildId,
+        discordUserId: ctx.discordUserId,
+        username: ctx.username,
+        displayName: ctx.displayName,
+        avatarUrl: ctx.avatarUrl ?? null,
+      };
+  const botAttribution = source === "chat-ca"
     ? {
         kind: "chat-ca",
         guildId,
@@ -338,7 +364,7 @@ async function saveTokenScanSnapshot(
         avatarUrl: ctx.avatarUrl ?? null,
       }
     : undefined;
-  const [savedScan] = await db.insert(tokenScansTable).values({
+  const [savedScan] = await writer.insert(tokenScansTable).values({
     mint: scan.mint,
     symbol: scan.symbol,
     name: scan.name,
@@ -369,11 +395,11 @@ async function saveTokenScanSnapshot(
     pairCreatedAt: scan.pairCreatedAt ? new Date(scan.pairCreatedAt) : null,
     rawSnapshot: {
       ...(scan as unknown as Record<string, unknown>),
-      _botContext: botContext,
+      _botContext: { ...botContext, entryCallId },
       ...(botAttribution ? { _botAttribution: botAttribution } : {}),
     },
     guildId,
-    scannedByDiscordId: ctx.discordUserId,
+    scannedByDiscordId: observation ? null : ctx.discordUserId,
     channelId: ctx.channelId ?? "#scanner",
   }).returning({ id: tokenScansTable.id });
   return savedScan!.id;
@@ -942,13 +968,8 @@ async function getFirstCallerPerformanceForMintInGuild(
     : firstChatCa;
 }
 
-export async function recordLiveScanAndCall(params: {
-  mint: string;
-  ctx: BotCommandContext;
-  chatCaAttribution?: boolean;
-}) {
-  const guildId = resolveGroupId(params.ctx);
-  const scan = await scanSolanaTokenLive(params.mint);
+async function loadLiveScan(mint: string, guildId: string) {
+  const scan = await scanSolanaTokenLive(mint, { includeWebacyDetails: true });
   const [initialScan] = await db
     .select({
       fdvUsd: tokenScansTable.fdvUsd,
@@ -963,10 +984,45 @@ export async function recordLiveScanAndCall(params: {
     )
     .orderBy(asc(tokenScansTable.scannedAt), asc(tokenScansTable.id))
     .limit(1);
+  return { scan, initialScan };
+}
 
-  const scanHistoryId = await saveTokenScanSnapshot(scan, params.ctx, {
-    chatCaAttribution: params.chatCaAttribution,
-  });
+async function buildLiveScanCard(
+  scan: LiveTokenAnalytics,
+  ctx: BotCommandContext,
+  initialScan?: ScanInitialSnapshot,
+) {
+  const [firstCallPerformance, fields] = await Promise.all([
+    getFirstCallerPerformanceForMintInGuild(scan, resolveGroupId(ctx), ctx),
+    scanFieldsForAudience(ctx),
+  ]);
+
+  return buildCanonicalScanCard(
+    scan,
+    {
+      firstCallPerformance: firstCallPerformance ?? undefined,
+    },
+    initialScan,
+    fields,
+  );
+}
+
+// Viewing an existing card must never create a call or trigger trading signals.
+export async function refreshLiveScanCard(mint: string, ctx: BotCommandContext) {
+  const { scan, initialScan } = await loadLiveScan(mint, resolveGroupId(ctx));
+  if (initialScan) {
+    await saveTokenScanSnapshot(scan, ctx, "refresh");
+  }
+  return { scan, scanCard: await buildLiveScanCard(scan, ctx, initialScan) };
+}
+
+export async function recordLiveScanAndCall(params: {
+  mint: string;
+  ctx: BotCommandContext;
+  chatCaAttribution?: boolean;
+}) {
+  const guildId = resolveGroupId(params.ctx);
+  const { scan, initialScan } = await loadLiveScan(params.mint, guildId);
 
   const caller = await getOrCreateCaller(params.ctx);
   const existingForMint = await db
@@ -980,34 +1036,44 @@ export async function recordLiveScanAndCall(params: {
     )
     .limit(1);
 
-  const [call] = await db
-    .insert(callsTable)
-    .values({
-      callerId: caller.callerId,
-      mint: scan.mint,
-      symbol: scan.symbol,
-      name: scan.name,
-      guildId,
-      channelId: params.ctx.channelId ?? "#alpha-calls",
-      entryPriceUsd: scan.priceUsd,
-      entryMarketCapUsd: scan.marketCapUsd,
-      currentPriceUsd: scan.priceUsd,
-      currentMarketCapUsd: scan.marketCapUsd,
-      athPriceUsd: scan.priceUsd,
-      athMarketCapUsd: scan.marketCapUsd,
-      currentMultiplier: 1,
-      athMultiplier: 1,
-      netReturnPct: 0,
-      isFirstCall: existingForMint.length === 0,
-    })
-    .returning();
+  // Bind the exact entry pool and valuation basis to this call. The two
+  // records share the transaction timestamp, even during concurrent scans.
+  const { call, scanHistoryId } = await db.transaction(async (tx) => {
+    const [call] = await tx
+      .insert(callsTable)
+      .values({
+        callerId: caller.callerId,
+        mint: scan.mint,
+        symbol: scan.symbol,
+        name: scan.name,
+        guildId,
+        channelId: params.ctx.channelId ?? "#alpha-calls",
+        entryPriceUsd: scan.priceUsd,
+        entryMarketCapUsd: scan.marketCapUsd,
+        currentPriceUsd: scan.priceUsd,
+        currentMarketCapUsd: scan.marketCapUsd,
+        athPriceUsd: scan.priceUsd,
+        athMarketCapUsd: scan.marketCapUsd,
+        currentMultiplier: 1,
+        athMultiplier: 1,
+        netReturnPct: 0,
+        isFirstCall: existingForMint.length === 0,
+      })
+      .returning();
 
-  if (call && process.env["PRIVATE_TRADER_WEBHOOK_URL"]) {
+    if (!call) throw new Error("Call was not saved");
+    const scanHistoryId = await saveTokenScanSnapshot(
+      scan, params.ctx, params.chatCaAttribution ? "chat-ca" : "scan", tx, call.id,
+    );
+    return { call, scanHistoryId };
+  });
+
+  if (process.env["PRIVATE_TRADER_WEBHOOK_URL"]) {
     try { await sendNewCallPrivateSignal(call, caller, scan); }
     catch { logger.warn("Private trader signal could not be queued."); }
   }
   const syncResult = await syncCallerEligibility(caller.id);
-  if (call && syncResult.caller.certificationStatus === "certified") {
+  if (syncResult.caller.certificationStatus === "certified") {
     void postMonetizedCallWebhook(
       {
         callId: call.id,
@@ -1021,22 +1087,10 @@ export async function recordLiveScanAndCall(params: {
       { warn: (message) => logger.warn(message) },
     );
   }
-  const firstCallPerformance = await getFirstCallerPerformanceForMintInGuild(
-    scan,
-    guildId,
-    params.ctx,
-  );
-
-  const scanCard = buildCanonicalScanCard(
-    scan,
-    {
-      firstCallPerformance: firstCallPerformance ?? undefined,
-    },
-    initialScan,
-  );
+  const scanCard = await buildLiveScanCard(scan, params.ctx, initialScan);
   const embed = renderScanCardDiscordEmbed(scanCard);
 
-  return { scan, scanCard, embed, call: call!, scanHistoryId };
+  return { scan, scanCard, embed, call, scanHistoryId };
 }
 
 export async function executeDiscordCommand(
@@ -1228,7 +1282,6 @@ export async function executeDiscordCommand(
     const peakLabel =
       historicalPeakMarketCapUsd === null ? "Tracked peak" : "Peak";
 
-    const reachedNewPeak = pnl.currentMultiplier > previousBestMultiplier;
     const observedPeakMarketCapUsd =
       observedPeakMarketCapRows[0]?.marketCapUsd ?? 0;
     const peakMarketCapUsd = Math.max(
@@ -1253,14 +1306,11 @@ export async function executeDiscordCommand(
           currentPriceUsd: scan.priceUsd,
           currentMarketCapUsd: scan.marketCapUsd,
           currentMultiplier: pnl.currentMultiplier,
-          athMultiplier: pnl.athMultiplier,
-          athPriceUsd: reachedNewPeak ? scan.priceUsd : call.athPriceUsd,
-          athMarketCapUsd: Math.max(
-            call.athMarketCapUsd,
-            observedPeakMarketCapUsd,
-            historicalPeakMarketCapUsd ?? 0,
-            scan.marketCapUsd,
-          ),
+          // The chart may show saved scan history. Only the tracker can
+          // promote a past scan after verifying its entry and pool.
+          athMultiplier: sql`greatest(${callsTable.athMultiplier}, ${pnl.athMultiplier})`,
+          athPriceUsd: sql`greatest(${callsTable.athPriceUsd}, ${scan.priceUsd})`,
+          athMarketCapUsd: sql`greatest(${callsTable.athMarketCapUsd}, ${historicalPeakMarketCapUsd ?? 0}, ${scan.marketCapUsd})`,
           netReturnPct: pnl.netReturnPct,
           lastUpdatedAt: new Date(),
         })
@@ -1278,7 +1328,11 @@ export async function executeDiscordCommand(
         await syncCallerEligibility(callGroupCaller.id);
       }
     }
-    await saveTokenScanSnapshot(scan, ctx);
+    await saveTokenScanSnapshot(
+      scan,
+      ctx,
+      guildId.startsWith("telegram:") ? "pnl" : "scan",
+    );
 
     const trackedAge = formatCallAge(Date.now() - trackedAt.getTime());
     const trackingLabel = call ? "Called" : "First scanned";
@@ -1367,7 +1421,7 @@ export async function executeDiscordCommand(
       ...(xShareUrl ? { xShareUrl } : {}),
       embed: {
         title: buildPnlTitle(scan.symbol, peakMarketCapMultiplier, peakLabel),
-        url: scan.links.dexscreener,
+        url: scan.links.chart,
         description: buildPnlDescription({
           trackingLabel,
           entryMarketCapLabel: formatCompactUsd(entryMarketCapUsd),
@@ -1673,6 +1727,15 @@ export function createDiscordScanActionRows(
 }
 
 export const SLASH_COMMANDS = [
+  new SlashCommandBuilder()
+    .setName("display")
+    .setDescription("Choose scan fields for your DMs or a server you own")
+    .addStringOption((opt) =>
+      opt.setName("scope").setDescription("Whose scan cards to edit").addChoices(
+        { name: "My DMs", value: "me" },
+        { name: "This server (owner only)", value: "server" },
+      ),
+    ),
   new SlashCommandBuilder()
     .setName("scan")
     .setDescription("Scan a token; counts as caller activity unless dismissed")
@@ -2005,13 +2068,25 @@ export async function startDiscordBotIfConfigured(): Promise<void> {
     });
 
     client.on("interactionCreate", async (interaction) => {
-      if (interaction.isChatInputCommand()) {
-        await handleSlashInteraction(interaction);
-      } else if (interaction.isButton()) {
-        if (await handleSupportTicketButton(interaction)) return;
-        await handleScanButton(interaction);
-      } else if (interaction.isModalSubmit()) {
-        await handleThesisModalSubmit(interaction);
+      try {
+        if (interaction.isChatInputCommand()) {
+          await handleSlashInteraction(interaction);
+        } else if (
+          (interaction.isStringSelectMenu() || interaction.isButton()) &&
+          interaction.customId.startsWith("display:")
+        ) {
+          await handleDisplayChange(interaction);
+        } else if (interaction.isButton()) {
+          if (await handleSupportTicketButton(interaction)) return;
+          await handleScanButton(interaction);
+        } else if (interaction.isModalSubmit()) {
+          await handleThesisModalSubmit(interaction);
+        }
+      } catch (error) {
+        // A duplicate or expired interaction during a rolling deploy must not
+        // terminate the scanner. Never log request bodies or interaction tokens.
+        const code = (error as { code?: unknown })?.code;
+        logger.warn({ code: typeof code === "number" ? code : undefined }, "Discord interaction failed");
       }
     });
 
@@ -2100,6 +2175,97 @@ export async function startDiscordBotIfConfigured(): Promise<void> {
   }
 }
 
+// Server display rights do not grant dashboard access. A menu can outlive a
+// change of ownership, so check Discord again before each write.
+async function ownsDisplayServer(
+  interaction: ButtonInteraction | StringSelectMenuInteraction | ChatInputCommandInteraction,
+): Promise<boolean> {
+  const { guildId, guild, client, user } = interaction;
+  if (!guildId || guild?.id !== guildId || guild.ownerId !== user.id) return false;
+  const current = await client.guilds.fetch({ guild: guildId, force: true, withCounts: false });
+  return current.id === guildId && current.ownerId === user.id;
+}
+
+function displayMenu(userId: string, fields: string[], guildId: string | null, notice = "") {
+  const target = guildId ? `${userId}:guild:${guildId}` : userId;
+  const menu = new StringSelectMenuBuilder()
+    .setCustomId(`display:fields:${target}`)
+    .setPlaceholder(guildId ? "Choose fields for this server" : "Choose fields for DM scans")
+    .setMinValues(0)
+    .setMaxValues(SCAN_FIELDS.length)
+    .setOptions(SCAN_FIELDS.map(({ id, label, group }) => ({
+      label,
+      value: id,
+      description: group,
+      default: fields.includes(id),
+    })));
+  const reset = new ButtonBuilder()
+    .setCustomId(`display:reset:${target}`)
+    .setLabel("Reset to defaults")
+    .setStyle(ButtonStyle.Secondary);
+  return {
+    content: [
+      guildId ? "**This server’s scan cards**" : "**Your DM scan cards**",
+      guildId
+        ? "Changes save automatically for everyone on new and refreshed scans in this server."
+        : "Changes save automatically and only affect your DMs.",
+      "Clear all to keep just the token, warnings, risk rating and first caller.",
+      `${fields.length} of ${SCAN_FIELDS.length} optional fields selected. ${notice}`.trim(),
+    ].join("\n"),
+    components: [
+      new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(menu),
+      new ActionRowBuilder<ButtonBuilder>().addComponents(reset),
+    ],
+  };
+}
+
+async function handleDisplayChange(
+  interaction: ButtonInteraction | StringSelectMenuInteraction,
+) {
+  const userId = interaction.user.id;
+  const { message, client, applicationId } = interaction;
+  const selecting = interaction.isStringSelectMenu();
+  const personalId = selecting ? `display:fields:${userId}` : `display:reset:${userId}`;
+  const guildId = interaction.guildId && interaction.customId === `${personalId}:guild:${interaction.guildId}`
+    ? interaction.guildId
+    : null;
+  if (
+    applicationId !== client.application.id ||
+    message.applicationId !== applicationId ||
+    message.author.id !== client.user.id ||
+    message.interactionMetadata?.user.id !== userId ||
+    (interaction.guildId && !message.flags.has(MessageFlags.Ephemeral)) ||
+    (!guildId && interaction.customId !== personalId) ||
+    (selecting && !isScanFieldList(interaction.values))
+  ) {
+    await interaction.reply({
+      content: "Open your own settings with /display.",
+      flags: MessageFlags.Ephemeral,
+    });
+    return;
+  }
+
+  await interaction.deferUpdate();
+  try {
+    if (guildId && !(await ownsDisplayServer(interaction))) {
+      await interaction.editReply({ content: "Only the current server owner can edit these cards.", components: [] });
+      return;
+    }
+    const scope = guildId ? `guild:${guildId}` : `discord:${userId}`;
+    const { fields } = selecting
+      ? await saveScanDisplayPreference(scope, interaction.values)
+      : await resetScanDisplayPreference(scope);
+    await interaction.editReply(
+      displayMenu(userId, fields, guildId, selecting ? "Saved." : "Defaults restored."),
+    );
+  } catch {
+    await interaction.followUp({
+      content: "Could not confirm your settings. Reopen /display to check and try again.",
+      flags: MessageFlags.Ephemeral,
+    });
+  }
+}
+
 async function handleSlashInteraction(
   interaction: ChatInputCommandInteraction,
 ) {
@@ -2112,9 +2278,28 @@ async function handleSlashInteraction(
     await handleTicketCommand(interaction);
     return;
   }
-  await interaction.deferReply(
-    isPrivateSlashCommand(cmd) ? { flags: MessageFlags.Ephemeral } : {},
-  );
+  if (cmd === "display") {
+    if (interaction.applicationId !== interaction.client.application.id) return;
+    await interaction.deferReply(interaction.guildId ? { flags: MessageFlags.Ephemeral } : {});
+    try {
+      const userId = interaction.user.id;
+      const server = interaction.options.getString("scope") === "server";
+      if (server && !(await ownsDisplayServer(interaction))) {
+        await interaction.editReply({ content: "Use this option inside a server you own." });
+        return;
+      }
+      const guildId = server ? interaction.guildId : null;
+      const { fields } = await getScanDisplayPreference(guildId ? `guild:${guildId}` : `discord:${userId}`);
+      await interaction.editReply(displayMenu(userId, fields, guildId));
+    } catch {
+      await interaction.editReply({
+        content: "Could not load your scan settings. Try /display again shortly.",
+      });
+    }
+    return;
+  }
+  const ephemeral = isPrivateSlashCommand(cmd);
+  await interaction.deferReply(ephemeral ? { flags: MessageFlags.Ephemeral } : {});
   const arg =
     interaction.options.getString("mint") ||
     interaction.options.getString("timeframe") ||
@@ -2124,6 +2309,7 @@ async function handleSlashInteraction(
 
   try {
     const res = await executeDiscordCommand(`/${cmd} ${arg}`.trim(), {
+      ephemeral,
       discordUserId: interaction.user.id,
       username: interaction.user.username,
       displayName: interaction.user.displayName,
@@ -2346,9 +2532,11 @@ async function handleScanButton(interaction: ButtonInteraction): Promise<void> {
     try {
       const refreshGuildId =
         interaction.guildId ?? `discord-dm:${interaction.user.id}`;
+      const ephemeral = interaction.message.flags.has(MessageFlags.Ephemeral);
       const result = await recordLiveScanAndCall({
         mint,
         ctx: {
+          ephemeral,
           discordUserId: interaction.user.id,
           username: interaction.user.username,
           displayName: interaction.user.displayName,
@@ -2363,6 +2551,7 @@ async function handleScanButton(interaction: ButtonInteraction): Promise<void> {
           scan: result.scan,
           callId: result.call.id,
           guildId: refreshGuildId,
+          ephemeral,
         }),
       );
       await db
@@ -2713,6 +2902,7 @@ export async function buildScanCardMessage(params: {
   scan: LiveTokenAnalytics;
   callId?: number;
   guildId?: string;
+  ephemeral?: boolean;
 }): Promise<{
   components: [ReturnType<typeof buildScanCardContainer>];
   flags: number;
@@ -2739,7 +2929,9 @@ export async function buildScanCardMessage(params: {
         theses,
       }),
     ],
-    flags: SCAN_CARD_FLAGS,
+    flags: params.ephemeral
+      ? SCAN_CARD_FLAGS | MessageFlags.Ephemeral
+      : SCAN_CARD_FLAGS,
   };
 }
 

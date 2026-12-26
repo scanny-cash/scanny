@@ -1,3 +1,4 @@
+import { solUsd } from "./marketData";
 /**
  * Read-Only Trading Wallet Watcher
  * ================================
@@ -209,22 +210,7 @@ async function getSolPriceUsd(): Promise<number | null> {
     return cachedSolPrice.priceUsd;
   }
   try {
-    const response = await fetch(
-      `https://api.dexscreener.com/latest/dex/tokens/${WSOL_MINT}`,
-      { signal: AbortSignal.timeout(10_000) },
-    );
-    if (!response.ok) return cachedSolPrice?.priceUsd ?? null;
-    const payload = (await response.json()) as {
-      pairs?: Array<{
-        chainId?: string;
-        priceUsd?: string;
-        liquidity?: { usd?: number };
-      }>;
-    };
-    const bestPair = (payload.pairs ?? [])
-      .filter((p) => p.chainId === "solana" && Number(p.priceUsd) > 0)
-      .sort((a, b) => (b.liquidity?.usd ?? 0) - (a.liquidity?.usd ?? 0))[0];
-    const price = Number(bestPair?.priceUsd);
+    const price = await solUsd();
     if (Number.isFinite(price) && price > 0) {
       cachedSolPrice = { priceUsd: price, fetchedAt: Date.now() };
       return price;
@@ -232,7 +218,7 @@ async function getSolPriceUsd(): Promise<number | null> {
   } catch (err) {
     logger.warn({ err }, "Failed to refresh SOL/USD price for wallet watcher");
   }
-  return cachedSolPrice?.priceUsd ?? null;
+  return null;
 }
 
 function extractAccountKeys(tx: RpcSwapTransaction): string[] {

@@ -33,7 +33,7 @@ function probeConfig(
   return {
     enabled: true,
     explicitlyApproved: true,
-    provider: "dexScreener",
+    provider: "geckoTerminal",
     mint,
     requestsPerSecond: 100,
     approvedMaxRequestsPerSecond: 100,
@@ -64,10 +64,10 @@ describe("provider capacity simulation", () => {
       expect(report.scheduledScans).toBe(2);
       expect(report.completedScans).toBe(2);
       expect(report.providerRequests).toEqual({
-        dexScreener: 2,
+        geckoTerminal: 4,
         rugCheck: 2,
         solanaRpc: 4,
-        solanaTracker: 4,
+        solanaTracker: 0,
       });
       expect(report.providerRateLimits.rugCheck).toBe(1);
       expect(report.providerFailures.rugCheck).toBe(1);

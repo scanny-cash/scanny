@@ -1,5 +1,6 @@
+import { quotesFor, scanLinks } from "./marketData";
 import { recordOperationSignal } from "./operationsHealth";
-import { fetchWebacyScanMetrics } from "./webacyMetrics";
+import { fetchWebacyScanMetrics, type WebacyDisplayMetrics } from "./webacyMetrics";
 import {
   buildCanonicalScanCard,
   renderScanCardDiscordEmbed,
@@ -39,7 +40,6 @@ export interface LiveTokenAnalytics {
   freezeAuthorityRevoked: boolean | null;
   lpBurnedPct: number | null;
   deployerAddress?: string | null;
-  dexScreenerPaid?: boolean | null;
   totalEffectiveFeePct?: number | null;
   isPumpFun: boolean;
   pairCreatedAt: string | null;
@@ -53,7 +53,7 @@ export interface LiveTokenAnalytics {
   imageUrl: string | null;
   fallbackImageUrl?: string | null;
   links: {
-    dexscreener: string;
+    chart: string;
     birdeye: string;
     solscan: string;
     rugcheck: string;
@@ -63,11 +63,13 @@ export interface LiveTokenAnalytics {
     twitter?: string;
     telegram?: string;
   };
+  marketCapBasis?: "market_cap" | "fdv" | "unknown";
+  quoteRequestedAtMs?: number;
   dataSources: string[];
   fetchedAt: string;
 }
 
-export interface SolanaTrackerMetrics {
+export interface SolanaTrackerMetrics extends Partial<WebacyDisplayMetrics> {
   pumpCurvePct: number | null;
   holderCount: number | null;
   topHolderPercentages: number[];
@@ -86,7 +88,6 @@ export interface SolanaTrackerMetrics {
   };
   devPercentage: number | null;
   sniperConfidence?: number | null;
-  dexScreenerPaid?: boolean | null;
   deployerAddress?: string | null;
   devLaunched24Hours?: number | null;
   buySellTaxes?: {
@@ -179,7 +180,7 @@ async function fetchJsonWithTimeout<T>(
   url: string,
   options: RequestInit = {},
   timeoutMs = 5500,
-  signalId?: "dexScreener" | "rugCheck",
+  signalId?: "rugCheck",
   fetchImpl: typeof fetch = fetch,
 ): Promise<T | null> {
   const controller = new AbortController();
@@ -207,30 +208,6 @@ async function fetchJsonWithTimeout<T>(
   } finally {
     clearTimeout(timer);
   }
-}
-
-interface DexScreenerPair {
-  chainId: string;
-  dexId?: string;
-  url?: string;
-  pairAddress?: string;
-  baseToken?: { address?: string; name?: string; symbol?: string };
-  priceUsd?: string;
-  txns?: {
-    m5?: { buys?: number; sells?: number };
-    h24?: { buys?: number; sells?: number };
-  };
-  volume?: { m5?: number; h1?: number; h6?: number; h24?: number };
-  priceChange?: { m5?: number; h1?: number; h6?: number; h24?: number };
-  liquidity?: { usd?: number };
-  fdv?: number;
-  marketCap?: number;
-  pairCreatedAt?: number;
-  info?: {
-    imageUrl?: string;
-    websites?: Array<{ url?: string }>;
-    socials?: Array<{ type?: string; url?: string }>;
-  };
 }
 
 interface RugCheckSummary {
@@ -396,7 +373,6 @@ function buildSolanaTrackerMetrics(
     },
     devPercentage: finiteNumber(risk?.dev?.percentage),
     sniperConfidence: null,
-    dexScreenerPaid: null,
     deployerAddress: null,
     devLaunched24Hours: null,
     buySellTaxes: {
@@ -541,6 +517,8 @@ export interface LiveScanOptions {
   /** @deprecated Tracker scan path removed; use webacyApiKey. */
   solanaTrackerApiKey?: string;
   webacyApiKey?: string;
+  /** Opt in only for initial bot scans, never for price or status polling. */
+  includeWebacyDetails?: boolean;
   fetchImpl?: typeof fetch;
 }
 
@@ -564,7 +542,7 @@ export async function scanSolanaTokenLive(
     process.env["SOLANA_RPC_URL"] ||
     "https://api.mainnet-beta.solana.com";
   const webacyRequest = webacyKey
-    ? fetchWebacyScanMetrics(mint, webacyKey, fetchImpl)
+    ? fetchWebacyScanMetrics(mint, webacyKey, fetchImpl, options.includeWebacyDetails)
     : (recordOperationSignal(
         "webacy",
         false,
@@ -576,24 +554,20 @@ export async function scanSolanaTokenLive(
         mintable: null,
         freezable: null,
         deployerAddress: null,
-        dexScreenerPaid: null,
         totalEffectiveFeePct: null,
         error: "API key not configured",
       }));
 
+  const quoteRequestedAtMs = Date.now();
   const [
-    dexData,
+    markets,
+    links,
     rugData,
     top10RpcPct,
     webacyResult,
   ] = await Promise.all([
-    fetchJsonWithTimeout<{ pairs?: DexScreenerPair[] }>(
-      `https://api.dexscreener.com/latest/dex/tokens/${encodeURIComponent(mint)}`,
-      {},
-      6000,
-      "dexScreener",
-      fetchImpl,
-    ),
+    quotesFor([mint], fetchImpl, "scan"),
+    scanLinks(mint, fetchImpl),
     fetchJsonWithTimeout<RugCheckSummary>(
       `https://api.rugcheck.xyz/v1/tokens/${encodeURIComponent(mint)}/report/summary`,
       {},
@@ -605,33 +579,12 @@ export async function scanSolanaTokenLive(
     webacyRequest,
   ]);
 
-  const solanaPairs = (dexData?.pairs ?? []).filter(
-    (p) => p.chainId === "solana",
-  );
-  if (solanaPairs.length === 0) {
-    throw new Error(
-      `No active Solana liquidity pairs found on DexScreener for mint ${mint}.`,
-    );
-  }
-  dataSources.push("dexscreener");
-
-  // Pick highest liquidity Solana pair
-  solanaPairs.sort(
-    (a, b) => (b.liquidity?.usd ?? 0) - (a.liquidity?.usd ?? 0),
-  );
-  const topPair = solanaPairs[0]!;
-  const oldestPairCreatedAtMs = solanaPairs.reduce(
-    (earliest, pair) =>
-      Number.isFinite(pair.pairCreatedAt) && (pair.pairCreatedAt ?? 0) > 0
-        ? Math.min(earliest, pair.pairCreatedAt!)
-        : earliest,
-    Number.POSITIVE_INFINITY,
-  );
-
-  const priceUsd = Number(topPair.priceUsd ?? 0);
-  const marketCapUsd = Number(topPair.marketCap ?? topPair.fdv ?? 0);
+  const topPair = markets.get(mint);
+  if (!topPair?.liquidityUsd) throw new Error("No priced Solana pool with verified liquidity for " + mint);
+  dataSources.push(topPair.source);
+  const { priceUsd, liquidityUsd } = topPair;
+  const marketCapUsd = topPair.marketCap ?? topPair.fdv ?? 0;
   const fdvUsd = topPair.fdv ?? null;
-  const liquidityUsd = Number(topPair.liquidity?.usd ?? 0);
 
   const riskFlags: string[] = [];
   let riskScore: number | null = null;
@@ -704,10 +657,6 @@ export async function scanSolanaTokenLive(
         : "Token has buy/sell/transfer tax",
     );
   }
-  if (webacyResult.dexScreenerPaid === true) {
-    riskFlags.push("DexScreener paid");
-  }
-
   if (liquidityUsd < 15_000) {
     riskFlags.push(`Low liquidity (${formatCompactUsd(liquidityUsd)})`);
   }
@@ -715,7 +664,7 @@ export async function scanSolanaTokenLive(
   const analyticsWarnings: string[] = [];
   if (!webacyKey) {
     analyticsWarnings.push("Webacy API key is not configured");
-  } else if (!webacyResult.metrics) {
+  } else if (webacyResult.error || !webacyResult.metrics) {
     analyticsWarnings.push(
       `Webacy metrics unavailable (${webacyResult.error ?? "no data"})`,
     );
@@ -725,17 +674,13 @@ export async function scanSolanaTokenLive(
     mint.toLowerCase().endsWith("pump") ||
     (topPair.dexId?.toLowerCase().includes("pump") ?? false);
 
-  const socials = topPair.info?.socials ?? [];
-  const twitter = socials.find((s) => s.type === "twitter")?.url;
-  const telegram = socials.find((s) => s.type === "telegram")?.url;
-  const website = topPair.info?.websites?.[0]?.url;
-
+  const { twitter, telegram, website } = links ?? {};
   const riskLevel = deriveRiskLevel(riskScore, riskFlags, liquidityUsd);
 
   return {
     mint,
-    symbol: topPair.baseToken?.symbol || "UNKNOWN",
-    name: topPair.baseToken?.name || "Unknown Token",
+    symbol: topPair.symbol || "UNKNOWN",
+    name: topPair.name || "Unknown Token",
     pairAddress: topPair.pairAddress ?? null,
     dexId: topPair.dexId ?? null,
     priceUsd,
@@ -758,7 +703,7 @@ export async function scanSolanaTokenLive(
     solanaTrackerMetrics,
     analyticsWarning:
       analyticsWarnings.length > 0
-        ? `⚠️ Solana Tracker ${analyticsWarnings.join("; ")}.`
+        ? `⚠️ ${analyticsWarnings.join("; ")}.`
         : null,
     riskScore,
     riskLevel,
@@ -767,22 +712,18 @@ export async function scanSolanaTokenLive(
     freezeAuthorityRevoked,
     lpBurnedPct,
     deployerAddress: webacyResult.deployerAddress,
-    dexScreenerPaid: webacyResult.dexScreenerPaid,
     totalEffectiveFeePct: webacyResult.totalEffectiveFeePct,
     isPumpFun,
     pairCreatedAt: topPair.pairCreatedAt
       ? new Date(topPair.pairCreatedAt).toISOString()
       : null,
-    oldestPairCreatedAt: Number.isFinite(oldestPairCreatedAtMs)
-      ? new Date(oldestPairCreatedAtMs).toISOString()
-      : null,
+    oldestPairCreatedAt: null,
     tokenCreatedAt: null,
     bondingCurvePool,
-    imageUrl: topPair.info?.imageUrl?.trim() || null,
-    fallbackImageUrl: topPair.info?.imageUrl?.trim() || null,
+    imageUrl: topPair.imageUrl || null,
+    fallbackImageUrl: topPair.imageUrl || null,
     links: {
-      dexscreener:
-        topPair.url || `https://dexscreener.com/solana/${encodeURIComponent(mint)}`,
+      chart: topPair.pairAddress ? `https://www.geckoterminal.com/solana/pools/${topPair.pairAddress}` : `https://www.geckoterminal.com/solana/tokens/${mint}`,
       birdeye: `https://birdeye.so/token/${encodeURIComponent(mint)}?chain=solana`,
       solscan: `https://solscan.io/token/${encodeURIComponent(mint)}`,
       rugcheck: `https://rugcheck.xyz/tokens/${encodeURIComponent(mint)}`,
@@ -793,6 +734,8 @@ export async function scanSolanaTokenLive(
       ...(telegram ? { telegram } : {}),
     },
     dataSources,
+    quoteRequestedAtMs,
+    marketCapBasis: topPair.marketCap ? "market_cap" : topPair.fdv ? "fdv" : "unknown",
     fetchedAt: new Date().toISOString(),
   };
 }

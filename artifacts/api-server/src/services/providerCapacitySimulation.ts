@@ -1,7 +1,7 @@
 import { scanSolanaTokenLive } from "./solanaScanner";
 
 export type CapacityProvider =
-  | "dexScreener"
+  | "geckoTerminal"
   | "rugCheck"
   | "solanaRpc"
   | "solanaTracker";
@@ -55,7 +55,7 @@ export interface ProviderCapacitySimulationReport {
 }
 
 const providerIds: CapacityProvider[] = [
-  "dexScreener",
+  "geckoTerminal",
   "rugCheck",
   "solanaRpc",
   "solanaTracker",
@@ -88,7 +88,7 @@ function createCounters(): Record<CapacityProvider, ProviderCounters> {
     recentRequests: [],
   });
   return {
-    dexScreener: empty(),
+    geckoTerminal: empty(),
     rugCheck: empty(),
     solanaRpc: empty(),
     solanaTracker: empty(),
@@ -116,7 +116,7 @@ function delay(milliseconds: number): Promise<void> {
 }
 
 function asProvider(url: URL): CapacityProvider | null {
-  if (url.hostname === "api.dexscreener.com") return "dexScreener";
+  if (url.hostname === "api.geckoterminal.com") return "geckoTerminal";
   if (url.hostname === "api.rugcheck.xyz") return "rugCheck";
   if (url.hostname === "solana-rpc.provider-simulation.invalid") return "solanaRpc";
   if (url.hostname === "data.solanatracker.io") return "solanaTracker";
@@ -141,27 +141,17 @@ function jsonResponse(body: unknown, status = 200): Response {
 }
 
 function mockProviderPayload(provider: CapacityProvider, url: URL, init?: RequestInit): unknown {
-  if (provider === "dexScreener") {
+  if (provider === "geckoTerminal") {
+    if (url.pathname.endsWith("/info")) return {};
     const mint = url.pathname.split("/").at(-1) || syntheticMint(0);
+    const pool = syntheticMint(9000);
     return {
-      pairs: [
-        {
-          chainId: "solana",
-          dexId: "raydium",
-          url: `https://dexscreener.com/solana/${mint}`,
-          pairAddress: syntheticMint(9000),
-          baseToken: { address: mint, name: "Simulation Token", symbol: "SIM" },
-          priceUsd: "0.001",
-          marketCap: 1_000_000,
-          fdv: 1_200_000,
-          liquidity: { usd: 100_000 },
-          volume: { m5: 1_000, h1: 10_000, h6: 50_000, h24: 100_000 },
-          priceChange: { m5: 1, h1: 2, h6: 4, h24: 8 },
-          txns: { m5: { buys: 12, sells: 5 }, h24: { buys: 300, sells: 170 } },
-          pairCreatedAt: Date.now() - 3_600_000,
-          info: { imageUrl: "https://images.example.invalid/sim.png" },
-        },
-      ],
+      data: [{ id: "solana_" + mint, attributes: { address: mint, symbol: "SIM", name: "Simulation Token",
+        market_cap_usd: "1000000", fdv_usd: "1200000" },
+        relationships: { top_pools: { data: [{ id: "solana_" + pool }] } } }],
+      included: [{ id: "solana_" + pool, attributes: { address: pool,
+        base_token_price_usd: "0.001", reserve_in_usd: "100000", pool_created_at: new Date().toISOString() },
+        relationships: { base_token: { data: { id: "solana_" + mint } }, dex: { data: { id: "raydium" } } } }],
     };
   }
 
@@ -391,6 +381,7 @@ export async function runProviderCapacitySimulation(
       try {
         await scanSolanaTokenLive(event.mint, {
           rpcUrl: mockRpcUrl,
+          webacyApiKey: "",
           solanaTrackerApiKey: config.includeSolanaTracker ? mockTrackerApiKey : "",
           fetchImpl: mockFetch as typeof fetch,
         });

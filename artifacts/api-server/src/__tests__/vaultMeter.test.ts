@@ -26,19 +26,8 @@ function mockVaultApis({
 }) {
   const fetchMock = vi.fn(async (input: string | URL, init?: RequestInit) => {
     const host = new URL(String(input)).hostname;
-    if (host === "dexscreener.com" || host.endsWith(".dexscreener.com")) {
-      return new Response(
-        JSON.stringify({
-          pairs: [
-            {
-              chainId: "solana",
-              priceUsd: String(solPriceUsd),
-              liquidity: { usd: 50_000_000 },
-            },
-          ],
-        }),
-        { status: 200, headers: { "Content-Type": "application/json" } },
-      );
+    if (host === "api.exchange.coinbase.com") {
+      return Response.json({ price: String(solPriceUsd), time: new Date().toISOString() });
     }
 
     const body = JSON.parse(String(init?.body ?? "{}")) as {

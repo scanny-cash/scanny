@@ -210,7 +210,7 @@ export const GetAdminOperationsStatusResponse = zod.object({
   "checkedAt": zod.coerce.date(),
   "processUptimeSeconds": zod.int().min(getAdminOperationsStatusResponseProcessUptimeSecondsMin),
   "systems": zod.array(zod.object({
-  "id": zod.enum(['api', 'database', 'discord', 'telegram', 'solanaRpc', 'dexScreener', 'rugCheck', 'solanaTracker', 'webacy', 'chartData', 'treasuryWatcher', 'cardDelivery']),
+  "id": zod.enum(['api', 'database', 'discord', 'telegram', 'solanaRpc', 'geckoTerminal', 'rugCheck', 'solanaTracker', 'webacy', 'chartData', 'treasuryWatcher', 'cardDelivery']),
   "label": zod.string(),
   "status": zod.enum(['healthy', 'degraded', 'offline', 'stale', 'unknown']),
   "checkedAt": zod.coerce.date().nullable(),

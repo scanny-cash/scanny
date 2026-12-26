@@ -99,7 +99,7 @@ describe("team monetization Discord webhook", () => {
     expect(serialized).toContain("$42.6K");
     expect(serialized).toContain("$18.4K");
     expect(serialized).toContain("75.0% · 12 calls");
-    expect(serialized).toContain("dexscreener.com/solana/");
+    expect(serialized).toContain("geckoterminal.com/solana/tokens/");
     expect(serialized).toContain("axiom.trade/meme/");
     expect(serialized).toContain("photon-sol.tinyastro.io/en/lp/");
     expect(serialized).toContain("trojan.com/terminal?token=");

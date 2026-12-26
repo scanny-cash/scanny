@@ -35,7 +35,7 @@ A Solana Discord and Telegram scanner bot with a live caller feed, caller perfor
 ## Where things live
 
 - `lib/db/src/schema/index.ts` — PostgreSQL tables for callers, scans, calls, theses, certification, legacy vault accounting, and idempotent treasury-payment notifications. Legacy vault tables remain unused; no destructive schema drop was applied.
-- `artifacts/api-server/src/services/solanaScanner.ts` — Live Solana scanner (DexScreener, RugCheck, Solana RPC, Solana Tracker) and Discord embed builder
+- `artifacts/api-server/src/services/solanaScanner.ts` — Live Solana scanner (GeckoTerminal, RugCheck, Solana RPC, Webacy) and Discord embed builder
 - `artifacts/api-server/src/services/certificationEngine.ts` — all-time 10-call / ≥60% hit-rate gate; each hit requires a ≥1.5x market-cap peak from entry
 - `artifacts/api-server/src/services/monetizationCard.ts` and `certificationNotifications.ts` — monetization welcome card and private Discord/Telegram delivery after admin approval
 - `artifacts/api-server/src/services/treasuryPaymentWatcher.ts` — finalized treasury SOL/USDC/USDT transfer monitoring, payout-wallet matching, and retry-safe private earnings-card delivery

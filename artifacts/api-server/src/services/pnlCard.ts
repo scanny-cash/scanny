@@ -73,6 +73,8 @@ const MAX_TOKEN_IMAGE_BYTES = 2_000_000;
 const MAX_TOKEN_IMAGE_REDIRECTS = 3;
 const TOKEN_IMAGE_HOSTS = new Set([
   "arweave.net",
+  "assets.geckoterminal.com",
+  "coin-images.coingecko.com",
   "cf-ipfs.com",
   "dweb.link",
   "gateway.pinata.cloud",
@@ -87,8 +89,6 @@ const TOKEN_IMAGE_HOSTS = new Set([
 
 function isAllowedTokenImageHost(hostname: string): boolean {
   return (
-    hostname === "dexscreener.com" ||
-    hostname.endsWith(".dexscreener.com") ||
     hostname.endsWith(".pump.fun") ||
     hostname.endsWith(".ipfs.dweb.link") ||
     hostname.endsWith(".ipfs.nftstorage.link") ||
@@ -119,13 +119,6 @@ export function normalizeTokenImageUrl(value: string): URL | null {
       !isAllowedTokenImageHost(url.hostname)
     ) {
       return null;
-    }
-    if (
-      (url.hostname === "dexscreener.com" ||
-        url.hostname.endsWith(".dexscreener.com")) &&
-      /^(?:auto|webp|avif)$/i.test(url.searchParams.get("format") ?? "")
-    ) {
-      url.searchParams.set("format", "png");
     }
     return url;
   } catch {

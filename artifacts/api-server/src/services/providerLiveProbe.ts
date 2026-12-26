@@ -1,7 +1,8 @@
+import { marketUrl } from "./geckoMarket";
 import { isValidSolanaAddress } from "./solanaScanner";
 
 export type LiveProbeProvider =
-  | "dexScreener"
+  | "geckoTerminal"
   | "rugCheck"
   | "solanaRpc"
   | "solanaTracker";
@@ -107,10 +108,10 @@ function createRequest(
   index: number,
   environment: ProviderProbeEnvironment,
 ): { url: string; init: RequestInit } {
-  if (provider === "dexScreener") {
+  if (provider === "geckoTerminal") {
     return {
-      url: `https://api.dexscreener.com/latest/dex/tokens/${encodeURIComponent(mint)}`,
-      init: { headers: { Accept: "application/json" } },
+      url: marketUrl([mint]),
+      init: { redirect: "error", headers: { Accept: "application/json" } },
     };
   }
   if (provider === "rugCheck") {

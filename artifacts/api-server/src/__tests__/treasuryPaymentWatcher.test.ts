@@ -322,12 +322,8 @@ it("delivers a finalized payout from the dedicated payer privately and advances 
   } as Awaited<ReturnType<typeof sendManualPayoutCard>>);
   vi.stubEnv("REWARD_PAYOUT_WALLET_ADDRESS", payer);
   vi.stubGlobal("fetch", async (url: string, options: RequestInit) => {
-    if (url.startsWith("https://api.dexscreener.com/"))
-      return Response.json({
-        pairs: [
-          { chainId: "solana", priceUsd: "100", liquidity: { usd: 10000 } },
-        ],
-      });
+    if (url.startsWith("https://api.exchange.coinbase.com/"))
+      return Response.json({ price: String(100), time: new Date().toISOString() });
     const { method, params } = JSON.parse(String(options.body));
     expect(params[1].commitment).toBe("finalized");
     if (method === "getSignaturesForAddress")

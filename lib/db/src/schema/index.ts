@@ -14,6 +14,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 export * from "./cardShareLinks";
+export * from "./scanDisplay";
 
 export const callersTable = pgTable("callers", {
   id: serial("id").primaryKey(),
@@ -679,3 +680,34 @@ export type CallOutcomeSnapshot =
   typeof callOutcomeSnapshotsTable.$inferSelect;
 export type CallPeakObservation =
   typeof callPeakObservationsTable.$inferSelect;
+
+// Read-only market research. No wallet identities or raw transactions.
+export const heliusSwapWindowsTable = pgTable("helius_swap_windows", {
+  id: serial("id").primaryKey(),
+  mint: text("mint").notNull(),
+  startSec: integer("start_sec").notNull(),
+  endSec: integer("end_sec").notNull(),
+  paginationToken: text("pagination_token"),
+  pages: integer("pages").notNull().default(0),
+  transactions: integer("transactions").notNull().default(0),
+  complete: boolean("complete").notNull().default(false),
+  retryAt: timestamp("retry_at").notNull().defaultNow(),
+}, t => [uniqueIndex("helius_window_key").on(t.mint, t.startSec)]);
+
+export const heliusSwapsTable = pgTable("helius_swaps", {
+  id: serial("id").primaryKey(),
+  mint: text("mint").notNull(),
+  blockTime: integer("block_time").notNull(),
+  slot: bigint("slot", { mode: "number" }).notNull(),
+  txIndex: integer("tx_index").notNull(),
+  logIndex: integer("log_index").notNull(),
+  venue: text("venue").notNull(),
+  buy: boolean("buy").notNull(),
+  priceSol: doublePrecision("price_sol").notNull(),
+  quoteLamports: text("quote_lamports").notNull(),
+  baseAtoms: text("base_atoms").notNull(),
+  decimals: integer("decimals").notNull(),
+}, t => [
+  uniqueIndex("helius_swap_key").on(t.mint, t.slot, t.txIndex, t.logIndex),
+  index("helius_swap_time").on(t.mint, t.blockTime),
+]);

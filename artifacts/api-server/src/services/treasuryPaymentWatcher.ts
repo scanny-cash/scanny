@@ -1,3 +1,4 @@
+import { solUsd } from "./marketData";
 import { and, asc, eq, isNotNull, lte } from "drizzle-orm";
 import { db } from "@workspace/db";
 import {
@@ -22,7 +23,6 @@ function rewardPayer(): string | null {
 const watcherId = (address: string) => `mainnet-treasury:${address}`;
 const POLL_INTERVAL_MS = 30_000;
 const SOL_LAMPORTS = 1_000_000_000;
-const SOL_USD_PAIR_TOKEN = "So11111111111111111111111111111111111111112";
 const STABLECOIN_MINTS = new Set([
   "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", // USDC
   "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB", // USDT
@@ -294,34 +294,8 @@ export function parseTreasuryTransfers(
   return [...transfers.values()];
 }
 
-async function getSolPriceUsd(): Promise<number> {
-  const response = await fetch(
-    `https://api.dexscreener.com/latest/dex/tokens/${SOL_USD_PAIR_TOKEN}`,
-    { signal: AbortSignal.timeout(10_000) },
-  );
-  if (!response.ok) {
-    throw new Error(`SOL price source returned HTTP ${response.status}`);
-  }
-  const payload = record(await response.json());
-  const pairs = Array.isArray(payload?.["pairs"]) ? payload["pairs"] : [];
-  const validPairs = pairs
-    .map((pair) => record(pair))
-    .filter(
-      (pair) =>
-        pair?.["chainId"] === "solana" &&
-        Number.isFinite(Number(pair["priceUsd"])) &&
-        Number(record(pair["liquidity"])?.["usd"] ?? 0) > 0,
-    )
-    .sort(
-      (a, b) =>
-        Number(record(b?.["liquidity"])?.["usd"] ?? 0) -
-        Number(record(a?.["liquidity"])?.["usd"] ?? 0),
-    );
-  const price = Number(validPairs[0]?.["priceUsd"]);
-  if (!Number.isFinite(price) || price <= 0) {
-    throw new Error("SOL price source returned no usable price");
-  }
-  return price;
+function getSolPriceUsd(): Promise<number> {
+  return solUsd();
 }
 
 function buildGroupCaller(

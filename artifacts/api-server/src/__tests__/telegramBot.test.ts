@@ -5,6 +5,7 @@ import {
   deliverPrivateCallStatus,
   formatTelegramResult,
   formatTelegramScanResult,
+  handleTelegramCallbackQuery,
   isGroupPayoutWalletCommand,
   normalizeTelegramCommand,
   routePrivateTelegramWalletReply,
@@ -15,8 +16,13 @@ import {
   SCANNY_HELP_TITLE,
 } from "../services/botPresentation";
 import type { LiveTokenAnalytics } from "../services/solanaScanner";
+import * as solanaScanner from "../services/solanaScanner";
 
-vi.mock("@workspace/db", () => ({ db: {} }));
+const query = vi.hoisted(() => vi.fn(async (_sql: string) => ({ rows: [] })));
+vi.mock("@workspace/db", async () => {
+  const { drizzle } = await import("drizzle-orm/pg-proxy");
+  return { db: drizzle(query) };
+});
 
 function makeScan(overrides: Partial<LiveTokenAnalytics> = {}): LiveTokenAnalytics {
   return {
@@ -67,7 +73,7 @@ function makeScan(overrides: Partial<LiveTokenAnalytics> = {}): LiveTokenAnalyti
     imageUrl: "https://image.solanatracker.io/token.png",
     fallbackImageUrl: null,
     links: {
-      dexscreener: "https://dexscreener.com/solana/bonk",
+      chart: "https://www.geckoterminal.com/solana/tokens/bonk",
       birdeye: "https://birdeye.so/token/bonk",
       solscan: "https://solscan.io/token/bonk",
       rugcheck: "https://rugcheck.xyz/tokens/bonk",
@@ -76,11 +82,36 @@ function makeScan(overrides: Partial<LiveTokenAnalytics> = {}): LiveTokenAnalyti
       website: "https://bonk.example",
       twitter: "https://x.com/bonk",
     },
-    dataSources: ["dexscreener"],
+    dataSources: ["geckoterminal"],
     fetchedAt: new Date().toISOString(),
     ...overrides,
   };
 }
+
+describe("Telegram card attribution", () => {
+  it("refreshes a stale card without starting a new history for its viewer", async () => {
+    const scan = makeScan();
+    const request = vi.fn(async () => Response.json({ ok: true, result: { message_id: 2 } }));
+    vi.stubGlobal("fetch", request);
+    const live = vi.spyOn(solanaScanner, "scanSolanaTokenLive").mockResolvedValue(scan);
+    try {
+      await handleTelegramCallbackQuery("offline", {
+        id: "refresh",
+        from: { id: 23, first_name: "Viewer" },
+        message: { chat: { id: -42, type: "group" }, message_id: 1 },
+        data: `refresh:${scan.mint}`,
+      });
+      expect(request).toHaveBeenCalledWith(
+        expect.stringContaining("/sendMessage"),
+        expect.objectContaining({ body: expect.stringContaining(`thesis:m:${scan.mint}`) }),
+      );
+      expect(query.mock.calls.some(([sql]) => /^(insert|update|delete)/i.test(sql))).toBe(false);
+    } finally {
+      live.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+});
 
 describe("Telegram scan formatting", () => {
   it("builds a compact, HTML-formatted scan matching Discord 1:1", () => {
@@ -103,7 +134,7 @@ describe("Telegram scan formatting", () => {
     expect(result.text).toContain("📈 Chart:");
     expect(result.text).toContain("🧰 More:");
     expect(result.text).toContain(
-      '<a href="https://dexscreener.com/solana/bonk">DEX</a>',
+      '<a href="https://www.geckoterminal.com/solana/tokens/bonk">DEX</a>',
     );
     expect(result.text).toContain(
       '<a href="https://photon-sol.tinyastro.io/en/lp/bonk">Photon</a>',
@@ -147,7 +178,7 @@ describe("Telegram scan formatting", () => {
       symbol: "BAD",
       imageUrl: "javascript:alert(1)",
       links: {
-        dexscreener: "https://dexscreener.com/solana/bonk",
+        chart: "https://www.geckoterminal.com/solana/tokens/bonk",
         birdeye: "https://birdeye.so/token/bonk",
         solscan: "https://solscan.io/token/bonk",
         rugcheck: "https://rugcheck.xyz/tokens/bonk",
@@ -231,7 +262,7 @@ describe("Telegram help and status formatting", () => {
       command: "pnl",
       embed: {
         title: "BONK — 2.50x peak",
-        url: "https://dexscreener.com/solana/bonk",
+        url: "https://www.geckoterminal.com/solana/tokens/bonk",
         description: "Tracked call at **$3.8M MC** · **12m ago** by @caller",
         fields: [
           { name: "Current return", value: "**2.10x** · **+110%**" },
@@ -244,7 +275,7 @@ describe("Telegram help and status formatting", () => {
     expect(pnl).toContain("<b>$3.8M MC</b>");
     expect(pnl).toContain("<b>Current return</b>");
     expect(pnl).toContain("<code>DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263</code>");
-    expect(pnl).toContain("https://dexscreener.com/solana/bonk");
+    expect(pnl).toContain("https://www.geckoterminal.com/solana/tokens/bonk");
 
     const status = formatTelegramResult({
       command: "status",

@@ -3,6 +3,7 @@ interface LiveWorkers {
   startTelegram: () => Promise<void>;
   startTreasuryWatcher: () => void;
   startTradingWalletWatcher?: () => void;
+  startSwapTracker?: () => void;
   startCallOutcomeTracker?: () => void;
   startOpenPositionMonitor?: () => void;
   startTradingDailyDigest?: () => void;
@@ -23,6 +24,7 @@ export async function startLiveWorkers(
     workers.startTreasuryWatcher();
     workers.startTradingWalletWatcher?.();
     workers.startCallOutcomeTracker?.();
+    workers.startSwapTracker?.();
     workers.startOpenPositionMonitor?.();
     workers.startTradingDailyDigest?.();
     workers.startSmartMoneyWatcher?.();
