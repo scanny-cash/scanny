@@ -22,10 +22,11 @@ export function alertKinds(input: {
 }): string[] {
   if (input.entryPriceUsd <= 0 || input.currentPriceUsd < 0) return [];
   const multiple = input.currentPriceUsd / input.entryPriceUsd;
-  const peakMultiple = Math.max(multiple, input.peakPriceUsd / input.entryPriceUsd);
+  // The fill is the first observed price, including before the first monitoring tick.
+  const peakPriceUsd = Math.max(input.entryPriceUsd, input.currentPriceUsd, input.peakPriceUsd);
   const kinds: string[] = [];
   for (const rung of [1.5, 2, 3, 5]) if (multiple >= rung) kinds.push(`tp_${rung}x`);
-  if (peakMultiple >= 1.25 && multiple <= peakMultiple * 0.75) kinds.push("trailing_25pct");
+  if (input.currentPriceUsd <= peakPriceUsd * 0.75) kinds.push("trailing_25pct");
   if (input.previousLiquidityUsd !== null && input.previousLiquidityUsd > 0 &&
       input.liquidityUsd < input.previousLiquidityUsd * 0.6) kinds.push("liquidity_drain_40pct");
   return kinds;
