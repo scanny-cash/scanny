@@ -21,6 +21,7 @@ export async function reconcileScanPeaks(windowStart: Date, now: Date, writer: P
       join token_scans e on e.guild_id = c.guild_id and e.mint = c.mint
         and e.scanned_at = c.called_at
         and e.raw_snapshot #>> '{_botContext,entryCallId}' = c.id::text
+        and coalesce(e.raw_snapshot #>> '{_outcomeReview,reason}', '') not in ('retired_pool','conflicting_pools')
         and e.price_usd = c.entry_price_usd and e.market_cap_usd = c.entry_market_cap_usd
       join token_scans s on s.guild_id = c.guild_id and s.mint = c.mint
         and s.scanned_at > c.called_at and s.scanned_at <= c.called_at + interval '24 hours'

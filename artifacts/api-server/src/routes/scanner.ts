@@ -30,6 +30,7 @@ import {
   approveCallerCertification,
   approveOneTimeCertificationException,
   evaluateCallerCertification,
+  scoredCallFields,
   getFullLeaderboard,
   revokeCallerCertification,
   syncCallerEligibility,
@@ -128,7 +129,7 @@ router.get("/callers/:id", requireAdminRole("team"), async (req, res, next) => {
 
     const [calls, auditLog] = await Promise.all([
       db
-        .select()
+        .select(scoredCallFields)
         .from(callsTable)
         .where(
           and(

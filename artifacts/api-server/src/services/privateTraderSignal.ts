@@ -1,6 +1,7 @@
+import { invalidEntry } from "./entryReview";
 /** Read-only Scanny decision snapshot delivered to an independently operated private service. */
 import { createHmac } from "node:crypto";
-import { and, asc, eq, gte, inArray, lt, lte } from "drizzle-orm";
+import { and, asc, eq, gt, gte, inArray, isNotNull, lt, lte, not } from "drizzle-orm";
 import { db } from "@workspace/db";
 import { callOutcomeSnapshotsTable, callPeakObservationsTable, callsTable, callThesesTable,
   privateTraderSignalOutboxTable, type Call } from "@workspace/db/schema";
@@ -20,7 +21,7 @@ export interface PriorCallerStats {
 
 export function calculatePriorCallerStats(input: {
   at: Date;
-  history: Array<Pick<Call, "id" | "calledAt">>;
+  history: Array<Pick<Call, "id" | "calledAt"> & { entryPriceUsd?: number }>;
   snapshots: Array<{ callId: number; capturedAt: Date; athMultipleSoFar: number | null }>;
   peaks?: Array<{ callId: number; observedAt: Date; athMultiplier: number }>;
   multiCallerCount1h: number;
@@ -28,15 +29,22 @@ export function calculatePriorCallerStats(input: {
   const atMs = input.at.getTime();
   const recentMs = atMs - 7 * 86400_000;
   const latestAth = new Map<number, number>();
+  const priced = new Set<number>();
+  const starts = new Map(input.history.map(call => [call.id, call.calledAt.getTime()]));
   for (const snap of input.snapshots) {
     if (snap.capturedAt.getTime() > atMs) continue;
+    const start = starts.get(snap.callId);
+    if (start === undefined || snap.capturedAt.getTime() <= start) continue;
+    if (snap.capturedAt.getTime() <= start + 86_400_000) priced.add(snap.callId);
     latestAth.set(snap.callId, Math.max(latestAth.get(snap.callId) ?? 1, snap.athMultipleSoFar ?? 1));
   }
   for (const peak of input.peaks ?? []) {
     if (peak.observedAt.getTime() > atMs) continue;
     latestAth.set(peak.callId, Math.max(latestAth.get(peak.callId) ?? 1, peak.athMultiplier));
   }
-  const previous = input.history.filter((call) => call.calledAt.getTime() < atMs);
+  const previous = input.history.filter((call) =>
+    call.calledAt.getTime() < atMs && (call.entryPriceUsd === undefined || call.entryPriceUsd > 0) &&
+    (atMs - call.calledAt.getTime() < 86_400_000 || priced.has(call.id) || (latestAth.get(call.id) ?? 1) >= 1.5));
   const hits = previous.filter((call) => (latestAth.get(call.id) ?? 1) >= 1.5).length;
   const recent = previous.filter((call) => call.calledAt.getTime() >= recentMs);
   const recentHits = recent.filter((call) => (latestAth.get(call.id) ?? 1) >= 1.5).length;
@@ -53,15 +61,17 @@ export function calculatePriorCallerStats(input: {
 }
 
 export async function loadPriorCallerStats(call: Call): Promise<PriorCallerStats> {
-  const history = await db.select({ id: callsTable.id, calledAt: callsTable.calledAt })
+  const history = await db.select({ id: callsTable.id, calledAt: callsTable.calledAt, entryPriceUsd: callsTable.entryPriceUsd })
     .from(callsTable)
-    .where(and(eq(callsTable.callerId, call.callerId), eq(callsTable.guildId, call.guildId), lt(callsTable.calledAt, call.calledAt)));
+    .where(and(eq(callsTable.callerId, call.callerId), eq(callsTable.guildId, call.guildId), lt(callsTable.calledAt, call.calledAt), not(invalidEntry)));
   const [snapshots, peaks] = history.length
     ? await Promise.all([
       db.select({ callId: callOutcomeSnapshotsTable.callId, capturedAt: callOutcomeSnapshotsTable.capturedAt,
         athMultipleSoFar: callOutcomeSnapshotsTable.athMultipleSoFar })
       .from(callOutcomeSnapshotsTable)
-      .where(and(inArray(callOutcomeSnapshotsTable.callId, history.map((item) => item.id)), lte(callOutcomeSnapshotsTable.capturedAt, call.calledAt))),
+      .where(and(inArray(callOutcomeSnapshotsTable.callId, history.map((item) => item.id)), lte(callOutcomeSnapshotsTable.capturedAt, call.calledAt),
+        gt(callOutcomeSnapshotsTable.priceUsd, 0), gt(callOutcomeSnapshotsTable.liquidityUsd, 0),
+        isNotNull(callOutcomeSnapshotsTable.returnMultiple), eq(callOutcomeSnapshotsTable.pairDead, false))),
       db.select({ callId: callPeakObservationsTable.callId, observedAt: callPeakObservationsTable.observedAt,
         athMultiplier: callPeakObservationsTable.athMultiplier }).from(callPeakObservationsTable)
         .where(and(inArray(callPeakObservationsTable.callId, history.map((item) => item.id)),

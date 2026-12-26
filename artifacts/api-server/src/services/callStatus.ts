@@ -14,6 +14,7 @@ import {
   CERTIFICATION_RULES,
   callPeakMultiplier,
   isNetPositiveCall,
+  isUnverifiedCall,
   type CallMetricInput,
   type CallerCertificationEvaluation,
 } from "./certificationEngine";
@@ -35,7 +36,7 @@ export interface CallStatusCallInput extends CallMetricInput {
   calledAt: Date;
 }
 
-export type CallStatusOutcome = "win" | "tracking" | "miss";
+export type CallStatusOutcome = "win" | "tracking" | "miss" | "unverified";
 
 export interface CallStatusCallLine {
   symbol: string;
@@ -85,6 +86,8 @@ export interface CallStatusSummary {
   recentWins: number;
   /** Recent calls young enough that the tracker can still turn them into wins. */
   recentTracking: number;
+  recentUnverified: number;
+  unverifiedCalls: number;
   recentWinRatePct: number;
 }
 
@@ -136,6 +139,7 @@ export function summarizeCallStatus(input: {
   standing?: RewardStanding | null;
   evaluation: Pick<
     CallerCertificationEvaluation,
+    | "unverifiedCallsCount"
     | "totalCallsCount"
     | "positiveCallsCount"
     | "hitRatePct"
@@ -158,7 +162,9 @@ export function summarizeCallStatus(input: {
       const won = isNetPositiveCall(call);
       return {
         symbol: call.symbol,
-        outcome: won
+        outcome: isUnverifiedCall(call, nowMs, input.liveTrackingWindowMs)
+          ? "unverified"
+          : won
           ? "win"
           : ageMs < input.liveTrackingWindowMs
             ? "tracking"
@@ -169,6 +175,7 @@ export function summarizeCallStatus(input: {
       };
     });
   const recentWins = recent.filter((call) => call.outcome === "win").length;
+  const recentUnverified = recent.filter(call => call.outcome === "unverified").length;
   const { evaluation } = input;
 
   return {
@@ -194,7 +201,9 @@ export function summarizeCallStatus(input: {
     recent,
     recentWins,
     recentTracking: recent.filter((call) => call.outcome === "tracking").length,
-    recentWinRatePct: winRatePct(recentWins, recent.length),
+    recentUnverified,
+    unverifiedCalls: evaluation.unverifiedCallsCount ?? 0,
+    recentWinRatePct: winRatePct(recentWins, recent.length - recentUnverified),
   };
 }
 
@@ -233,9 +242,13 @@ const OUTCOME_MARKS: Record<CallStatusOutcome, string> = {
   win: "✅",
   tracking: "⏳",
   miss: "❌",
+  unverified: "⚪",
 };
 
 export function formatCallStatusLine(call: CallStatusCallLine): string {
+  if (call.outcome === "unverified") {
+    return `⚪ **$${displaySymbol(call.symbol)}** · Unverified · ${formatShortAge(call.ageMs)}`;
+  }
   return `${OUTCOME_MARKS[call.outcome]} **$${displaySymbol(call.symbol)}** · ${safeMultiplier(call.peakMultiplier)} peak · now ${safeMultiplier(call.currentMultiplier)} · ${formatShortAge(call.ageMs)}`;
 }
 
@@ -323,7 +336,9 @@ export function buildCallStatusEmbed(input: {
   const recentSummary =
     summary.recent.length === 0
       ? "No calls yet. Paste a Solana CA or use `/scan <mint>` to make your first call."
-      : `**${plural(summary.recentWins, "win")} in ${plural(summary.recent.length, "call")}** · **${formatPct(summary.recentWinRatePct)}** win rate${
+      : summary.recentUnverified === summary.recent.length
+        ? "No verified results yet."
+        : `**${plural(summary.recentWins, "win")} in ${plural(summary.recent.length - summary.recentUnverified, "call")}** · **${formatPct(summary.recentWinRatePct)}** win rate${
           summary.recentTracking > 0
             ? ` · ${summary.recentTracking} still tracking`
             : ""
@@ -340,6 +355,7 @@ export function buildCallStatusEmbed(input: {
         value: [
           `${check(summary.meetsCallCount)} Calls: **${summary.totalCalls} / ${CERTIFICATION_RULES.MIN_QUALIFYING_CALLS}**`,
           `${check(summary.meetsWinRate)} Win rate: **${formatPct(summary.allTimeWinRatePct)}** of ${CERTIFICATION_RULES.MIN_HIT_RATE_PCT}% needed (${summary.totalWins} of ${plural(summary.totalCalls, "call")} won)`,
+          ...(summary.unverifiedCalls ? [`⚪ Unverified calls excluded · ${summary.unverifiedCalls}`] : []),
         ].join("\n"),
         inline: false,
       },
@@ -352,7 +368,7 @@ export function buildCallStatusEmbed(input: {
         inline: false,
       },
     ],
-    footerText: `A win is a call whose market cap peaked at ${minMultiplier}x or more after you called it. Certification counts every call you made here. Only accepted trades affect points.`,
+    footerText: `A win is a call whose market cap peaked at ${minMultiplier}x or more after you called it. Unverified calls do not affect your win rate or qualification. Only accepted trades affect points.`,
     timestamp: (input.now ?? new Date()).toISOString(),
   };
 }

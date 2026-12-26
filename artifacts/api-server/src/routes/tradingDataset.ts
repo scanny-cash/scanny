@@ -85,6 +85,7 @@ router.get(
             count: sql<number>`count(*)::int`,
           })
           .from(callOutcomeSnapshotsTable)
+          .where(sql`price_usd > 0 and liquidity_usd > 0 and return_multiple is not null`)
           .groupBy(callOutcomeSnapshotsTable.horizon),
         getAllWalletPositions(),
       ]);

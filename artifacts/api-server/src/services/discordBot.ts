@@ -1,3 +1,4 @@
+import { invalidEntry } from "./entryReview";
 import {
   ActionRowBuilder,
   ButtonBuilder,
@@ -46,7 +47,7 @@ import {
   type LiveTokenAnalytics,
   type ScannerEmbedPayload,
 } from "./solanaScanner";
-import { syncCallerEligibility } from "./certificationEngine";
+import { syncCallerEligibility, scoredCallFields } from "./certificationEngine";
 import {
   TICKET_COMMAND_NAME,
   TICKET_PANEL_COMMAND,
@@ -540,6 +541,7 @@ async function getFirstPnlCallForMint(mint: string, guildId: string) {
       entryPriceUsd: callsTable.entryPriceUsd,
       entryMarketCapUsd: callsTable.entryMarketCapUsd,
       athPriceUsd: callsTable.athPriceUsd,
+      invalidEntry: invalidEntry.as("invalid_entry"),
       athMultiplier: callsTable.athMultiplier,
       athMarketCapUsd: callsTable.athMarketCapUsd,
       calledAt: callsTable.calledAt,
@@ -808,7 +810,7 @@ async function getFirstCallPerformanceForMintInGuild(
   ctx: BotCommandContext,
 ): Promise<CallPerformanceLine | null> {
   const [call] = await db
-    .select()
+    .select(scoredCallFields)
     .from(callsTable)
     .where(
       and(
@@ -818,7 +820,7 @@ async function getFirstCallPerformanceForMintInGuild(
     )
     .orderBy(asc(callsTable.calledAt), asc(callsTable.id))
     .limit(1);
-  if (!call) return null;
+  if (!call || call.invalidEntry) return null;
 
   const [peakScan] = await db
     .select({
@@ -1200,6 +1202,13 @@ export async function executeDiscordCommand(
       getFirstPnlChatCaForMint(selectedMint, guildId),
       getFirstPnlScanForMint(selectedMint, guildId),
     ]);
+    if (firstCall?.invalidEntry) {
+      return {
+        command: "pnl",
+        content: "Unverified entry. The original scan has no valid starting price for this call, so its return is excluded.",
+        data: { mint: selectedMint, refreshed: false, unverified: true },
+      };
+    }
     const chatCaWasFirst =
       firstChatCa !== null &&
       (!firstCall || firstChatCa.occurredAt < firstCall.calledAt);
@@ -1590,7 +1599,7 @@ export async function executeDiscordCommand(
       (await getOrCreateCaller(ctx)).id,
     );
     const recentCalls = await db
-      .select()
+      .select(scoredCallFields)
       .from(callsTable)
       .where(
         and(

@@ -1,3 +1,4 @@
+import { invalidEntry } from "./entryReview";
 import { db } from "@workspace/db";
 import {
   callerGroupProfilesTable,
@@ -6,7 +7,7 @@ import {
   certificationAuditLogTable,
   type Call,
 } from "@workspace/db/schema";
-import { and, desc, eq, inArray, ne } from "drizzle-orm";
+import { and, desc, eq, inArray, ne, sql, getTableColumns } from "drizzle-orm";
 import {
   getGroupCallerByProfileId,
   getOrCreateCallerGroupProfile,
@@ -23,7 +24,28 @@ export function canApproveCertificationException(status: string): boolean {
   return ["unqualified", "eligible", "revoked"].includes(status);
 }
 
+export const CALL_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+// Use the existing unique (call_id, horizon) index. Old, unpriced poll
+// attempts must not turn a gap in coverage into a losing call.
+export const scoredCallFields = {
+  ...getTableColumns(callsTable),
+  invalidEntry: invalidEntry.as("invalid_entry"),
+  hasPricedCheckpoint: sql<boolean>`exists (
+    select 1 from call_outcome_snapshots s
+    where s.call_id = "calls"."id" and s.mint = "calls"."mint"
+      and s.price_usd > 0 and s.liquidity_usd > 0 and s.return_multiple is not null
+      and s.captured_at >= s.target_at and s.pair_dead = false
+      and s.captured_at > "calls"."called_at"
+      and s.captured_at <= "calls"."called_at" + interval '24 hours'
+  )`.as("has_priced_checkpoint"),
+};
+
 export interface CallMetricInput {
+  invalidEntry?: boolean;
+  entryPriceUsd?: number;
+  calledAt?: Date;
+  hasPricedCheckpoint?: boolean;
   id?: number;
   netReturnPct: number;
   currentMultiplier: number;
@@ -59,7 +81,16 @@ export function isNetPositiveCall(call: CallPeakInput): boolean {
   );
 }
 
+export function isUnverifiedCall(call: CallMetricInput, nowMs: number, windowMs = CALL_WINDOW_MS) {
+  if (call.invalidEntry) return true;
+  if (call.entryPriceUsd !== undefined &&
+      (!Number.isFinite(call.entryPriceUsd) || call.entryPriceUsd <= 0)) return true;
+  return call.hasPricedCheckpoint === false && call.calledAt !== undefined &&
+    nowMs - call.calledAt.getTime() >= windowMs && !isNetPositiveCall(call);
+}
+
 export interface CallerCertificationEvaluation {
+  unverifiedCallsCount?: number;
   totalCallsCount: number;
   positiveCallsCount: number;
   hitRatePct: number;
@@ -75,8 +106,10 @@ export interface CallerCertificationEvaluation {
 }
 
 export function evaluateCallerCertification(
-  calls: CallMetricInput[],
+  history: CallMetricInput[],
+  nowMs = Date.now(),
 ): CallerCertificationEvaluation {
+  const calls = history.filter(call => !isUnverifiedCall(call, nowMs));
   const totalCallsCount = calls.length;
   const positiveCallsCount = calls.filter(isNetPositiveCall).length;
 
@@ -136,6 +169,7 @@ export function evaluateCallerCertification(
   }
 
   return {
+    unverifiedCallsCount: history.length - totalCallsCount,
     totalCallsCount,
     positiveCallsCount,
     hitRatePct,
@@ -191,11 +225,9 @@ export function buildLeaderboard(
         !options.certifiedOnly || caller.certificationStatus === "certified",
     )
     .map(({ caller, calls }) => {
-      const certification = evaluateCallerCertification(calls);
-      const scopedCalls =
-        cutoffMs > 0
-          ? calls.filter((c) => new Date(c.calledAt).getTime() >= cutoffMs)
-          : calls;
+      const certification = evaluateCallerCertification(calls, now.getTime());
+      const scopedCalls = calls.filter((c) =>
+        c.calledAt.getTime() >= cutoffMs && !isUnverifiedCall(c, now.getTime()));
 
       const totalCalls = scopedCalls.length;
       const positive = scopedCalls.filter(isNetPositiveCall).length;
@@ -282,7 +314,7 @@ export async function syncCallerEligibility(
   if (!caller) throw new Error(`Caller group profile ${groupProfileId} not found`);
 
   const calls = await db
-    .select()
+    .select(scoredCallFields)
     .from(callsTable)
     .where(
       and(
@@ -475,7 +507,7 @@ export async function approveOneTimeCertificationException(
   }
 
   const calls = await db
-    .select()
+    .select(scoredCallFields)
     .from(callsTable)
     .where(
       and(
@@ -575,7 +607,7 @@ export async function getFullLeaderboard(options: {
 } = {}): Promise<LeaderboardEntry[]> {
   const [allCalls, existingProfiles] = await Promise.all([
     db
-      .select()
+      .select(scoredCallFields)
       .from(callsTable)
       .where(options.guildId ? eq(callsTable.guildId, options.guildId) : undefined)
       .orderBy(desc(callsTable.calledAt)),
