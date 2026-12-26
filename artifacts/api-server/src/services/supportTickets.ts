@@ -47,6 +47,7 @@ export const TICKET_BUTTON_IDS = {
 } as const;
 
 export const TICKET_PANEL_COMMAND_NAME = "ticketpanel";
+export const TICKET_COMMAND_NAME = "ticket";
 
 export const TICKET_PANEL_TITLE = "Scanny Support";
 export const TICKET_PANEL_DESCRIPTION =
@@ -235,6 +236,16 @@ export const TICKET_PANEL_COMMAND = new SlashCommandBuilder()
   .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
   .setContexts(InteractionContextType.Guild);
 
+/**
+ * `/ticket` does the same thing as the panel button. It is registered per
+ * server, only where tickets are set up, so it does not appear in servers
+ * that do not use them.
+ */
+export const TICKET_COMMAND = new SlashCommandBuilder()
+  .setName(TICKET_COMMAND_NAME)
+  .setDescription("Open a private support ticket with staff")
+  .setContexts(InteractionContextType.Guild);
+
 function resolveTicketCategory(guild: Guild): CategoryChannel | null {
   const categories = [...guild.channels.cache.values()].filter(
     (channel): channel is CategoryChannel =>
@@ -320,7 +331,9 @@ const OPEN_FAILED =
 /** Stops a double click from creating two tickets for one member. */
 const ticketsBeingOpened = new Set<string>();
 
-async function openTicket(interaction: ButtonInteraction): Promise<void> {
+async function openTicket(
+  interaction: ButtonInteraction | ChatInputCommandInteraction,
+): Promise<void> {
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
   if (!interaction.inCachedGuild()) {
     await interaction.editReply("Tickets can only be opened inside a server.");
@@ -557,6 +570,49 @@ export async function handleSupportTicketButton(
   return true;
 }
 
+/** `/ticket`: open a ticket without going to the panel. */
+export async function handleTicketCommand(
+  interaction: ChatInputCommandInteraction,
+): Promise<void> {
+  try {
+    await openTicket(interaction);
+  } catch (err) {
+    logger.error(
+      { err, guildId: interaction.guildId },
+      "Support ticket command failed",
+    );
+  }
+}
+
+/** Adds `/ticket` to one server. Safe to repeat: Discord replaces by name. */
+async function registerTicketCommand(guild: Guild): Promise<boolean> {
+  try {
+    await guild.commands.create(TICKET_COMMAND.toJSON());
+    return true;
+  } catch (err) {
+    logger.warn(
+      { err, guildId: guild.id },
+      "Could not register the /ticket command in a server",
+    );
+    return false;
+  }
+}
+
+/**
+ * Registers `/ticket` in every server that has a ticket category. Called once
+ * the bot is connected. Returns the ids of the servers it was registered in.
+ */
+export async function syncTicketCommands(
+  guilds: Iterable<Guild>,
+): Promise<string[]> {
+  const registered: string[] = [];
+  for (const guild of guilds) {
+    if (!resolveTicketCategory(guild)) continue;
+    if (await registerTicketCommand(guild)) registered.push(guild.id);
+  }
+  return registered;
+}
+
 export async function handleTicketPanelCommand(
   interaction: ChatInputCommandInteraction,
 ): Promise<void> {
@@ -587,7 +643,14 @@ export async function handleTicketPanelCommand(
   }
   try {
     await channel.send(buildTicketPanelMessage());
-    await interaction.editReply("Ticket panel posted.");
+    // A server that sets tickets up after the bot started gets /ticket now
+    // instead of at the next restart.
+    const hasCommand = await registerTicketCommand(interaction.guild);
+    await interaction.editReply(
+      hasCommand
+        ? "Ticket panel posted. Members can also use `/ticket`."
+        : "Ticket panel posted.",
+    );
   } catch (err) {
     logger.warn(
       { err, guildId: interaction.guildId, channelId: channel.id },
