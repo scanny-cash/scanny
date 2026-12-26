@@ -1033,19 +1033,56 @@ async function handleTelegramScanDismiss(
   }
 }
 
+function isFatalTelegramPollingError(err: unknown): boolean {
+  return (
+    err instanceof TelegramApiError &&
+    (err.statusCode === 401 || err.statusCode === 404)
+  );
+}
+
+async function safeSendTelegramMessage(
+  token: string,
+  payload: Record<string, unknown>,
+  context: string,
+): Promise<void> {
+  try {
+    await telegramApi(token, "sendMessage", payload);
+  } catch (sendErr) {
+    logger.warn(
+      { error: getSafeTelegramError(sendErr, token) },
+      context,
+    );
+  }
+}
+
 async function pollTelegramUpdates(token: string): Promise<void> {
   let offset = 0;
 
   while (telegramBotStatus.connected) {
+    let updates: TelegramUpdate[];
     try {
-      const updates = await telegramApi<TelegramUpdate[]>(token, "getUpdates", {
+      updates = await telegramApi<TelegramUpdate[]>(token, "getUpdates", {
         offset,
         timeout: 30,
         allowed_updates: ["message", "callback_query"],
       });
+    } catch (err) {
+      const message = getSafeTelegramError(err, token);
+      telegramBotStatus.lastError = message;
+      if (isFatalTelegramPollingError(err)) {
+        telegramBotStatus.connected = false;
+        logger.error({ error: message }, "Telegram bot polling stopped");
+        recordOperationSignal("telegram", false, "Telegram polling stopped.");
+        return;
+      }
+      logger.warn({ error: message }, "Telegram update polling failed");
+      await new Promise((resolve) => setTimeout(resolve, 3000));
+      continue;
+    }
 
-      for (const update of updates) {
-        offset = update.update_id + 1;
+    for (const update of updates) {
+      offset = update.update_id + 1;
+      try {
         if (update.callback_query) {
           await handleTelegramCallbackQuery(token, update.callback_query);
           continue;
@@ -1143,10 +1180,14 @@ async function pollTelegramUpdates(token: string): Promise<void> {
                   { error: getSafeTelegramError(err, token) },
                   "Telegram thesis save failed",
                 );
-                await telegramApi(token, "sendMessage", {
-                  chat_id: message.chat.id,
-                  text: "Could not save that thesis. Try again.",
-                });
+                await safeSendTelegramMessage(
+                  token,
+                  {
+                    chat_id: message.chat.id,
+                    text: "Could not save that thesis. Try again.",
+                  },
+                  "Could not send Telegram thesis error reply",
+                );
               }
               continue;
             }
@@ -1274,27 +1315,21 @@ async function pollTelegramUpdates(token: string): Promise<void> {
         } catch (err) {
           const errorMessage = getSafeTelegramError(err, token);
           logger.warn({ error: errorMessage }, "Telegram bot command failed");
-          await telegramApi(token, "sendMessage", {
-            chat_id: message.chat.id,
-            text: `Unable to run that command: ${errorMessage}`,
-          });
+          await safeSendTelegramMessage(
+            token,
+            {
+              chat_id: message.chat.id,
+              text: `Unable to run that command: ${errorMessage}`,
+            },
+            "Could not send Telegram command error reply",
+          );
         }
+      } catch (updateErr) {
+        logger.warn(
+          { error: getSafeTelegramError(updateErr, token), updateId: update.update_id },
+          "Telegram update handling failed; continuing polling",
+        );
       }
-    } catch (err) {
-      const message = getSafeTelegramError(err, token);
-      telegramBotStatus.lastError = message;
-      if (
-        err instanceof TelegramApiError &&
-        err.statusCode !== 429 &&
-        err.statusCode < 500
-      ) {
-        telegramBotStatus.connected = false;
-        logger.error({ error: message }, "Telegram bot polling stopped");
-          recordOperationSignal("telegram", false, "Telegram polling stopped.");
-        return;
-      }
-      logger.warn({ error: message }, "Telegram update polling failed");
-      await new Promise((resolve) => setTimeout(resolve, 3000));
     }
   }
 }
