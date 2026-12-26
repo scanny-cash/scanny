@@ -44,6 +44,12 @@ import {
   type ScannerEmbedPayload,
 } from "./solanaScanner";
 import { syncCallerEligibility } from "./certificationEngine";
+import { LIVE_ATH_REFRESH_WINDOW_MS } from "./callOutcomeTracker";
+import {
+  CALL_STATUS_RECENT_LIMIT,
+  buildCallStatusEmbed,
+  summarizeCallStatus,
+} from "./callStatus";
 import { logger } from "../lib/logger";
 import { recordOperationSignal } from "./operationsHealth";
 import { generatePnlCardImage, type PnlCardData } from "./pnlCard";
@@ -176,7 +182,7 @@ function buildDiscordScanHeading(scan: LiveTokenAnalytics): string {
 }
 
 export function isPrivateSlashCommand(commandName: string): boolean {
-  return commandName === "wallet";
+  return commandName === "wallet" || commandName === "callstatus";
 }
 
 export function maskPayoutWalletAddress(address: string): string {
@@ -1514,6 +1520,41 @@ export async function executeDiscordCommand(
     };
   }
 
+  if (cmd === "callstatus") {
+    const { caller, evaluation } = await syncCallerEligibility(
+      (await getOrCreateCaller(ctx)).id,
+    );
+    const recentCalls = await db
+      .select()
+      .from(callsTable)
+      .where(
+        and(
+          eq(callsTable.callerId, caller.callerId),
+          eq(callsTable.guildId, caller.guildId),
+        ),
+      )
+      .orderBy(desc(callsTable.calledAt), desc(callsTable.id))
+      .limit(CALL_STATUS_RECENT_LIMIT);
+    const summary = summarizeCallStatus({
+      certificationStatus: caller.certificationStatus,
+      evaluation,
+      recentCalls,
+      liveTrackingWindowMs: LIVE_ATH_REFRESH_WINDOW_MS,
+    });
+
+    return {
+      command: "callstatus",
+      ephemeral: true,
+      embed: buildCallStatusEmbed({
+        displayName: caller.displayName,
+        username: caller.username,
+        certificationStatus: caller.certificationStatus,
+        summary,
+      }),
+      data: { caller, evaluation, summary },
+    };
+  }
+
   if (cmd === "treasury") {
     return {
       command: "treasury",
@@ -1638,6 +1679,9 @@ export const SLASH_COMMANDS = [
   new SlashCommandBuilder()
     .setName("status")
     .setDescription("Check caller status; hits require a 1.5x peak"),
+  new SlashCommandBuilder()
+    .setName("callstatus")
+    .setDescription("Privately see your last 10 calls, win rate and monetization eligibility"),
   new SlashCommandBuilder()
     .setName("wallet")
     .setDescription("Privately set or check your payout wallet")
@@ -2081,6 +2125,13 @@ async function handleSlashInteraction(
             ),
           );
       }
+    } else if (res.embed) {
+      // Embed-only results (/status, /callstatus, /help, /treasury) have no
+      // scan card to build, so send the embed itself.
+      await interaction.editReply({
+        ...(res.content ? { content: res.content } : {}),
+        embeds: [toDiscordJsEmbed(res.embed)],
+      });
     } else {
       await interaction.editReply({
         content: res.content || `Executed /${cmd}`,
