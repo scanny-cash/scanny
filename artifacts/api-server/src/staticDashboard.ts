@@ -2,6 +2,7 @@ import express, { type Express } from "express";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { staticDashboardRateLimit } from "./lib/rateLimits";
 
 // Source lives at artifacts/api-server/src/ and the esbuild bundle at
 // artifacts/api-server/dist/index.mjs. Both are two directories below
@@ -39,7 +40,7 @@ export function mountStaticDashboard(
     }),
   );
 
-  app.use((req, res, next) => {
+  app.use(staticDashboardRateLimit, (req, res, next) => {
     if (req.method !== "GET" && req.method !== "HEAD") {
       next();
       return;

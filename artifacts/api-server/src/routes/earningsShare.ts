@@ -2,8 +2,10 @@ import { Router, type IRouter } from "express";
 import { generateEarningsCardImage } from "../services/pnlCard";
 import { verifyEarningsCardShareToken } from "../services/earningsCardShare";
 import { PNL_CARD_ORIGIN } from "../../../../shared/cardDomainPolicy.mjs";
+import { shareCardRateLimit } from "../lib/rateLimits";
 
 const router: IRouter = Router();
+router.use(shareCardRateLimit);
 
 function formatUsd(amountUsd: number): string {
   return amountUsd.toLocaleString("en-US", {

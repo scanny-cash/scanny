@@ -9,13 +9,14 @@
     "typecheck": "pnpm run typecheck:libs && pnpm -r --filter \"./artifacts/**\" --filter \"./scripts\" --if-present run typecheck"
   },
   "private": true,
+  "packageManager": "pnpm@10.23.0",
   "dependencies": {
-    "@replit/connectors-sdk": "^0.7.0"
+    "@replit/connectors-sdk": "^0.9.0"
   },
   "devDependencies": {
     "@rollup/rollup-darwin-arm64": "4.70.0",
     "lightningcss-darwin-arm64": "1.33.0",
-    "prettier": "^3.10.2",
+    "prettier": "^3.10.3",
     "typescript": "~5.9.3"
   }
 }

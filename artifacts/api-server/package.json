@@ -8,7 +8,7 @@
     "build": "node ./build.mjs",
     "start": "node --enable-source-maps ./dist/index.mjs",
     "capacity:simulate": "node ./scripts/provider-capacity-simulation.mjs",
-    "test:ci": "vitest run src/__tests__/adminOperationsRoute.test.ts src/__tests__/botPresentation.test.ts src/__tests__/callStatus.test.ts src/__tests__/cardDomainGuard.test.ts src/__tests__/cardFrontend.test.js src/__tests__/certificationDelivery.test.ts src/__tests__/dashboardAccessGuard.test.ts src/__tests__/deskContext.test.ts src/__tests__/earningsCard.test.ts src/__tests__/earningsShareRoute.test.ts src/__tests__/imageNormalization.test.ts src/__tests__/linuxNatives.test.ts src/__tests__/liveWorkers.test.ts src/__tests__/monetizationWebhook.test.ts src/__tests__/openPositionMonitor.test.ts src/__tests__/operationsHealth.test.ts src/__tests__/recommendations.test.ts src/__tests__/scanCardParity.test.ts src/__tests__/staticDashboard.test.ts src/__tests__/telegramAvatar.test.ts src/__tests__/telegramBot.test.ts src/__tests__/tradingMonitorAndRlDataset.test.ts src/__tests__/treasuryPaymentWatcher.test.ts src/__tests__/webacyMetrics.test.ts",
+    "test:ci": "vitest run src/__tests__/adminOperationsRoute.test.ts src/__tests__/botPresentation.test.ts src/__tests__/callStatus.test.ts src/__tests__/cardDomainGuard.test.ts src/__tests__/cardFrontend.test.js src/__tests__/certificationDelivery.test.ts src/__tests__/dashboardAccessGuard.test.ts src/__tests__/deskContext.test.ts src/__tests__/earningsCard.test.ts src/__tests__/earningsShareRoute.test.ts src/__tests__/imageNormalization.test.ts src/__tests__/linuxNatives.test.ts src/__tests__/liveWorkers.test.ts src/__tests__/monetizationWebhook.test.ts src/__tests__/openPositionMonitor.test.ts src/__tests__/operationsHealth.test.ts src/__tests__/recommendations.test.ts src/__tests__/scanCardParity.test.ts src/__tests__/staticDashboard.test.ts src/__tests__/supportTickets.test.ts src/__tests__/telegramAvatar.test.ts src/__tests__/tradingMonitorAndRlDataset.test.ts src/__tests__/treasuryPaymentWatcher.test.ts src/__tests__/webacyMetrics.test.ts src/__tests__/telegramBot.test.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
@@ -20,8 +20,9 @@
     "discord.js": "^14.28.1",
     "drizzle-orm": "catalog:",
     "express": "^5.3.0",
-    "pino": "^9.14.0",
-    "pino-http": "^10.5.0",
+    "express-rate-limit": "^8.7.6",
+    "pino": "^10.4.0",
+    "pino-http": "^11.0.0",
     "sharp": "^0.35.6",
     "zod": "catalog:"
   },
@@ -33,7 +34,7 @@
     "esbuild": "0.28.2",
     "esbuild-plugin-pino": "^2.3.3",
     "pino-pretty": "^13.2.0",
-    "thread-stream": "3.1.0",
+    "thread-stream": "4.2.1",
     "vitest": "^5.1.2"
   }
 }

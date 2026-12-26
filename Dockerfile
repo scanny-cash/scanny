@@ -25,7 +25,7 @@
 # Those overrides do not negate @img/sharp-linux-x64,
 # @img/sharp-libvips-linux-x64, or @resvg/resvg-js-linux-x64-gnu; pnpm
 # installs them here because the install runs on linux/amd64.
-FROM --platform=linux/amd64 node:24-bookworm-slim
+FROM --platform=linux/amd64 node:26-bookworm-slim
 
 RUN npm install -g pnpm@10.23.0
 
