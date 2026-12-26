@@ -261,6 +261,41 @@ router.get(
 
 /** Point-in-time quote trail for hindsight exit labels; no future prices are attached to rows. */
 router.get(
+  "/admin/trading/reward-positions",
+  requireDatasetAccess,
+  async (req, res): Promise<void> => {
+    const since = typeof req.query["since"] === "string" ? new Date(req.query["since"]) : null;
+    const until = typeof req.query["until"] === "string" ? new Date(req.query["until"]) : null;
+    if (!since || !until || !Number.isFinite(since.getTime()) || !Number.isFinite(until.getTime()) ||
+        since >= until || until.getTime() - since.getTime() > 31 * 86400_000) {
+      res.status(400).json({ error: "A valid window of at most 31 days is required" }); return;
+    }
+    const positions = (await getAllWalletPositions())
+      .filter((position) => position.status === "closed" && position.closedAt &&
+        position.closedAt >= since && position.closedAt < until)
+      .sort((a, b) => a.closedAt!.getTime() - b.closedAt!.getTime());
+    if (positions.length > 10_000) {
+      res.status(413).json({ error: "Too many closed positions; use a shorter window" }); return;
+    }
+    res.setHeader("Content-Type", "application/x-ndjson; charset=utf-8");
+    res.send(positions.map((position) => JSON.stringify({
+      wallet_address: position.walletAddress,
+      mint: position.mint,
+      call_id: position.matchedCallId,
+      position_first_buy_at: position.firstBuyAt.toISOString(),
+      closed_at: position.closedAt!.toISOString(),
+      status: position.status,
+      trade_count_buys: position.numBuys,
+      trade_count_sells: position.numSells,
+      total_buy_sol: position.totalBuySol,
+      total_sell_sol: position.totalSellSol,
+      realized_pnl_sol: position.realizedPnlSol,
+      total_fee_lamports: position.totalFeeLamports,
+    })).join("\n") + (positions.length ? "\n" : ""));
+  },
+);
+
+router.get(
   "/admin/trading/exit-quotes",
   requireDatasetAccess,
   async (req, res): Promise<void> => {
