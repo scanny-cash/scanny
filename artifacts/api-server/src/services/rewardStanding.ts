@@ -3,6 +3,17 @@ import { createHmac } from "node:crypto";
 export type RewardStanding =
   { state: "paper" } | { state: "ledger"; points: number; suspended: boolean };
 
+// Only derive read endpoints from the configured service, never from request data.
+export function privateTraderEndpoint(raw: string, path: "/reward-standing" | "/pilot-export") {
+  const url = new URL(raw);
+  if (
+    url.protocol !== "https:" || url.username || url.password ||
+    url.pathname !== "/signals" || url.search || url.hash
+  ) return null;
+  url.pathname = path;
+  return url;
+}
+
 export async function loadRewardStanding(
   callerId: number,
   env: NodeJS.ProcessEnv = process.env,
@@ -19,17 +30,8 @@ export async function loadRewardStanding(
   )
     return null;
   try {
-    const url = new URL(raw);
-    if (
-      url.protocol !== "https:" ||
-      url.username ||
-      url.password ||
-      url.pathname !== "/signals" ||
-      url.search ||
-      url.hash
-    )
-      return null;
-    url.pathname = "/reward-standing";
+    const url = privateTraderEndpoint(raw, "/reward-standing");
+    if (!url) return null;
     const body = JSON.stringify({ callerId });
     const timestamp = String(Math.floor(Date.now() / 1000));
     const signature = createHmac("sha256", secret)

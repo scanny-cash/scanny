@@ -307,6 +307,50 @@ export interface AdminManualActionsResponse {
   entries: AdminManualAction[];
 }
 
+export type CallerPerformanceStatus = typeof CallerPerformanceStatus[keyof typeof CallerPerformanceStatus];
+
+
+export const CallerPerformanceStatus = {
+  monetized: 'monetized',
+  recovering: 'recovering',
+  suspended: 'suspended',
+  paper: 'paper',
+  unavailable: 'unavailable',
+} as const;
+
+export interface CallerTradeTotals {
+  open: number;
+  pending: number;
+  closed: number;
+  wins: number;
+  /** Net settled balance changes for completed round trips. */
+  realizedLamports: string;
+  /**
+     * Estimated open P&L only when every open position has a recent quote.
+     * @nullable
+     */
+  estimatedLamports: string | null;
+}
+
+export interface CallerPerformance {
+  callerId: number;
+  displayName: string;
+  username: string;
+  status: CallerPerformanceStatus;
+  /** @nullable */
+  points: number | null;
+  calls: number;
+  hits: number;
+  groups: number;
+  trades: CallerTradeTotals | null;
+}
+
+export interface AdminCallerPerformance {
+  checkedAt: string;
+  tradesAvailable: boolean;
+  callers: CallerPerformance[];
+}
+
 export type AdminOperationSystemId = typeof AdminOperationSystemId[keyof typeof AdminOperationSystemId];
 
 

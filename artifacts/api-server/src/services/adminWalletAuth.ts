@@ -94,6 +94,24 @@ export function isVaultOnlyMode(): boolean {
   return process.env["ADMIN_VAULT_ONLY"] === "true";
 }
 
+// An explicitly configured team login adds a second identity path without
+// relaxing the wallet allowlist or accepting ordinary server-owner sessions.
+export function discordTeamOrigin() {
+  const raw = process.env["ADMIN_DISCORD_TEAM_ORIGIN"];
+  if (!raw) return null;
+  try {
+    const url = new URL(raw);
+    return url.protocol === "https:" && url.origin === raw ? raw : null;
+  } catch { return null; }
+}
+
+function allowedIdentity(input: AdminSessionInput) {
+  if (input.discordUserId && discordTeamOrigin()) {
+    return !input.walletAddress && input.role === "team";
+  }
+  return !isVaultOnlyMode() || (!!input.walletAddress && isVaultWallet(input.walletAddress));
+}
+
 export function isVaultWallet(address: string): boolean {
   return isVaultOnlyMode() && isValidSolanaPublicKey(address) &&
     address === process.env["VAULT_WALLET_ADDRESS"];
@@ -153,7 +171,7 @@ export function createAdminSessionToken(
   if (!secret || secret.length < 32) return null;
   const input: AdminSessionInput =
     typeof session === "string" ? { walletAddress: session } : session;
-  if (isVaultOnlyMode() && (!input.walletAddress || !isVaultWallet(input.walletAddress))) return null;
+  if (!allowedIdentity(input)) return null;
   const payload = Buffer.from(
     JSON.stringify({
       v: 2,
@@ -208,7 +226,6 @@ export function getAdminSessionFromToken(
     const walletAddress =
       typeof parsed.walletAddress === "string" ? parsed.walletAddress : null;
     if (walletAddress && !isValidSolanaPublicKey(walletAddress)) return null;
-    if (isVaultOnlyMode() && (!walletAddress || !isVaultWallet(walletAddress))) return null;
     const discordUserId =
       typeof parsed.discordUserId === "string" ? parsed.discordUserId : null;
     const discordUsername =
@@ -223,6 +240,7 @@ export function getAdminSessionFromToken(
       walletAddress && isAdminWalletAllowed(walletAddress)
         ? "team"
         : storedRole;
+    if (!allowedIdentity({ walletAddress, discordUserId, role })) return null;
     const stringList = (value: unknown): string[] =>
       Array.isArray(value)
         ? value.filter((entry): entry is string => typeof entry === "string")
@@ -446,7 +464,7 @@ function signSessionPayload(payload: string, secret: string): string {
   return createHmac("sha256", secret).update(payload).digest("base64url");
 }
 
-function getCookie(req: Request, name: string): string | undefined {
+export function getCookie(req: Request, name: string): string | undefined {
   const header = req.headers.cookie;
   if (!header) return undefined;
   for (const part of header.split(";")) {

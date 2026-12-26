@@ -164,6 +164,24 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /admin/caller-performance:
+    get:
+      operationId: getAdminCallerPerformance
+      tags: [admin]
+      summary: Team-only certified caller statistics and live trade results
+      security:
+        - adminCookie: []
+      responses:
+        "200":
+          description: Caller totals across currently certified groups
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminCallerPerformance"
+        "401":
+          description: Admin session required
+        "403":
+          description: Team access required
   /admin/operations:
     get:
       operationId: getAdminOperationsStatus
@@ -895,6 +913,62 @@ components:
           items:
             $ref: "#/components/schemas/AdminManualAction"
       required: [entries]
+    AdminCallerPerformance:
+      type: object
+      required: [checkedAt, tradesAvailable, callers]
+      properties:
+        checkedAt:
+          type: string
+          format: date-time
+        tradesAvailable:
+          type: boolean
+        callers:
+          type: array
+          items:
+            $ref: "#/components/schemas/CallerPerformance"
+    CallerPerformance:
+      type: object
+      required: [callerId, displayName, username, status, points, calls, hits, groups, trades]
+      properties:
+        callerId:
+          type: integer
+        displayName:
+          type: string
+        username:
+          type: string
+        status:
+          type: string
+          enum: [monetized, recovering, suspended, paper, unavailable]
+        points:
+          type: [number, "null"]
+        calls:
+          type: integer
+        hits:
+          type: integer
+        groups:
+          type: integer
+        trades:
+          oneOf:
+            - $ref: "#/components/schemas/CallerTradeTotals"
+            - type: "null"
+    CallerTradeTotals:
+      type: object
+      required: [open, pending, closed, wins, realizedLamports, estimatedLamports]
+      properties:
+        open:
+          type: integer
+        pending:
+          type: integer
+        closed:
+          type: integer
+        wins:
+          type: integer
+        realizedLamports:
+          type: string
+          description: Net settled balance changes for completed round trips.
+        estimatedLamports:
+          type: [string, "null"]
+          description: Estimated open P&L only when every open position has a recent quote.
     AdminOperationsResponse:
       type: object
       properties:

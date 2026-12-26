@@ -13,7 +13,7 @@ describe("monetization welcome card", () => {
     expect(image.length).toBeGreaterThan(100_000);
   });
 
-  it("keeps a visible recipient initial fallback and includes a supplied photo", async () => {
+  it("keeps the shared welcome image independent of recipient names and photos", async () => {
     const avatar = await sharp({
       create: {
         width: 24,
@@ -35,6 +35,9 @@ describe("monetization welcome card", () => {
     expect(fallbackCard.subarray(0, 8)).toEqual(
       Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
     );
-    expect(photoCard).not.toEqual(fallbackCard);
+    // The static welcome artwork is shared between the DM and group announcement.
+    const anonymousCard = await generateMonetizationCardImage();
+    expect(fallbackCard.equals(anonymousCard)).toBe(true);
+    expect(photoCard.equals(anonymousCard)).toBe(true);
   });
 });

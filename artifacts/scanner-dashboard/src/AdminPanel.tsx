@@ -246,6 +246,10 @@ export default function AdminPanel() {
     queryClient.setQueryData(getGetAdminWalletSessionQueryKey(), {
       authenticated: false,
       walletAddress: null,
+      role: null,
+      discordUserId: null,
+      discordUsername: null,
+      guildIds: [],
     });
     queryClient.removeQueries({
       predicate: (query) =>
@@ -624,7 +628,7 @@ export default function AdminPanel() {
             </div>
             <div className="mt-1 flex items-center gap-2">
               <p className="font-mono text-xs text-scanny-muted" data-testid="text-admin-wallet">
-                {short(session.data?.walletAddress, 12)}
+                {session.data?.discordUserId ? `Discord · @${session.data.discordUsername}` : short(session.data?.walletAddress, 12)}
               </p>
               {session.data?.walletAddress && (
                 <CopyAddressButton

@@ -200,6 +200,33 @@ export const GetAdminRecommendationsResponse = zod.object({
 
 
 /**
+ * @summary Team-only certified caller statistics and live trade results
+ */
+export const GetAdminCallerPerformanceResponse = zod.object({
+  "checkedAt": zod.coerce.date(),
+  "tradesAvailable": zod.boolean(),
+  "callers": zod.array(zod.object({
+  "callerId": zod.int(),
+  "displayName": zod.string(),
+  "username": zod.string(),
+  "status": zod.enum(['monetized', 'recovering', 'suspended', 'paper', 'unavailable']),
+  "points": zod.number().nullable(),
+  "calls": zod.int(),
+  "hits": zod.int(),
+  "groups": zod.int(),
+  "trades": zod.union([zod.object({
+  "open": zod.int(),
+  "pending": zod.int(),
+  "closed": zod.int(),
+  "wins": zod.int(),
+  "realizedLamports": zod.string().describe('Net settled balance changes for completed round trips.'),
+  "estimatedLamports": zod.string().nullable().describe('Estimated open P&L only when every open position has a recent quote.')
+}),zod.null()])
+}))
+})
+
+
+/**
  * @summary Read private application and provider health
  */
 export const getAdminOperationsStatusResponseProcessUptimeSecondsMin = 0;

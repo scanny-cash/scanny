@@ -1,6 +1,6 @@
-import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHmac, hkdfSync, randomBytes, timingSafeEqual } from "node:crypto";
 import { logger } from "../lib/logger";
-import { getInstalledGuilds } from "./discordBot";
+import { discordTeamOrigin } from "./adminWalletAuth";
 
 const DISCORD_API = "https://discord.com/api/v10";
 const STATE_TTL_MS = 10 * 60 * 1000;
@@ -32,25 +32,30 @@ export function discordRedirectUri(origin: string): string {
   return `${origin}/api/admin/auth/discord/callback`;
 }
 
-/** Signed state token: binds the flow to this browser origin and a short expiry. */
-export function createOAuthState(origin: string, now = Date.now()): string {
+// Derive a per-flow signing key. The browser holds only the random salt,
+// while the server secret stays private and the state travels via Discord.
+function signState(secret: string, browserNonce: string, body: string): string {
+  const key = hkdfSync("sha256", secret, browserNonce, "scanny:discord-oauth", 32);
+  return createHmac("sha256", Buffer.from(key)).update(body).digest("base64url");
+}
+
+export function createOAuthState(origin: string, browserNonce: string, now = Date.now()): string {
   const secret = process.env["SESSION_SECRET"];
   if (!secret || secret.length < 32) throw new Error("SESSION_SECRET is not configured");
   const body = Buffer.from(
     JSON.stringify({ n: randomBytes(16).toString("base64url"), o: origin, e: now + STATE_TTL_MS }),
   ).toString("base64url");
-  const sig = createHmac("sha256", secret).update(`oauth:${body}`).digest("base64url");
+  const sig = signState(secret, browserNonce, body);
   return `${body}.${sig}`;
 }
 
-export function verifyOAuthState(state: string, origin: string, now = Date.now()): boolean {
+export function verifyOAuthState(state: string, origin: string, browserNonce: string, now = Date.now()): boolean {
+  if (!/^[A-Za-z0-9_-]{43}$/.test(browserNonce)) return false;
   const secret = process.env["SESSION_SECRET"];
   if (!secret || secret.length < 32) return false;
   const [body, sig, extra] = state.split(".");
   if (!body || !sig || extra !== undefined) return false;
-  const expected = Buffer.from(
-    createHmac("sha256", secret).update(`oauth:${body}`).digest("base64url"),
-  );
+  const expected = Buffer.from(signState(secret, browserNonce, body));
   const provided = Buffer.from(sig);
   if (expected.length !== provided.length || !timingSafeEqual(expected, provided)) {
     return false;
@@ -72,7 +77,7 @@ export function discordAuthorizeUrl(origin: string, state: string): string {
   url.searchParams.set("client_id", clientId);
   url.searchParams.set("redirect_uri", discordRedirectUri(origin));
   url.searchParams.set("response_type", "code");
-  url.searchParams.set("scope", "identify guilds");
+  url.searchParams.set("scope", discordTeamOrigin() ? "identify" : "identify guilds");
   url.searchParams.set("state", state);
   url.searchParams.set("prompt", "consent");
   return url.toString();
@@ -154,17 +159,27 @@ export async function fetchDiscordTeamMemberIds(): Promise<string[]> {
     headers: { authorization: `Bot ${botToken}` },
     signal: AbortSignal.timeout(15_000),
   });
-  if (!response.ok) return [];
+  if (!response.ok) throw new Error("Discord team lookup failed");
   const app = (await response.json()) as {
+    id: string;
     owner?: { id?: string };
-    team?: { members?: { user?: { id?: string } }[] };
+    team?: { members?: { membership_state: number; user?: { id?: string } }[] };
   };
+  if (app.id !== process.env["DISCORD_CLIENT_ID"]) throw new Error("Discord application mismatch");
   const ids = new Set<string>();
   for (const member of app.team?.members ?? []) {
-    if (member.user?.id) ids.add(member.user.id);
+    if (member.membership_state === 2 && member.user?.id) ids.add(member.user.id);
   }
-  if (app.owner?.id) ids.add(app.owner.id);
+  if (!app.team && !discordTeamOrigin() && app.owner?.id) ids.add(app.owner.id);
   return [...ids];
+}
+
+let membership: { expires: number; ids: Promise<string[]> } | undefined;
+export async function isCurrentTeamMember(id: string) {
+  if (!membership || membership.expires <= Date.now()) {
+    membership = { expires: Date.now() + 60_000, ids: fetchDiscordTeamMemberIds().catch(() => []) };
+  }
+  return (await membership.ids).includes(id);
 }
 
 const ADMINISTRATOR_BIT = 8n;
@@ -188,6 +203,12 @@ function isGuildOwner(membership: DiscordGuildMembership): boolean {
 export async function resolveDiscordIdentity(
   accessToken: string,
 ): Promise<DiscordResolvedIdentity> {
+  if (discordTeamOrigin()) {
+    const user = await fetchDiscordUser(accessToken);
+    const accepted = await isCurrentTeamMember(user.id);
+    return { user, role: accepted ? "team" : "viewer", guildIds: [], memberGuildIds: [] };
+  }
+  const { getInstalledGuilds } = await import("./discordBot");
   const [user, guilds] = await Promise.all([
     fetchDiscordUser(accessToken),
     fetchUserGuilds(accessToken),
