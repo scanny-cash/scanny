@@ -523,6 +523,7 @@ async function registerTelegramCommandMenu(token: string): Promise<void> {
       { command: "scan", description: "Scan a Solana token" },
       { command: "pnl", description: "PnL card for a token or your last call" },
       { command: "status", description: "Your caller status and hit rate" },
+      { command: "callstatus", description: "Your last 10 calls and monetization eligibility" },
       { command: "wallet", description: "Set your payout wallet (private chat)" },
       { command: "treasury", description: "Open the treasury on Solscan" },
       { command: "help", description: "Every Scanny command" },

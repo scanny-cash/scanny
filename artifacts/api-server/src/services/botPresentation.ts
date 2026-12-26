@@ -117,6 +117,7 @@ export function buildHelpSections(): HelpSection[] {
         "📝 Add thesis on a call — Submit or update your coin thesis",
         "`/pnl [mint]` — Live coin PnL; mint lookups use the first caller's entry and attribution",
         "`/status` — Check caller status; a hit requires a 1.5x market-cap peak",
+        "`/callstatus` — See your last 10 calls, win rate and monetization eligibility",
         "`/wallet [address]` — Privately set or check your payout wallet",
       ],
     },

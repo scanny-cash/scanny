@@ -32,24 +32,26 @@ export interface CallMetricInput {
   athMarketCapUsd?: number | null;
 }
 
-function isNetPositiveCall(
-  call: Pick<
-    CallMetricInput,
-    | "athMultiplier"
-    | "entryMarketCapUsd"
-    | "athMarketCapUsd"
-  >,
-): boolean {
+type CallPeakInput = Pick<
+  CallMetricInput,
+  "athMultiplier" | "entryMarketCapUsd" | "athMarketCapUsd"
+>;
+
+/** Peak multiple since the call: market-cap based when both caps are known. */
+export function callPeakMultiplier(call: CallPeakInput): number {
   const entryMarketCapUsd = call.entryMarketCapUsd;
   const athMarketCapUsd = call.athMarketCapUsd;
-  const peakMultiplier =
-    typeof entryMarketCapUsd === "number" &&
+  return typeof entryMarketCapUsd === "number" &&
     Number.isFinite(entryMarketCapUsd) &&
     entryMarketCapUsd > 0 &&
     typeof athMarketCapUsd === "number" &&
     Number.isFinite(athMarketCapUsd)
-      ? athMarketCapUsd / entryMarketCapUsd
-      : call.athMultiplier;
+    ? athMarketCapUsd / entryMarketCapUsd
+    : call.athMultiplier;
+}
+
+export function isNetPositiveCall(call: CallPeakInput): boolean {
+  const peakMultiplier = callPeakMultiplier(call);
 
   return (
     Number.isFinite(peakMultiplier) &&

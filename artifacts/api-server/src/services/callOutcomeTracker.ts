@@ -41,7 +41,7 @@ export const OUTCOME_HORIZONS: readonly HorizonSpec[] = [
 
 const POLL_INTERVAL_MS = 60_000;
 const LOOKBACK_WINDOW_MS = 32 * 60 * 60 * 1000; // Covers 24h + 6h lag window
-const LIVE_ATH_REFRESH_WINDOW_MS = 24 * 60 * 60 * 1000; // Refresh ATH every 60s for calls <24h old
+export const LIVE_ATH_REFRESH_WINDOW_MS = 24 * 60 * 60 * 1000; // Refresh ATH every 60s for calls <24h old
 const DEXSCREENER_BATCH_SIZE = 30;
 
 export interface DueHorizonTask {

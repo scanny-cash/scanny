@@ -273,6 +273,7 @@ describe("M1: Caller Stats and Private Payout Wallet Commands", () => {
       expect(JSON.stringify(statusFields)).not.toMatch(/NEED MORE|PASS|FAIL/);
 
       expect(isPrivateSlashCommand("wallet")).toBe(true);
+      expect(isPrivateSlashCommand("callstatus")).toBe(true);
       expect(isPrivateSlashCommand("status")).toBe(false);
       expect(isPrivateSlashCommand("theses")).toBe(false);
     } finally {
@@ -451,7 +452,8 @@ describe("Discord commands list", () => {
     expect(result.embed?.url).toBe("");
     expect(listedCommands).toContain("/scan");
     expect(listedCommands).toContain("within 15 seconds");
-    expect(listedCommands).not.toContain("/call");
+    // The removed /call command must stay unlisted; /callstatus is a different command.
+    expect(listedCommands).not.toMatch(/\/call(?![a-z])/);
     expect(listedCommands).not.toContain("/profile");
     expect(listedCommands).not.toContain("/lb");
     expect(listedCommands.toLowerCase()).not.toContain("buy");
@@ -460,6 +462,7 @@ describe("Discord commands list", () => {
     expect(listedCommands).toContain("/pnl");
     expect(listedCommands).toContain("/wallet");
     expect(listedCommands).toContain("/status");
+    expect(listedCommands).toContain("/callstatus");
     expect(listedCommands).not.toContain("/hitrate");
     expect(listedCommands).toContain("/commands");
     expect(listedCommands).not.toContain("/earners");
@@ -468,6 +471,7 @@ describe("Discord commands list", () => {
     expect(listedCommands).not.toContain("net-profit share");
     expect(listedCommands).not.toContain("/theses");
     expect(registeredNames).toContain("commands");
+    expect(registeredNames).toContain("callstatus");
     expect(registeredNames).toContain("status");
     expect(registeredNames).not.toContain("call");
     expect(registeredNames).not.toContain("profile");

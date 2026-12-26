@@ -214,6 +214,7 @@ describe("Telegram help and status formatting", () => {
     expect(text).toContain("<code>/scan &lt;mint&gt;</code>");
     expect(text).toContain("<code>/pnl [mint]</code>");
     expect(text).toContain("<code>/status</code>");
+    expect(text).toContain("<code>/callstatus</code>");
     expect(text).toContain("<code>/wallet [address]</code>");
     expect(text).toContain("<code>/treasury</code>");
     expect(text).toContain("<code>/help</code>");
