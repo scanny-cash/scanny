@@ -11,7 +11,10 @@ import { buildCanonicalScanCard, renderScanCardDiscordEmbed } from "../services/
 import { scanSolanaTokenLive, type LiveTokenAnalytics } from "../services/solanaScanner";
 
 // Exercise the bot's actual event listeners and SDK component builders offline.
-const { listeners, query } = vi.hoisted(() => ({
+const { listeners, query, eligibility, privateSignal, monetized } = vi.hoisted(() => ({
+  eligibility: vi.fn(async () => ({ caller: { certificationStatus: "certified" } })),
+  privateSignal: vi.fn(),
+  monetized: vi.fn(),
   listeners: new Map<string, (event: unknown) => Promise<void>>(),
   query: vi.fn<(sql: string, params: unknown[]) => Promise<{ rows: unknown[][] }>>(),
 }));
@@ -40,8 +43,11 @@ vi.mock("../services/callerGroupService", () => ({
 }));
 vi.mock("../services/certificationEngine", async (load) => ({
   ...await load<typeof import("../services/certificationEngine")>(),
-  syncCallerEligibility: async () => ({ caller: { certificationStatus: "unqualified" } }),
+  syncCallerEligibility: eligibility,
 }));
+
+vi.mock("../services/privateTraderSignal", () => ({ sendNewCallPrivateSignal: privateSignal }));
+vi.mock("../services/monetizationWebhook", () => ({ postMonetizedCallWebhook: monetized }));
 
 const scan: LiveTokenAnalytics = {
   mint: "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263",
@@ -79,7 +85,7 @@ function interaction(kind: "slash" | "select" | "button") {
   return {
     user, guildId, channelId: "444", applicationId: bot.id, client: { application: bot, user: bot },
     message: {
-      author: bot, applicationId: bot.id, interactionMetadata: { user },
+      author: bot, applicationId: bot.id, interactionMetadata: { user }, components: [],
       flags: new MessageFlagsBitField(MessageFlags.Ephemeral),
     },
     isChatInputCommand: () => kind === "slash",
@@ -96,12 +102,13 @@ function interaction(kind: "slash" | "select" | "button") {
 
 beforeAll(async () => {
   vi.stubEnv("DISCORD_BOT_TOKEN", "offline-test");
-  vi.stubEnv("PRIVATE_TRADER_WEBHOOK_URL", "");
+  vi.stubEnv("PRIVATE_TRADER_WEBHOOK_URL", "https://trader.invalid");
   await startDiscordBotIfConfigured();
 });
 afterAll(() => vi.unstubAllEnvs());
 beforeEach(() => {
   saved.clear();
+  for (const effect of [eligibility, privateSignal, monetized]) effect.mockClear();
   vi.mocked(scanSolanaTokenLive).mockReset().mockResolvedValue(scan);
   query.mockReset().mockImplementation(async (sql, params) => {
     if (sql.includes('"scan_display_preferences"')) {
@@ -203,10 +210,58 @@ describe("Discord scan audiences", () => {
       refresh.customId = `scan:refresh:${scan.mint}`;
       if (!privateReply) refresh.message.flags = new MessageFlagsBitField();
       await interact(refresh);
-      const card = refresh.followUp.mock.calls[0]?.[0];
+      expect(refresh.followUp).not.toHaveBeenCalled();
+      const card = refresh.editReply.mock.calls[0]?.[0];
       expect(JSON.stringify(card.components)).toContain(privateReply ? "Price:" : "Market cap:");
-      expect(Boolean(card.flags & MessageFlags.Ephemeral)).toBe(privateReply);
+      // Editing the original message leaves its existing visibility unchanged.
+      expect(card.flags).toBe(MessageFlags.IsComponentsV2);
     }
+  });
+
+  it("refreshes the same Discord card twice without crediting the viewer or publishing a call", async () => {
+    const slash = interaction("slash");
+    await interact({ ...slash, commandName: "scan", options: { getString: () => scan.mint } });
+    expect(query.mock.calls.filter(([sql]) => sql.startsWith('insert into "calls"'))).toHaveLength(1);
+    let components = slash.editReply.mock.calls[0]![0].components;
+    const controls = (card: typeof components) => card[0].toJSON().components.at(-1);
+    const original = controls(components);
+    expect(JSON.stringify(original)).toContain("call:thesis:1");
+    for (const effect of [eligibility, privateSignal, monetized]) expect(effect).toHaveBeenCalledTimes(1);
+
+    const defaultQuery = query.getMockImplementation()!;
+    const scannedAt = scan.fetchedAt.slice(0, -1); // PostgreSQL timestamp without time zone
+    query.mockClear().mockImplementation(async (sql, params) => {
+      if (sql.startsWith('select "fdv_usd", "scanned_at"')) return { rows: [[900000, scannedAt]] };
+      if (sql.includes("_botAttribution")) return { rows: [[824000, scannedAt, user.id, user.username, null]] };
+      return defaultQuery(sql, params);
+    });
+    saved.set("guild:333", ["price"]);
+    for (const priceUsd of [0.001, 0.002]) {
+      vi.mocked(scanSolanaTokenLive).mockResolvedValueOnce({ ...scan, priceUsd });
+      const refresh = interaction("button");
+      await interact({ ...refresh, customId: `scan:refresh:${scan.mint}`,
+        user: { ...user, id: "888", username: "viewer", displayName: "Viewer" },
+        message: { ...refresh.message, flags: new MessageFlagsBitField(), id: "555", components },
+      });
+      expect(refresh.deferUpdate).toHaveBeenCalledOnce();
+      expect(refresh.followUp).not.toHaveBeenCalled();
+      expect(refresh.editReply).toHaveBeenCalledOnce();
+      components = refresh.editReply.mock.calls[0]![0].components;
+      expect(controls(components)).toEqual(original);
+      expect(JSON.stringify(components)).toContain(`Price: **$${priceUsd}`);
+      expect(JSON.stringify(components)).toContain("@alice");
+      expect(JSON.stringify(components)).not.toContain("@viewer");
+    }
+    const writes = query.mock.calls.filter(([sql]) => /^(insert|update|delete)/i.test(sql));
+    expect(writes).toHaveLength(2);
+    for (const [sql, params] of writes) {
+      expect(sql).toContain('insert into "token_scans"');
+      expect(params).toContainEqual(expect.stringContaining('"observation":"refresh"'));
+      expect(params).not.toContain("888");
+      expect(JSON.stringify(params)).not.toContain("viewer");
+      expect(JSON.stringify(params)).not.toContain("entryCallId");
+    }
+    for (const effect of [eligibility, privateSignal, monetized]) expect(effect).toHaveBeenCalledTimes(1);
   });
 
   it("leaves Telegram on defaults without reading Discord preferences", async () => {
