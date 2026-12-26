@@ -63,6 +63,9 @@ catalogs:
     vite:
       specifier: ^7.3.2
       version: 7.3.8
+    zod:
+      specifier: ^4.6.6
+      version: 4.6.7
 
 overrides:
   proxy-addr@^2: ^2.0.8
@@ -213,7 +216,7 @@ importers:
         specifier: ^0.35.6
         version: 0.35.6(@types/node@25.9.12)
       zod:
-        specifier: ^4.6.6
+        specifier: 'catalog:'
         version: 4.6.7
     devDependencies:
       '@types/cookie-parser':
@@ -424,7 +427,7 @@ importers:
         specifier: 'catalog:'
         version: 7.3.8(@types/node@25.9.12)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15)(yaml@2.9.1)
       zod:
-        specifier: ^4.6.6
+        specifier: 'catalog:'
         version: 4.6.7
 
   artifacts/scanner-dashboard:
@@ -488,7 +491,7 @@ importers:
   lib/api-zod:
     dependencies:
       zod:
-        specifier: ^4.6.6
+        specifier: 'catalog:'
         version: 4.6.7
 
   lib/db:
@@ -503,7 +506,7 @@ importers:
         specifier: ^8.23.1
         version: 8.23.1
       zod:
-        specifier: ^4.6.6
+        specifier: 'catalog:'
         version: 4.6.7
     devDependencies:
       '@types/node':
