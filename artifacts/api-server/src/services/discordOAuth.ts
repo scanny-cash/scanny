@@ -1,4 +1,4 @@
-import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHmac, hkdfSync, randomBytes, timingSafeEqual } from "node:crypto";
 import { logger } from "../lib/logger";
 import { discordTeamOrigin } from "./adminWalletAuth";
 
@@ -32,10 +32,11 @@ export function discordRedirectUri(origin: string): string {
   return `${origin}/api/admin/auth/discord/callback`;
 }
 
-// The cookie holds only an independent nonce. Include it in the signature
-// without exposing it in the redirect URL or storing the OAuth state locally.
+// Derive a per-flow signing key. The browser holds only the random salt,
+// while the server secret stays private and the state travels via Discord.
 function signState(secret: string, browserNonce: string, body: string): string {
-  return createHmac("sha256", secret).update(`oauth:${browserNonce}:${body}`).digest("base64url");
+  const key = hkdfSync("sha256", secret, browserNonce, "scanny:discord-oauth", 32);
+  return createHmac("sha256", key).update(body).digest("base64url");
 }
 
 export function createOAuthState(origin: string, browserNonce: string, now = Date.now()): string {
@@ -49,6 +50,7 @@ export function createOAuthState(origin: string, browserNonce: string, now = Dat
 }
 
 export function verifyOAuthState(state: string, origin: string, browserNonce: string, now = Date.now()): boolean {
+  if (!/^[A-Za-z0-9_-]{43}$/.test(browserNonce)) return false;
   const secret = process.env["SESSION_SECRET"];
   if (!secret || secret.length < 32) return false;
   const [body, sig, extra] = state.split(".");
