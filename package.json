@@ -10,7 +10,7 @@
   },
   "private": true,
   "dependencies": {
-    "@replit/connectors-sdk": "^0.7.0"
+    "@replit/connectors-sdk": "^0.9.0"
   },
   "devDependencies": {
     "@rollup/rollup-darwin-arm64": "4.70.0",

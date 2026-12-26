@@ -164,8 +164,8 @@ importers:
   .:
     dependencies:
       '@replit/connectors-sdk':
-        specifier: ^0.7.0
-        version: 0.7.0
+        specifier: ^0.9.0
+        version: 0.9.0
     devDependencies:
       '@rollup/rollup-darwin-arm64':
         specifier: 4.70.0
@@ -1806,8 +1806,8 @@ packages:
   '@radix-ui/rect@1.1.4':
     resolution: {integrity: sha512-1VHE+ydUhKgZZWzIi1cymaFyHNXDq4RKm3/0RFtXlUEp0m0V3M7bZohM4hQNk9EsybFJZRB0yj0q6zaD6x7u/A==}
 
-  '@replit/connectors-sdk@0.7.0':
-    resolution: {integrity: sha512-8AXbiKo5b+0k/x/WjD5O5YIgTGYHx484bydTKLWXDLq6LW3sg0Aq1ClSjp3Mlc91NDpun47TDgIYgFIOKcj0EA==}
+  '@replit/connectors-sdk@0.9.0':
+    resolution: {integrity: sha512-8uc40rb2NGUGOJiMcqztoeO8NPqfM1r5heMpxy8zWw46z66vYZGOzelD63sGHbniaGWnAwkQ5Q1SADRYPZa9Cg==}
 
   '@replit/vite-plugin-cartographer@0.5.21':
     resolution: {integrity: sha512-E5rco8Mov05QDfUOjoim3MVJdDX0/pBYql5Jay3w9cqmU/QOL6cEOUAjsBZPB/V8FEChsk++sZUrcWt1bHaAoQ==}
@@ -4827,7 +4827,7 @@ snapshots:
 
   '@radix-ui/rect@1.1.4': {}
 
-  '@replit/connectors-sdk@0.7.0': {}
+  '@replit/connectors-sdk@0.9.0': {}
 
   '@replit/vite-plugin-cartographer@0.5.21':
     dependencies:
