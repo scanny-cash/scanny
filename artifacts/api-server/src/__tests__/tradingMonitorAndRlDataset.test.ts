@@ -318,11 +318,79 @@ describe("fixed-horizon counterfactual outcome scheduler", () => {
   });
 });
 
+describe("prior evidence in desk signals and training features", () => {
+  const start = Date.parse("2026-12-20T10:00:00Z");
+  const day = 86_400_000;
+  const time = (offset: number) => new Date(start + offset);
+  const call = {
+    id: 1, calledAt: time(0), callerId: 7, callerUsername: null, guildId: "g1",
+    mint: TOKEN_A, symbol: "A", name: "A", channelId: "c1", messageId: null,
+    entryPriceUsd: 1, entryMarketCapUsd: 100, currentPriceUsd: 1, currentMarketCapUsd: 100,
+    athPriceUsd: 9, athMarketCapUsd: 900, athMultiplier: 9, currentMultiplier: 1,
+    netReturnPct: 0, isFirstCall: true, triggeredVaultBuy: false, lastUpdatedAt: time(2 * day),
+  };
+  const checkpoint = {
+    id: 1, callId: 1, mint: TOKEN_A, horizon: "24h", targetAt: time(day), capturedAt: time(day),
+    captureLagSec: 0, priceUsd: 1.5, marketCapUsd: 150, liquidityUsd: 10_000,
+    volume5mUsd: null, volume1hUsd: null, returnMultiple: 1.5, returnPct: 50,
+    athMultipleSoFar: 1.5, pairDead: false,
+  };
+  function histories(snapshots: (typeof checkpoint)[], observations: number[], decision = day * 2) {
+    const at = time(decision);
+    const peaks = observations.map((ms, id) => ({
+      id, callId: 1, observedAt: time(ms), priceUsd: 1.5, marketCapUsd: 150, athMultiplier: 1.5,
+    }));
+    const desk = calculatePriorCallerStats({ at, history: [call], snapshots, peaks, multiCallerCount1h: 0 });
+    const [original, row] = buildRlDecisionDataset({
+      calls: [call, { ...call, id: 2, calledAt: at }], allCallsForHistory: [call],
+      snapshots, peakObservations: peaks, positions: [], scans: [], theses: [],
+    });
+    expect(row).toMatchObject({
+      caller_prior_calls: desk.priorCalls, caller_prior_hits: desk.priorHits,
+      caller_prior_hit_rate: desk.priorHitRate, caller_prior_avg_ath: desk.priorAvgAth,
+      caller_prior_7d_calls: desk.prior7dCalls, caller_prior_7d_hit_rate: desk.prior7dHitRate,
+    });
+    return { desk, original };
+  }
+
+  it("retains a late raw checkpoint without inventing a historical win or loss", () => {
+    const { desk, original } = histories([{ ...checkpoint, capturedAt: time(day + 1), captureLagSec: 0.001 }], []);
+    expect(original?.ret_24h_mult).toBe(1.5);
+    expect(desk).toMatchObject({ priorCalls: 0, priorHits: 0, priorHitRate: null, priorAvgAth: null });
+  });
+
+  it.each([-1, 0, day + 1])("excludes peaks outside the call window at offset %i", offset => {
+    expect(histories([], [offset]).desk.priorCalls).toBe(0);
+  });
+
+  it("includes either evidence source at exactly 24 hours", () => {
+    expect(histories([checkpoint], []).desk.priorHits).toBe(1);
+    expect(histories([], [day]).desk.priorHits).toBe(1);
+  });
+
+  it("keeps a priced miss when a later peak arrives after expiry", () => {
+    const miss = { ...checkpoint, priceUsd: 1, marketCapUsd: 100, athMultipleSoFar: 1, returnMultiple: 1, returnPct: 0 };
+    expect(histories([miss], [day + 1]).desk).toMatchObject({
+      priorCalls: 1, priorHits: 0, priorHitRate: 0, priorAvgAth: 1, prior7dHitRate: 0,
+    });
+  });
+
+  it("cuts off evidence at the earlier decision even during an active call", () => {
+    expect(histories([checkpoint], [60_001], 60_000).desk.priorHits).toBe(0);
+    expect(histories([], [60_000], 60_000).desk.priorHits).toBe(1);
+  });
+
+  it.each([{ mint: USDC }, { pairDead: true }, { capturedAt: time(day - 1) }])(
+    "rejects an ineligible checkpoint %o", change => {
+      expect(histories([{ ...checkpoint, ...change }], []).desk.priorCalls).toBe(0);
+    });
+});
+
 describe("leak-free RL/ML decision dataset builder", () => {
   it("signs the exact private body and excludes future caller peaks", async () => {
     const at = new Date("2026-12-22T10:00:00Z");
     const stats = calculatePriorCallerStats({
-      at, history: [{ id: 1, calledAt: new Date(at.getTime() - 86400_000) }],
+      at, history: [{ id: 1, mint: TOKEN_A, calledAt: new Date(at.getTime() - 86400_000) }],
       snapshots: [],
       peaks: [
         { callId: 1, observedAt: new Date(at.getTime() - 1000), athMultiplier: 2 },

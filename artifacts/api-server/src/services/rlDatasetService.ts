@@ -8,6 +8,8 @@
  * CSV, or JSON for offline RL / supervised ML decision models.
  */
 
+import { CALL_WINDOW_MS } from "./certificationEngine";
+import { inPriorCallWindow, isPriorCheckpoint } from "./priorCallEvidence";
 import { asc, desc, eq, gte, lte, and } from "drizzle-orm";
 import { db } from "@workspace/db";
 import {
@@ -344,14 +346,13 @@ export function buildRlDecisionDataset(input: {
       // expose a later ATH to an earlier decision. Only captured observations
       // available before this call may contribute to caller history.
       const knownSnapshots = (snapshotsByCallId.get(prev.id) ?? [])
-        .filter((snap) => snap.capturedAt.getTime() <= calledMs);
+        .filter((snap) => isPriorCheckpoint(prev, snap, calledMs));
       const observedAth = knownSnapshots.reduce((max, snap) => Math.max(max, snap.athMultipleSoFar ?? 1), 1);
       const observedPeak = (peaksByCallId.get(prev.id) ?? [])
-        .filter((peak) => peak.observedAt.getTime() <= calledMs)
+        .filter((peak) => inPriorCallWindow(prev, peak.observedAt, calledMs))
         .reduce((max, peak) => Math.max(max, peak.athMultiplier), observedAth);
       const isHit = observedPeak >= HIT_THRESHOLD_MULTIPLIER;
-      if (!isHit && calledMs - prevMs >= 86_400_000 &&
-          !knownSnapshots.some(s => +s.capturedAt > prevMs && +s.capturedAt <= prevMs + 86_400_000)) continue;
+      if (!isHit && calledMs - prevMs >= CALL_WINDOW_MS && !knownSnapshots.length) continue;
       priorCalls += 1;
       if (isHit) priorHits += 1;
       priorAthSum += observedPeak;
