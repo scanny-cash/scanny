@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="How Scanny records calls, counts wins, certifies callers and handles rewards.">
+  <meta name="theme-color" content="#faf8ff">
+  <title>Rules | Scanny</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <style>
+    @font-face{font-family:DynaPuff;src:url('/fonts/DynaPuff-variable.ttf') format('truetype');font-weight:400 700;font-display:swap}
+    :root{color-scheme:light;--bg:#faf8ff;--ink:#282238;--muted:#58506a;--card:#fff;--line:#ddd5ec;--primary:#6542bf;--tint:#eee7ff}
+    @media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#161320;--ink:#f1eafc;--muted:#c4b9d6;--card:#201b2d;--line:#4a415d;--primary:#c2a8ff;--tint:#302448}}
+    *{box-sizing:border-box}
+    body{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;line-height:1.65}
+    .shell{max-width:850px;margin:auto;padding:24px clamp(16px,4vw,42px) 48px}
+    header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-bottom:24px}
+    .brand{font-family:DynaPuff,system-ui,sans-serif;font-size:1.45rem;font-weight:600;color:var(--ink);text-decoration:none}
+    a{color:var(--primary);text-decoration:underline;text-underline-offset:3px}
+    a:focus-visible{outline:3px solid var(--primary);outline-offset:4px;border-radius:4px}
+    .back{display:inline-flex;align-items:center;min-height:44px;font-weight:600}
+    .eyebrow{font-size:.8rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--primary);margin:0 0 8px}
+    h1,h2{font-family:DynaPuff,system-ui,sans-serif;line-height:1.22;letter-spacing:-.02em}
+    h1{font-size:clamp(2.1rem,7vw,3.6rem);margin:0 0 16px}
+    h2{font-size:1.4rem;margin:0 0 12px}
+    p{margin:0 0 12px}
+    .intro{color:var(--muted);font-size:1.11rem;max-width:65ch}
+    .metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:25px 0;}
+    .metric{border:1px solid var(--line);background:var(--card);border-radius:16px;padding:15px;text-align:center}
+    .metric strong{display:block;font-family:DynaPuff,system-ui,sans-serif;color:var(--primary);font-size:clamp(1.35rem,4vw,2rem);line-height:1.2}
+    .metric span{display:block;color:var(--muted);font-size:.85rem;margin-top:5px}
+    .rule{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:clamp(18px,4vw,28px);margin:16px 0}
+    .rule ul{padding-left:1.25rem;margin:0}
+    .rule li+li{margin-top:8px}
+    .example{border-radius:12px;padding:12px 15px;margin:14px 0 0;background:var(--tint);font-weight:600}
+    .small{font-size:.93rem;color:var(--muted)}
+    .toc{display:flex;flex-wrap:wrap;gap:6px 17px;margin:0 0 24px}
+    .toc a{display:inline-flex;align-items:center;min-height:44px;font-size:.9rem;font-weight:600}
+    code{font-size:.92em;overflow-wrap:anywhere}
+    footer{margin-top:28px;padding-top:18px;border-top:1px solid var(--line);color:var(--muted);font-size:.875rem}
+    @media(max-width:380px){.metrics{gap:6px}.metric{padding:10px 5px}}
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <header>
+      <a class="brand" href="/">Scanny</a>
+      <a class="back" href="/">← Back to Scanny</a>
+    </header>
+    <main>
+      <p class="eyebrow">Caller Rewards</p>
+      <h1>How the rules work</h1>
+      <p class="intro">Call coins. Be honest about the entry. Build a track record. These rules explain what gets counted, how callers qualify, and when a reward can actually be earned.</p>
+      <div class="metrics" aria-label="Standard certification requirements">
+        <div class="metric"><strong>10</strong><span>counted calls</span></div>
+        <div class="metric"><strong>60%</strong><span>minimum hit rate</span></div>
+        <div class="metric"><strong>1.5×</strong><span>peak for a hit</span></div>
+      </div>
+      <nav class="toc" aria-label="Rules sections">
+        <a href="#calling">Calls</a><a href="#scoring">Scoring</a><a href="#certification">Certification</a><a href="#rewards">Rewards</a><a href="#conduct">Conduct</a><a href="#support">Support</a>
+      </nav>
+      <section class="rule" id="calling">
+        <h2>1. Making a call</h2>
+        <ul>
+          <li>Drop a Solana token's contract address (CA) into a group with Scanny enabled, or use <code>/scan</code>. Scanny records the caller, token, time and available entry data.</li>
+          <li>You have 15 seconds to undo a scan you made. After that, a losing or unsuccessful call is not a reason to erase your record.</li>
+          <li>Use the original entry when discussing a result. Reposting a token later does not make you its original caller or rewrite the earlier entry.</li>
+          <li>Addresses shared in private support tickets do not count as calls.</li>
+        </ul>
+      </section>
+      <section class="rule" id="scoring">
+        <h2>2. What counts as a win</h2>
+        <ul>
+          <li>A hit is a recorded peak of at least 1.5× the entry market cap during the 24-hour tracking window. If market-cap data is unavailable, Scanny can use the recorded price multiple instead.</li>
+          <li>A call still inside the tracking window can still become a hit. A verified call that finishes below the target is a miss.</li>
+          <li>Invalid entries or calls that finish without sufficient valid price evidence are marked Unverified. Unverified calls are excluded from the certification count and hit rate, not treated as losses.</li>
+          <li>Hit rate is wins divided by counted calls. Your all-time record in a server or group is used for certification.</li>
+        </ul>
+        <p class="example">Example: A call at $20,000 market cap that reaches $30,000 within the window is a 1.5× hit. It does not mean anyone bought or sold there.</p>
+      </section>
+      <section class="rule" id="certification">
+        <h2>3. Getting certified</h2>
+        <p>The standard gate is at least 10 counted calls and an all-time hit rate of 60% or better. Six hits from ten counted calls meet the numerical requirement.</p>
+        <p>Scanny may certify callers automatically when the gate is cleared; staff may also review eligibility, approve exceptions for individual groups, or revoke certification. Exceptions do not change the rules for everyone else. Revoked certification requires an administrator's review before it can be restored.</p>
+        <p class="small">Use <code>/callstatus</code> in Discord to check your recent calls, all-time qualification progress and available reward standing.</p>
+      </section>
+      <section class="rule" id="rewards">
+        <h2>4. How rewards work</h2>
+        <ul>
+          <li>Certification makes you eligible to participate; it does not mean every call is traded or paid.</li>
+          <li>Only eligible, accepted, closed real trades can contribute to caller rewards. Rewards depend on the actual net result, including losses and recorded transaction costs, not the peak on a PnL card.</li>
+          <li>Paper trades are simulations. They earn no SOL and never change reward points.</li>
+          <li>When live reward accounting is active, losses can reduce your points. Suspension starts at −10 points. Your share of subsequent accepted-trade profits restores your points to zero before new rewards can be earned.</li>
+          <li>Reward amounts vary and are not guaranteed. Payments are reviewed and sent manually after confirmation. A call, certification, or share card is not a promise of payment.</li>
+        </ul>
+        <p class="example">A good call can count toward certification without producing any reward. The call score and the trade result are separate.</p>
+      </section>
+      <section class="rule" id="conduct">
+        <h2>5. Keep it fair</h2>
+        <ul>
+          <li>No fabricated call history, impersonation, fake results, spam, or attempts to game scoring or rewards.</li>
+          <li>No coordinated manipulation, misleading token promotions, scams or harassment. Disclose paid promotions and relevant token affiliations when making calls.</li>
+          <li>Do not pressure other members to trade or misrepresent a Scanny card as proof of a personal profit. Staff may review suspected abuse and restrict or revoke participation.</li>
+        </ul>
+      </section>
+      <section class="rule" id="support">
+        <h2>6. Wallets, disputes and corrections</h2>
+        <ul>
+          <li>Set or update your Solana payout address using <code>/wallet</code> in a private chat with Scanny. Check the masked confirmation. Never send anyone your seed phrase or private key.</li>
+          <li>If a call looks wrong, or you have a reward question, use the Discord support panel or <code>/ticket</code> where available. Include the CA, approximate call time and relevant message link or screenshot.</li>
+          <li>Staff can review incorrect entries and missing data using the original record. A correction is not an opportunity to choose a better entry after the fact.</li>
+        </ul>
+        <p class="small">The public <a href="https://github.com/scanny-cash/scanny">scanner code</a> and <a href="https://github.com/scanny-cash/scanny-algorithms">scoring and reward algorithms</a> are available for scrutiny.</p>
+      </section>
+    </main>
+    <footer>
+      <p>Trading and tokens involve risk. Scanny's scans cannot catch everything, and past results do not guarantee future performance. Nothing here is financial advice.</p>
+      <p>Updated December 26, 2026 · <a href="/">Scanny.cash</a></p>
+    </footer>
+  </div>
+</body>
+</html>
