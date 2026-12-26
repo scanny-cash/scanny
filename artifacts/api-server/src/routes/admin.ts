@@ -29,6 +29,8 @@ import {
   getRequestOrigin,
   getTrustedAdminOrigin,
   isValidSolanaPublicKey,
+  isVaultOnlyMode,
+  isVaultWallet,
   requireAdminRole,
   requireAdminWallet,
   requireSameOrigin,
@@ -75,6 +77,10 @@ router.post(
     const walletAddress = req.body?.walletAddress;
     if (!isValidSolanaPublicKey(walletAddress)) {
       res.status(400).json({ error: "A valid Solana wallet address is required" });
+      return;
+    }
+    if (isVaultOnlyMode() && !isVaultWallet(walletAddress)) {
+      res.status(403).json({ error: "Vault wallet required" });
       return;
     }
     if ((process.env["SESSION_SECRET"]?.length ?? 0) < 32) {
@@ -142,6 +148,10 @@ router.post(
       )
     ) {
       res.status(400).json({ error: "Invalid wallet verification request" });
+      return;
+    }
+    if (isVaultOnlyMode() && !isVaultWallet(walletAddress)) {
+      res.status(403).json({ error: "Vault wallet required" });
       return;
     }
     if ((process.env["SESSION_SECRET"]?.length ?? 0) < 32) {
@@ -230,6 +240,7 @@ router.post(
 );
 
 router.get("/admin/auth/discord", (req, res): void => {
+  if (isVaultOnlyMode()) { res.status(404).end(); return; }
   const origin = getRequestOrigin(req);
   if (!origin) {
     res.status(400).type("text/plain").send("Could not determine the site origin.");
@@ -244,6 +255,7 @@ router.get("/admin/auth/discord", (req, res): void => {
 });
 
 router.get("/admin/auth/discord/callback", async (req, res): Promise<void> => {
+  if (isVaultOnlyMode()) { res.status(404).end(); return; }
   const origin = getRequestOrigin(req);
   const fail = (reason: string) => {
     const target = origin

@@ -61,17 +61,11 @@ export default function SiteAccessGate({ children }: { children: ReactNode }) {
     return () => window.removeEventListener("popstate", syncRoute);
   }, []);
 
-  // A wallet session only counts while that wallet is still connected; a
-  // Discord session has no wallet and is trusted from the server cookie alone.
-  const isDiscordSession =
-    session.data?.authenticated === true &&
-    !session.data.walletAddress &&
-    Boolean(session.data.discordUserId);
+  // A wallet session only counts while that wallet is still connected.
   const permitted =
     !session.isError &&
     session.data?.authenticated === true &&
-    (isDiscordSession ||
-      (connectedWallet !== null && connectedWallet === session.data.walletAddress));
+    connectedWallet !== null && connectedWallet === session.data.walletAddress;
 
   const clearPrivateCache = useCallback(() => {
     void client.cancelQueries({
@@ -217,11 +211,7 @@ export default function SiteAccessGate({ children }: { children: ReactNode }) {
     <>
       <div className="flex items-center justify-end gap-4 border-b border-scanny-border/70 bg-scanny-bg-elevated/80 px-4 py-2 text-[11px] text-scanny-muted sm:px-6">
         <span data-testid="text-site-session-role">
-          {isDiscordSession
-            ? `Signed in as ${session.data?.discordUsername ?? "Discord user"} · ${
-                ROLE_LABEL[role] ?? role
-              }`
-            : `Wallet verified · ${ROLE_LABEL[role] ?? role}`}
+          {`Wallet verified · ${ROLE_LABEL[role] ?? role}`}
         </span>
         <button
           className="inline-flex min-h-9 items-center gap-1.5 text-scanny-muted transition hover:text-scanny-cyan"

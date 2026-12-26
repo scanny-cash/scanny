@@ -82,11 +82,21 @@ export function isValidSolanaPublicKey(address: string): boolean {
 
 export function isAdminWalletAllowed(address: string): boolean {
   if (!isValidSolanaPublicKey(address)) return false;
+  if (isVaultOnlyMode()) return address === process.env["VAULT_WALLET_ADDRESS"];
   const allowlist = (process.env["ADMIN_WALLET_ALLOWLIST"] ?? "")
     .split(/[,\n]/)
     .map((value) => value.trim())
     .filter(Boolean);
   return allowlist.includes(address);
+}
+
+export function isVaultOnlyMode(): boolean {
+  return process.env["ADMIN_VAULT_ONLY"] === "true";
+}
+
+export function isVaultWallet(address: string): boolean {
+  return isVaultOnlyMode() && isValidSolanaPublicKey(address) &&
+    address === process.env["VAULT_WALLET_ADDRESS"];
 }
 
 /** The role a wallet gets just for proving its key. */
@@ -143,6 +153,7 @@ export function createAdminSessionToken(
   if (!secret || secret.length < 32) return null;
   const input: AdminSessionInput =
     typeof session === "string" ? { walletAddress: session } : session;
+  if (isVaultOnlyMode() && (!input.walletAddress || !isVaultWallet(input.walletAddress))) return null;
   const payload = Buffer.from(
     JSON.stringify({
       v: 2,
@@ -197,6 +208,7 @@ export function getAdminSessionFromToken(
     const walletAddress =
       typeof parsed.walletAddress === "string" ? parsed.walletAddress : null;
     if (walletAddress && !isValidSolanaPublicKey(walletAddress)) return null;
+    if (isVaultOnlyMode() && (!walletAddress || !isVaultWallet(walletAddress))) return null;
     const discordUserId =
       typeof parsed.discordUserId === "string" ? parsed.discordUserId : null;
     const discordUsername =
@@ -358,9 +370,17 @@ export function getTrustedAdminOrigin(req: Request): string | null {
     return null;
   }
 
+  const configuredOrigins = process.env["ADMIN_ALLOWED_ORIGINS"];
+  if (configuredOrigins) {
+    const allowed = configuredOrigins.split(",").map((value) => value.trim()).filter(Boolean);
+    if (!allowed.includes(origin.origin) || req.get("host")?.toLowerCase() !== origin.host.toLowerCase()) {
+      return null;
+    }
+    return origin.origin;
+  }
+
   const configuredHosts = [
     req.get("host"),
-    req.get("x-forwarded-host"),
     process.env["REPLIT_DEV_DOMAIN"],
     ...(process.env["REPLIT_DOMAINS"] ?? "").split(","),
   ]

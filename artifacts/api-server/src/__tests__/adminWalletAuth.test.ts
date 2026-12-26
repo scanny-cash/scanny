@@ -19,6 +19,8 @@ import { eq, sql } from "drizzle-orm";
 import {
   createAdminChallenge,
   createAdminSessionToken,
+  getAdminSessionFromToken,
+  getTrustedAdminOrigin,
   getAdminWalletFromToken,
   isAdminWalletAllowed,
   requireAdminWallet,
@@ -30,6 +32,9 @@ import app from "../app";
 
 const previousSecret = process.env["SESSION_SECRET"];
 const previousAllowlist = process.env["ADMIN_WALLET_ALLOWLIST"];
+const previousVaultOnly = process.env["ADMIN_VAULT_ONLY"];
+const previousVaultWallet = process.env["VAULT_WALLET_ADDRESS"];
+const previousAllowedOrigins = process.env["ADMIN_ALLOWED_ORIGINS"];
 const SESSION_SECRET = "admin-wallet-auth-test-secret-which-is-long-enough";
 
 afterEach(() => {
@@ -37,6 +42,12 @@ afterEach(() => {
   else process.env["SESSION_SECRET"] = previousSecret;
   if (previousAllowlist === undefined) delete process.env["ADMIN_WALLET_ALLOWLIST"];
   else process.env["ADMIN_WALLET_ALLOWLIST"] = previousAllowlist;
+  if (previousVaultOnly === undefined) delete process.env["ADMIN_VAULT_ONLY"];
+  else process.env["ADMIN_VAULT_ONLY"] = previousVaultOnly;
+  if (previousVaultWallet === undefined) delete process.env["VAULT_WALLET_ADDRESS"];
+  else process.env["VAULT_WALLET_ADDRESS"] = previousVaultWallet;
+  if (previousAllowedOrigins === undefined) delete process.env["ADMIN_ALLOWED_ORIGINS"];
+  else process.env["ADMIN_ALLOWED_ORIGINS"] = previousAllowedOrigins;
 });
 
 function encodeBase58(bytes: Buffer): string {
@@ -84,6 +95,37 @@ function mockResponse() {
 }
 
 describe("Solana admin wallet authentication", () => {
+  it("does not trust a spoofed forwarded host for admin origin checks", () => {
+    process.env["ADMIN_ALLOWED_ORIGINS"] = "https://scannybot.fun,https://scanny.cash";
+    const request = { get: (name: string) => ({ origin: "https://evil.example",
+      host: "scannybot.fun", "x-forwarded-host": "evil.example" })[name.toLowerCase()] } as Request;
+    expect(getTrustedAdminOrigin(request)).toBeNull();
+    const wrongHost = { get: (name: string) => ({ origin: "https://scannybot.fun",
+      host: "evil.example", "x-forwarded-host": "scannybot.fun" })[name.toLowerCase()] } as Request;
+    expect(getTrustedAdminOrigin(wrongHost)).toBeNull();
+    const valid = { get: (name: string) => ({ origin: "https://scannybot.fun",
+      host: "scannybot.fun" })[name.toLowerCase()] } as Request;
+    expect(getTrustedAdminOrigin(valid)).toBe("https://scannybot.fun");
+  });
+  it("invalidates non-vault and Discord sessions when vault-only mode is enabled", () => {
+    const vault = makeWallet();
+    const other = makeWallet();
+    process.env["SESSION_SECRET"] = SESSION_SECRET;
+    process.env["ADMIN_WALLET_ALLOWLIST"] = other.address;
+    const oldWalletSession = createAdminSessionToken(other.address)!;
+    const oldDiscordSession = createAdminSessionToken({ discordUserId: "123", role: "team" })!;
+    process.env["VAULT_WALLET_ADDRESS"] = vault.address;
+    process.env["ADMIN_VAULT_ONLY"] = "true";
+    expect(isAdminWalletAllowed(vault.address)).toBe(true);
+    expect(isAdminWalletAllowed(other.address)).toBe(false);
+    expect(getAdminSessionFromToken(oldWalletSession)).toBeNull();
+    expect(getAdminSessionFromToken(oldDiscordSession)).toBeNull();
+    expect(createAdminSessionToken(other.address)).toBeNull();
+    expect(createAdminSessionToken({ discordUserId: "123", role: "team" })).toBeNull();
+    expect(getAdminSessionFromToken(createAdminSessionToken(vault.address)!)).toMatchObject({
+      walletAddress: vault.address, role: "team",
+    });
+  });
   it("accepts an allowlisted wallet signature and rejects altered messages", () => {
     const { address, privateKey } = makeWallet();
     process.env["ADMIN_WALLET_ALLOWLIST"] = address;
