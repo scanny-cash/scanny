@@ -272,7 +272,13 @@ router.post(
             : await revokeCallerCertification(id, actor, reason ?? undefined);
       const notification =
         action !== "revoke"
-          ? await notifyCallerMonetized(result.caller)
+          ? await notifyCallerMonetized(result.caller, {
+              evaluation: result.evaluation,
+              trigger:
+                action === "approve_exception"
+                  ? "manual_exception"
+                  : "manual_approve",
+            })
           : null;
 
       res.json({ ...result, notification });

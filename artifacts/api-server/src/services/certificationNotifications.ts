@@ -14,6 +14,11 @@ import {
   sendTelegramMonetizationWelcome,
 } from "./telegramBot";
 import { getTelegramAvatarDataUri } from "./telegramAvatar";
+import type { CallerCertificationEvaluation } from "./certificationEngine";
+import {
+  postMonetizedCallerWebhook,
+  type MonetizationTrigger,
+} from "./monetizationWebhook";
 
 export type CertificationNotificationResult = {
   status: "sent" | "partial" | "failed" | "skipped";
@@ -74,7 +79,20 @@ function deliveryLabel(
 
 export async function notifyCallerMonetized(
   caller: GroupCaller,
+  context?: {
+    evaluation?: CallerCertificationEvaluation | null;
+    trigger?: MonetizationTrigger;
+  },
 ): Promise<CertificationNotificationResult> {
+  void postMonetizedCallerWebhook(
+    {
+      caller,
+      evaluation: context?.evaluation ?? null,
+      trigger: context?.trigger,
+    },
+    { warn: (msg) => logger.warn(msg) },
+  );
+
   const isTelegram = caller.discordUserId.startsWith("telegram:");
   const platform = isTelegram
     ? "telegram"

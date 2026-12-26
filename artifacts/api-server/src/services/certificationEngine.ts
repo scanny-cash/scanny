@@ -346,7 +346,10 @@ export async function syncCallerEligibility(
     const { notifyCallerMonetized } = await import(
       "./certificationNotifications"
     );
-    await notifyCallerMonetized(certifiedCaller);
+    await notifyCallerMonetized(certifiedCaller, {
+      evaluation,
+      trigger: "auto_certify",
+    });
 
     return { caller: certifiedCaller, evaluation, autoCertified: true };
   }

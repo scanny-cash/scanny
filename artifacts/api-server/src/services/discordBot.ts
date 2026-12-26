@@ -20,6 +20,7 @@ import {
   type ModalSubmitInteraction,
 } from "discord.js";
 import { db } from "@workspace/db";
+import { postMonetizedCallWebhook } from "./monetizationWebhook";
 import { createCardShareRedirectUrl } from "./cardShareLinks";
 import {
   callerGroupProfilesTable,
@@ -983,7 +984,21 @@ export async function recordLiveScanAndCall(params: {
     })
     .returning();
 
-  await syncCallerEligibility(caller.id);
+  const syncResult = await syncCallerEligibility(caller.id);
+  if (call && syncResult.caller.certificationStatus === "certified") {
+    void postMonetizedCallWebhook(
+      {
+        callId: call.id,
+        isFirstCall: call.isFirstCall,
+        guildId,
+        channelId: call.channelId,
+        caller: syncResult.caller,
+        evaluation: syncResult.evaluation,
+        scan,
+      },
+      { warn: (message) => logger.warn(message) },
+    );
+  }
   const firstCallPerformance = await getFirstCallerPerformanceForMintInGuild(
     scan,
     guildId,
