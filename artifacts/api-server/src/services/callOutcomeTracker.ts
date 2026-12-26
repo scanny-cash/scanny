@@ -1,3 +1,4 @@
+import { invalidEntry } from "./entryReview";
 import { quotesFor } from "./marketData";
 /**
  * Fixed-Horizon Call Outcome Tracker (Counterfactual Rewards for RL/ML)
@@ -19,6 +20,7 @@ import {
 import { logger } from "../lib/logger";
 import {
   isNetPositiveCall,
+  CALL_WINDOW_MS,
   syncCallerEligibility,
 } from "./certificationEngine";
 import { reconcileScanPeaks, type CallerToSync } from "./scanPeaks";
@@ -43,7 +45,7 @@ export const OUTCOME_HORIZONS: readonly HorizonSpec[] = [
 
 const POLL_INTERVAL_MS = 60_000;
 const LOOKBACK_WINDOW_MS = 32 * 60 * 60 * 1000; // Covers 24h + 6h lag window
-export const LIVE_ATH_REFRESH_WINDOW_MS = 24 * 60 * 60 * 1000; // Refresh ATH every 60s for calls <24h old
+export const LIVE_ATH_REFRESH_WINDOW_MS = CALL_WINDOW_MS; // Refresh ATH every 60s for calls <24h old
 
 
 export interface DueHorizonTask {
@@ -216,7 +218,7 @@ export async function pollCallOutcomesOnce(now = new Date()): Promise<{
         athMultiplier: callsTable.athMultiplier,
       })
       .from(callsTable)
-      .where(gte(callsTable.calledAt, windowStart))
+      .where(and(gte(callsTable.calledAt, windowStart), sql`not ${invalidEntry}`))
       .orderBy(desc(callsTable.calledAt));
 
     if (recentCalls.length === 0) {
@@ -235,7 +237,10 @@ export async function pollCallOutcomesOnce(now = new Date()): Promise<{
         horizon: callOutcomeSnapshotsTable.horizon,
       })
       .from(callOutcomeSnapshotsTable)
-      .where(inArray(callOutcomeSnapshotsTable.callId, callIds));
+      .where(and(
+        inArray(callOutcomeSnapshotsTable.callId, callIds),
+        sql`${callOutcomeSnapshotsTable.priceUsd} is not null or ${callOutcomeSnapshotsTable.returnMultiple} is not null`,
+      ));
 
     const existingKeys = new Set(
       existingRows.map((row) => `${row.callId}:${row.horizon}`),
@@ -354,26 +359,31 @@ export async function pollCallOutcomesOnce(now = new Date()): Promise<{
           ? Math.max(task.athMultiplier, nextAthPrice / task.entryPriceUsd)
           : task.athMultiplier;
 
+      const checkpoint = {
+        callId: task.callId,
+        mint: task.mint,
+        horizon: task.horizon,
+        targetAt: task.targetAt,
+        capturedAt,
+        captureLagSec: lag,
+        priceUsd,
+        marketCapUsd,
+        liquidityUsd: quote.liquidityUsd,
+        volume5mUsd: quote.volume5mUsd,
+        volume1hUsd: quote.volume1hUsd,
+        returnMultiple,
+        returnPct,
+        athMultipleSoFar: nextAthMult,
+        pairDead: false,
+      };
       const inserted = await db
         .insert(callOutcomeSnapshotsTable)
-        .values({
-          callId: task.callId,
-          mint: task.mint,
-          horizon: task.horizon,
-          targetAt: task.targetAt,
-          capturedAt,
-          captureLagSec: lag,
-          priceUsd,
-          marketCapUsd,
-          liquidityUsd: quote.liquidityUsd,
-          volume5mUsd: quote.volume5mUsd,
-          volume1hUsd: quote.volume1hUsd,
-          returnMultiple,
-          returnPct,
-          athMultipleSoFar: nextAthMult,
-          pairDead: false,
+        .values(checkpoint)
+        .onConflictDoUpdate({
+          target: [callOutcomeSnapshotsTable.callId, callOutcomeSnapshotsTable.horizon],
+          set: checkpoint,
+          setWhere: sql`${callOutcomeSnapshotsTable.priceUsd} is null and ${callOutcomeSnapshotsTable.returnMultiple} is null`,
         })
-        .onConflictDoNothing()
         .returning({ id: callOutcomeSnapshotsTable.id });
 
       if (inserted.length > 0) {

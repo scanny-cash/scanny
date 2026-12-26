@@ -54,7 +54,7 @@ function summarize(
   return summarizeCallStatus({
     certificationStatus,
     standing,
-    evaluation: evaluateCallerCertification(calls),
+    evaluation: evaluateCallerCertification(calls, NOW.getTime()),
     recentCalls,
     liveTrackingWindowMs: TRACKING_WINDOW_MS,
     now: NOW,
@@ -237,6 +237,24 @@ describe("buildCallStatusEmbed", () => {
     });
   }
 
+  it("omits invalid entries and unpriced expired calls from both rates and the qualification count", () => {
+    const rows = [
+      win({ symbol: "BAD", entryPriceUsd: 0 }),
+      call({ symbol: "GAP", hoursAgo: 24, hasPricedCheckpoint: false }),
+      win({ symbol: "PEAK", hasPricedCheckpoint: false }),
+      call({ symbol: "MISS", hasPricedCheckpoint: true }),
+      call({ symbol: "OPEN", hoursAgo: 23, hasPricedCheckpoint: false }),
+    ];
+    const summary = summarize(rows);
+    expect(summary).toMatchObject({ totalCalls: 3, totalWins: 1, allTimeWinRatePct: 33.33,
+      recentUnverified: 2, recentWinRatePct: 33.33, recentTracking: 1 });
+    const embed = embedFor(rows);
+    expect(embed.fields[1]!.value).toContain("$GAP** · Unverified");
+    expect(embed.fields[1]!.value).toContain("$BAD** · Unverified");
+    expect(embed.fields[0]!.value).toContain("Unverified calls excluded · 2");
+    expect(embedFor(rows.slice(0, 2)).fields[1]!.value).toContain("No verified results");
+  });
+
   it("tells a new caller how to start", () => {
     const embed = embedFor([]);
 
@@ -372,7 +390,7 @@ describe("buildCallStatusEmbed", () => {
     const embed = embedFor([win()]);
 
     expect(embed.footerText).toContain("1.5x");
-    expect(embed.footerText).toContain("every call you made here");
+    expect(embed.footerText).toContain("Unverified calls do not affect your win rate");
   });
 
   it("stays inside Discord's embed field limit with hostile symbols", () => {

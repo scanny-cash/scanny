@@ -49,6 +49,7 @@ import {
 import { discordInstallUrl, getInstalledGuilds, leaveDiscordGuild } from "../services/discordBot";
 import {
   evaluateCallerCertification,
+  scoredCallFields,
   getFullLeaderboard,
 } from "../services/certificationEngine";
 import {
@@ -729,7 +730,7 @@ router.get(
 
     const [calls, auditLog] = await Promise.all([
       db
-        .select()
+        .select(scoredCallFields)
         .from(callsTable)
         .where(
           and(

@@ -38,7 +38,8 @@ vi.mock("../services/solanaScanner", async (load) => ({
 vi.mock("../services/callerGroupService", () => ({
   getOrCreateCallerGroupProfile: async () => ({ id: 1, callerId: 1 }),
 }));
-vi.mock("../services/certificationEngine", () => ({
+vi.mock("../services/certificationEngine", async (load) => ({
+  ...await load<typeof import("../services/certificationEngine")>(),
   syncCallerEligibility: async () => ({ caller: { certificationStatus: "unqualified" } }),
 }));
 

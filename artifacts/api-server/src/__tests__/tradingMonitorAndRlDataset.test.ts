@@ -389,7 +389,7 @@ describe("leak-free RL/ML decision dataset builder", () => {
     const call1 = { ...baseCall, id: 10, calledAt: t1, athMultiplier: 100.0 };
     const call2 = { ...baseCall, id: 11, calledAt: t2, athMultiplier: 1.1 };
 
-    const rows = buildRlDecisionDataset({
+    const dataset: Parameters<typeof buildRlDecisionDataset>[0] = {
       calls: [call1, call2],
       allCallsForHistory: [call1, call2,
         { ...call1, id: 12, guildId: "another-guild", calledAt: new Date(t1.getTime() - 60_000) }],
@@ -541,8 +541,16 @@ describe("leak-free RL/ML decision dataset builder", () => {
           dexPrograms: ["pump.fun"],
         },
       ],
+    };
+    const rows = buildRlDecisionDataset(dataset);
+    const reviewed = buildRlDecisionDataset({ ...dataset, scans: dataset.scans.map(scan => ({
+      ...scan, rawSnapshot: { ...scan.rawSnapshot, _outcomeReview: { callId: 10, reason: "retired_pool" } },
+    })) });
+    expect(reviewed[0]).toMatchObject({
+      entry_price_usd: null, ret_1h_mult: null, ret_24h_mult: null, ath_multiplier: null,
+      hit_1_5x: null, exit_efficiency: null, realized_multiple: 2.25,
     });
-
+    expect(reviewed[1]!.caller_prior_calls).toBe(0);
     expect(rows).toHaveLength(2);
 
     // Call 1 (taken): zero prior calls -> null hit rate (never leaked from Call 1 or Call 2)

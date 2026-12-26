@@ -8,10 +8,13 @@ it.skipIf(!testUrl)("recovers a missed liquid peak exactly once without changing
   expect(new URL(testUrl!).hostname).toBe("127.0.0.1");
   vi.stubEnv("DATABASE_URL", testUrl!);
   const { db, pool } = await import("@workspace/db");
+  const { scoredCallFields, evaluateCallerCertification } = await import("../services/certificationEngine");
+  const { callsTable } = await import("@workspace/db/schema");
   const { reconcileScanPeaks } = await import("../services/scanPeaks");
   try {
     await db.transaction(async tx => {
       await tx.execute(sql`
+        create temporary table call_outcome_snapshots on commit drop as select * from public.call_outcome_snapshots with no data;
         create temporary table calls on commit drop as select * from public.calls with no data;
         create temporary table token_scans on commit drop as select * from public.token_scans with no data;
         create temporary table call_peak_observations on commit drop as select * from public.call_peak_observations with no data;
@@ -42,6 +45,35 @@ it.skipIf(!testUrl)("recovers a missed liquid peak exactly once without changing
       expect(await reconcileScanPeaks(start, new Date("2026-12-26T05:25:00Z"), tx)).toEqual([]);
       expect(await reconcileScanPeaks(start, end, tx)).toEqual([{ callerId: 7, guildId: "guild" }]);
       expect(await reconcileScanPeaks(start, end, tx)).toEqual([]);
+      const before = await tx.select(scoredCallFields).from(callsTable);
+      expect(evaluateCallerCertification(before, +end)).toMatchObject({
+        totalCallsCount: 1, positiveCallsCount: 1, unverifiedCallsCount: 1, hitRatePct: 100,
+      });
+      await tx.execute(sql`insert into call_outcome_snapshots (call_id,mint,price_usd,liquidity_usd,
+        return_multiple, pair_dead, target_at, captured_at) values (639,'mint',0.000004,1000,0.56,false,now(),now())`);
+      // A terminal quote after the 24h window cannot prove an intraday miss.
+      await tx.execute(sql`update call_outcome_snapshots set
+        target_at=timestamp '2026-12-27 05:24:35.896',
+        captured_at=timestamp '2026-12-27 05:25:01'`);
+      const late = await tx.select(scoredCallFields).from(callsTable);
+      expect(evaluateCallerCertification(late, +end).unverifiedCallsCount).toBe(1);
+      await tx.execute(sql`update call_outcome_snapshots set
+        target_at=timestamp '2026-12-26 05:29:35.896',
+        captured_at=timestamp '2026-12-26 05:30:01'`);
+      const after = await tx.select(scoredCallFields).from(callsTable);
+      expect(evaluateCallerCertification(after, +end)).toMatchObject({
+        totalCallsCount: 2, positiveCallsCount: 1, unverifiedCallsCount: 0, hitRatePct: 50,
+      });
+      await tx.execute(sql`update token_scans set raw_snapshot=raw_snapshot ||
+        '{"_outcomeReview":{"callId":638,"reason":"retired_pool"}}'::jsonb where id=1`);
+      const reviewed = await tx.select(scoredCallFields).from(callsTable);
+      expect(evaluateCallerCertification(reviewed, +end)).toMatchObject({
+        totalCallsCount: 1, positiveCallsCount: 0, unverifiedCallsCount: 1, hitRatePct: 0,
+      });
+      await tx.execute(sql`update token_scans set raw_snapshot=raw_snapshot ||
+        '{"_outcomeReview":{"callId":638,"reason":"conflicting_pools"}}'::jsonb where id=1`);
+      const conflict = await tx.select(scoredCallFields).from(callsTable);
+      expect(evaluateCallerCertification(conflict, +end).unverifiedCallsCount).toBe(1);
       const calls = await tx.execute(sql`select id, ath_market_cap_usd, current_market_cap_usd from calls order by id`);
       expect(calls.rows).toEqual([
         { id: 638, ath_market_cap_usd: 12684, current_market_cap_usd: 4500 },

@@ -111,6 +111,9 @@ describe("syncCallerEligibility auto-certify", () => {
         certificationStatus: "certified",
         certifiedBy: "system:auto-certify",
       }),
+      { trigger: "auto_certify", evaluation: expect.objectContaining({
+        totalCallsCount: 10, positiveCallsCount: 6, hitRatePct: 60, unverifiedCallsCount: 0,
+      }) },
     );
   });
 
