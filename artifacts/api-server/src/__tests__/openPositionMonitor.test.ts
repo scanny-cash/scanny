@@ -5,6 +5,13 @@ vi.mock("@workspace/db", () => ({ db: {} }));
 import { alertKinds, selectTokenQuotes } from "../services/openPositionMonitor";
 
 describe("position quote alerts", () => {
+  it("warns on a 25% drawdown from entry or any later peak, even without a prior rally", () => {
+    const observed = { entryPriceUsd: 100, previousLiquidityUsd: null, liquidityUsd: 10_000 };
+    expect(alertKinds({ ...observed, currentPriceUsd: 75, peakPriceUsd: 75 })).toEqual(["trailing_25pct"]);
+    expect(alertKinds({ ...observed, currentPriceUsd: 90, peakPriceUsd: 120 })).toEqual(["trailing_25pct"]);
+    expect(alertKinds({ ...observed, currentPriceUsd: 90.01, peakPriceUsd: 120 })).toEqual([]);
+  });
+
   it("fires each reached rung and detects a real drawdown and liquidity drain", () => {
     expect(alertKinds({ entryPriceUsd: 1, currentPriceUsd: 2.1, peakPriceUsd: 2.1,
       previousLiquidityUsd: 50_000, liquidityUsd: 50_000 })).toEqual(["tp_1.5x", "tp_2x"]);
