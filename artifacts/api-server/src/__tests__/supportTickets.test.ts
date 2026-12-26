@@ -18,8 +18,11 @@ import {
   buildTicketPanelMessage,
   buildTicketTopic,
   buildTicketWelcomeMessage,
+  TICKET_COMMAND,
   handleSupportTicketButton,
+  handleTicketCommand,
   handleTicketPanelCommand,
+  syncTicketCommands,
   isSupportTicketChannel,
   isTicketButtonId,
   parseTicketTopic,
@@ -47,6 +50,7 @@ interface FakeOptions {
   inherits?: boolean;
   createFails?: boolean;
   overwriteFails?: boolean;
+  commandRegistrationFails?: boolean;
   withLog?: boolean;
   withCategory?: boolean;
 }
@@ -134,6 +138,11 @@ function createServer(options: FakeOptions = {}) {
       ]),
     },
     members: { me, fetchMe: vi.fn(async (..._args: any[]) => me) },
+    commands: {
+      create: vi.fn(async (..._args: any[]) => {
+        if (options.commandRegistrationFails) throw new Error("Missing Access");
+      }),
+    },
     channels: {
       cache: channels,
       create: vi.fn(async (init: any) => {
@@ -635,6 +644,21 @@ describe("/ticketpanel", () => {
     expect(channel.send).toHaveBeenCalledTimes(1);
     const panel = (channel.send.mock.calls[0] as any[])[0];
     expect(panel.components[0].toJSON().components[0].custom_id).toBe("ticket:create");
+    expect(interaction.editReply).toHaveBeenCalledWith(
+      "Ticket panel posted. Members can also use `/ticket`.",
+    );
+    // Posting a panel is also when a newly set-up server gets /ticket.
+    expect(server.guild.commands.create).toHaveBeenCalledTimes(1);
+    expect((server.guild.commands.create.mock.calls[0] as any[])[0].name).toBe("ticket");
+  });
+
+  it("still posts the panel when /ticket cannot be registered", async () => {
+    const server = createServer({ commandRegistrationFails: true });
+    const channel = textChannel();
+    const interaction = commandInteraction({ guild: server.guild, channel });
+    await runCommand(interaction);
+
+    expect(channel.send).toHaveBeenCalledTimes(1);
     expect(interaction.editReply).toHaveBeenCalledWith("Ticket panel posted.");
   });
 
@@ -656,5 +680,98 @@ describe("/ticketpanel", () => {
 
     expect(channel.send).not.toHaveBeenCalled();
     expect((interaction.editReply.mock.calls[0] as any[])[0]).toContain("private category");
+  });
+});
+
+describe("/ticket", () => {
+  function ticketCommandInteraction(input: { guild?: any; userId?: string; username?: string }) {
+    return {
+      commandName: "ticket",
+      user: { id: input.userId ?? ALICE, username: input.username ?? "alice" },
+      guild: input.guild ?? null,
+      guildId: input.guild?.id ?? null,
+      inCachedGuild: () => Boolean(input.guild),
+      deferReply: vi.fn(async (..._args: any[]) => undefined),
+      editReply: vi.fn(async (..._args: any[]) => undefined),
+    };
+  }
+  const runTicket = (interaction: unknown) =>
+    handleTicketCommand(interaction as ChatInputCommandInteraction);
+
+  it("is a server-only command anyone can use", () => {
+    const json = TICKET_COMMAND.toJSON();
+
+    expect(json.name).toBe("ticket");
+    expect(json.default_member_permissions).toBeUndefined();
+    expect(json.contexts).toEqual([0]);
+    expect(json.description.length).toBeLessThanOrEqual(100);
+  });
+
+  it("opens the same private ticket as the panel button", async () => {
+    const server = createServer();
+    const interaction = ticketCommandInteraction({ guild: server.guild });
+    await runTicket(interaction);
+
+    expect(interaction.deferReply.mock.calls[0]![0]).toEqual({ flags: 64 });
+    expect(server.created).toHaveLength(1);
+    expect(server.created[0].name).toBe("ticket-alice");
+    expect(server.created[0].parent).toBe(CATEGORY_ID);
+    const channel = [...server.channels.values()].find((c) => c.name === "ticket-alice");
+    expect(channel.permissionOverwrites.create.mock.calls[0][0]).toBe(ALICE);
+    expect(lastReply(interaction)).toBe(`Your ticket is open: <#${channel.id}>`);
+    expect((server.log.send.mock.calls[0] as any[])[0].content).toContain("Ticket opened");
+  });
+
+  it("shares the one-ticket limit with the button", async () => {
+    const server = createServer();
+    await run(buttonInteraction({ customId: "ticket:create", guild: server.guild }));
+    const interaction = ticketCommandInteraction({ guild: server.guild });
+    await runTicket(interaction);
+
+    expect(server.created).toHaveLength(1);
+    expect(lastReply(interaction)).toContain("You already have an open ticket");
+  });
+
+  it("explains itself in a server without tickets", async () => {
+    const server = createServer({ withCategory: false });
+    const interaction = ticketCommandInteraction({ guild: server.guild });
+    await runTicket(interaction);
+
+    expect(server.guild.channels.create).not.toHaveBeenCalled();
+    expect(lastReply(interaction)).toContain("not set up");
+  });
+
+  it("never throws into the gateway listener", async () => {
+    const server = createServer();
+    const interaction = ticketCommandInteraction({ guild: server.guild });
+    interaction.deferReply.mockRejectedValueOnce(new Error("Unknown interaction"));
+
+    await expect(runTicket(interaction)).resolves.toBeUndefined();
+  });
+
+  it("is registered only in servers that have a ticket category", async () => {
+    const withTickets = createServer();
+    const without = createServer({ withCategory: false });
+    without.guild.id = "100000000000000002";
+
+    const registered = await syncTicketCommands([
+      withTickets.guild,
+      without.guild,
+    ] as any);
+
+    expect(registered).toEqual([GUILD_ID]);
+    expect(withTickets.guild.commands.create).toHaveBeenCalledTimes(1);
+    expect((withTickets.guild.commands.create.mock.calls[0] as any[])[0].name).toBe("ticket");
+    expect(without.guild.commands.create).not.toHaveBeenCalled();
+  });
+
+  it("keeps going when one server refuses the registration", async () => {
+    const broken = createServer({ commandRegistrationFails: true });
+    broken.guild.id = "100000000000000003";
+    const fine = createServer();
+
+    const registered = await syncTicketCommands([broken.guild, fine.guild] as any);
+
+    expect(registered).toEqual([GUILD_ID]);
   });
 });
