@@ -50,7 +50,51 @@ export function entryPriceSource(scan: Pick<TokenScan, "mint" | "guildId" | "pri
   return prices.length === 1 ? prices[0] as "geckoterminal" | "jupiter" : null;
 }
 
-export interface RlDecisionRow {
+// V1 exports had no version or short-horizon timing. Append these columns so
+// existing CSV offsets and raw observed return multiples keep their meaning.
+// Missing, unverified and uncalled observations have no snapshot to timestamp.
+function checkpointTiming(s5m?: CallOutcomeSnapshot, s15m?: CallOutcomeSnapshot,
+                          s1h?: CallOutcomeSnapshot, s4h?: CallOutcomeSnapshot) {
+  return {
+    dataset_schema_version: 2 as const,
+    outcome_5m_target_at: s5m?.targetAt.toISOString() ?? null,
+    outcome_5m_captured_at: s5m?.capturedAt.toISOString() ?? null,
+    outcome_5m_capture_lag_sec: s5m?.captureLagSec ?? null,
+    outcome_15m_target_at: s15m?.targetAt.toISOString() ?? null,
+    outcome_15m_captured_at: s15m?.capturedAt.toISOString() ?? null,
+    outcome_15m_capture_lag_sec: s15m?.captureLagSec ?? null,
+    outcome_1h_target_at: s1h?.targetAt.toISOString() ?? null,
+    outcome_1h_captured_at: s1h?.capturedAt.toISOString() ?? null,
+    outcome_1h_capture_lag_sec: s1h?.captureLagSec ?? null,
+    outcome_4h_target_at: s4h?.targetAt.toISOString() ?? null,
+    outcome_4h_captured_at: s4h?.capturedAt.toISOString() ?? null,
+    outcome_4h_capture_lag_sec: s4h?.captureLagSec ?? null,
+  };
+}
+
+// For evaluation only. Raw ret_* values can be late. Select an explicit
+// tolerance to include delayed observations. Never infer timestamps for v1.
+const targetSeconds = { "5m": 300, "15m": 900, "1h": 3600, "4h": 14400 };
+export function returnWithinLag(
+  row: Partial<RlDecisionRow>,
+  horizon: keyof typeof targetSeconds,
+  maxLagSec = 0,
+): number | null {
+  const multiple = row[`ret_${horizon}_mult`];
+  const target = row[`outcome_${horizon}_target_at`];
+  const captured = row[`outcome_${horizon}_captured_at`];
+  const lag = row[`outcome_${horizon}_capture_lag_sec`];
+  if (row.dataset_schema_version !== 2 || row.record_type !== "call" ||
+      !row.called_at || !target || !captured || lag == null || !Number.isFinite(lag) ||
+      !Number.isFinite(maxLagSec) || lag < 0 || lag > maxLagSec ||
+      multiple == null || !Number.isFinite(multiple) || multiple <= 0) return null;
+  const targetMs = Date.parse(target);
+  if (targetMs !== Date.parse(row.called_at) + targetSeconds[horizon] * 1000 ||
+      (Date.parse(captured) - targetMs) / 1000 !== lag) return null;
+  return multiple;
+}
+
+export interface RlDecisionRow extends ReturnType<typeof checkpointTiming> {
   // Identifiers
   record_type: "call" | "uncalled_trade";
   call_id: number | null;
@@ -520,6 +564,7 @@ export function buildRlDecisionDataset(input: {
       hit_2x: hit(2),
       hit_3x: hit(3),
       exit_efficiency: exitEfficiency,
+      ...checkpointTiming(s5m, s15m, s1h, s4h),
     });
   }
 
@@ -636,6 +681,7 @@ export function buildRlDecisionDataset(input: {
         hit_2x: null,
         hit_3x: null,
         exit_efficiency: null,
+        ...checkpointTiming(),
       });
     }
   }
