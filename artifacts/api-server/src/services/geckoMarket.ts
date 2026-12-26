@@ -170,3 +170,56 @@ export async function tokenLinks(mint: string, fetcher = fetch) {
       telegram: handle(telegram_handle) ? "https://t.me/" + telegram_handle : undefined };
   } catch { return; }
 }
+
+export interface PoolMinute {
+  startSec: number;
+  highUsd: number;
+  volumeUsd: number;
+}
+
+// A traded high corroborates price only. It cannot establish circulating
+// supply, available liquidity, an executable price, or a caller's P&L.
+export async function tradedPoolMinutes(
+  mint: string, pool: string, startMs: number, endMs: number, fetcher = fetch,
+): Promise<PoolMinute[]> {
+  if (!address.test(mint) || !address.test(pool) || !Number.isSafeInteger(startMs) ||
+      !Number.isSafeInteger(endMs) || startMs <= 0 || endMs <= startMs || endMs - startMs > 86_400_000) {
+    throw new Error("Invalid pool or time range");
+  }
+  const start = Math.ceil(startMs / 60_000) * 60;
+  const end = Math.floor(Math.min(endMs, Date.now()) / 60_000) * 60;
+  const minutes = new Map<number, PoolMinute>();
+  // Use only complete buckets wholly after the call, including for
+  // subsecond timestamps. A sparse feed cannot establish a negative result.
+  for (let from = start; from < end; from += 1000 * 60) {
+    const until = Math.min(end, from + 1000 * 60);
+    const params = new URLSearchParams({
+      aggregate: "1", limit: String((until - from) / 60), currency: "usd",
+      token: mint, before_timestamp: String(until - 1),
+    });
+    const response = await fetcher(network + "/pools/" + pool + "/ohlcv/minute?" + params,
+      { redirect: "error", signal: AbortSignal.timeout(8000) });
+    if (!response.ok) throw new Error("GeckoTerminal candles HTTP " + response.status);
+    const body = await response.json() as {
+      meta?: { base?: { address?: string }; quote?: { address?: string } };
+      data?: { attributes?: { ohlcv_list?: unknown } };
+    };
+    if (body?.meta?.base?.address !== mint || body.meta.quote?.address === mint) {
+      throw new Error("Candle mint not verified");
+    }
+    const rows = body.data?.attributes?.ohlcv_list;
+    if (!Array.isArray(rows)) throw new Error("Invalid candle response");
+    for (const row of rows) {
+      if (!Array.isArray(row) || row.length < 6 || !row.slice(0, 6).every(Number.isFinite)) continue;
+      const [at, open, high, low, close, volume] = row;
+      if (!Number.isSafeInteger(at) || at % 60 || at < from || at >= until ||
+          volume <= 0 || low <= 0 || low > Math.min(open, close) || high < Math.max(open, close)) continue;
+      const existing = minutes.get(at);
+      if (existing && (existing.highUsd !== high || existing.volumeUsd !== volume)) {
+        throw new Error("Conflicting candles for one minute");
+      }
+      minutes.set(at, { startSec: at, highUsd: high, volumeUsd: volume });
+    }
+  }
+  return [...minutes.values()].sort((a, b) => a.startSec - b.startSec);
+}

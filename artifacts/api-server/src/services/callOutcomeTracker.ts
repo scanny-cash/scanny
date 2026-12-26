@@ -8,7 +8,7 @@ import { quotesFor } from "./marketData";
  * while leaving unobserved outcomes unknown until the capture window expires.
  */
 
-import { and, gte, inArray, eq } from "drizzle-orm";
+import { and, gte, inArray, eq, desc, sql } from "drizzle-orm";
 import { db } from "@workspace/db";
 import {
   callerGroupProfilesTable,
@@ -18,9 +18,10 @@ import {
 } from "@workspace/db/schema";
 import { logger } from "../lib/logger";
 import {
-  CERTIFICATION_RULES,
+  isNetPositiveCall,
   syncCallerEligibility,
 } from "./certificationEngine";
+import { reconcileScanPeaks, type CallerToSync } from "./scanPeaks";
 import { recordOperationSignal } from "./operationsHealth";
 
 export type OutcomeHorizon = "5m" | "15m" | "1h" | "4h" | "24h";
@@ -59,6 +60,7 @@ export interface DueHorizonTask {
 }
 
 export interface TokenMarketQuote {
+  receivedAt: Date;
   mint: string;
   priceUsd: number;
   marketCapUsd: number | null;
@@ -121,15 +123,58 @@ export function selectDueCallHorizons(
 
 export async function fetchBatchTokenQuotes(mints: string[], fetcher = fetch) {
   const quotes = new Map<string, TokenMarketQuote>();
-  for (const [mint, item] of await quotesFor(mints, fetcher)) {
+  for (const [mint, item] of await quotesFor(mints, fetcher, "outcomes")) {
     if (!item.liquidityUsd) continue;
     quotes.set(mint, {
-      mint, priceUsd: item.priceUsd, marketCapUsd: item.marketCap ?? item.fdv ?? null,
+      mint, receivedAt: item.receivedAt, priceUsd: item.priceUsd, marketCapUsd: item.marketCap ?? item.fdv ?? null,
       liquidityUsd: item.liquidityUsd, volume5mUsd: item.volume.m5 ?? null,
       volume1hUsd: item.volume.h1 ?? null,
     });
   }
   return quotes;
+}
+
+async function syncCrossings(targets: Iterable<CallerToSync>) {
+  let callersSynced = 0;
+  let callersAutoCertified = 0;
+  for (const target of targets) {
+    try {
+      const [profile] = await db
+        .select({ id: callerGroupProfilesTable.id })
+        .from(callerGroupProfilesTable)
+        .where(
+          and(
+            eq(callerGroupProfilesTable.callerId, target.callerId),
+            eq(callerGroupProfilesTable.guildId, target.guildId),
+          ),
+        )
+        .limit(1);
+      if (!profile) continue;
+      const result = await syncCallerEligibility(profile.id);
+      callersSynced += 1;
+      if (result.autoCertified) {
+        callersAutoCertified += 1;
+        logger.info(
+          {
+            callerId: target.callerId,
+            guildId: target.guildId,
+            profileId: profile.id,
+          },
+          "Background tracker auto-certified caller after call crossed 1.5x",
+        );
+      }
+    } catch (syncErr) {
+      logger.warn(
+        {
+          err: syncErr,
+          callerId: target.callerId,
+          guildId: target.guildId,
+        },
+        "Background caller eligibility sync failed",
+      );
+    }
+  }
+  return { callersSynced, callersAutoCertified };
 }
 
 export async function pollCallOutcomesOnce(now = new Date()): Promise<{
@@ -150,6 +195,12 @@ export async function pollCallOutcomesOnce(now = new Date()): Promise<{
 
   try {
     const windowStart = new Date(now.getTime() - LOOKBACK_WINDOW_MS);
+    // A provider outage must not suppress evidence already collected locally.
+    const targets = await reconcileScanPeaks(windowStart, now).catch((err) => {
+      logger.warn({ err }, "Scan peak reconciliation failed, retrying next poll");
+      return [];
+    });
+    const recovered = await syncCrossings(targets);
     const liveRefreshCutoffMs = now.getTime() - LIVE_ATH_REFRESH_WINDOW_MS;
     const recentCalls = await db
       .select({
@@ -165,15 +216,15 @@ export async function pollCallOutcomesOnce(now = new Date()): Promise<{
         athMultiplier: callsTable.athMultiplier,
       })
       .from(callsTable)
-      .where(gte(callsTable.calledAt, windowStart));
+      .where(gte(callsTable.calledAt, windowStart))
+      .orderBy(desc(callsTable.calledAt));
 
     if (recentCalls.length === 0) {
       recordOperationSignal("callOutcomeTracker", true);
       return {
         snapshotsRecorded: 0,
         callsChecked: 0,
-        callersSynced: 0,
-        callersAutoCertified: 0,
+        ...recovered,
       };
     }
 
@@ -204,20 +255,15 @@ export async function pollCallOutcomesOnce(now = new Date()): Promise<{
       return {
         snapshotsRecorded: 0,
         callsChecked: recentCalls.length,
-        callersSynced: 0,
-        callersAutoCertified: 0,
+        ...recovered,
       };
     }
 
     const quotes = await fetchBatchTokenQuotes(mintsToFetch);
-    // Quotes arriving late in a paced run must not be backdated to its start.
-    const capturedAt = new Date(Math.max(now.getTime(), Date.now()));
+    // A paced run can span multiple batches. Preserve each batch's receipt time.
     let snapshotsRecorded = 0;
     const refreshedCallIds = new Set<number>();
-    const callersToSync = new Map<
-      string,
-      { callerId: number; guildId: string }
-    >();
+    const callersToSync = new Map<string, CallerToSync>();
 
     const updateCallPeak = async (call: {
       id: number;
@@ -235,6 +281,7 @@ export async function pollCallOutcomesOnce(now = new Date()): Promise<{
       if (!quote || quote.priceUsd <= 0 || quote.liquidityUsd <= 0) return;
       if (call.entryPriceUsd <= 0) return;
 
+      const capturedAt = quote.receivedAt;
       refreshedCallIds.add(call.id);
       const returnMultiple = quote.priceUsd / call.entryPriceUsd;
       const marketCapUsd =
@@ -260,9 +307,9 @@ export async function pollCallOutcomesOnce(now = new Date()): Promise<{
           currentMarketCapUsd: marketCapUsd,
           currentMultiplier: returnMultiple,
           netReturnPct: (returnMultiple - 1) * 100,
-          athPriceUsd: nextAthPrice,
-          athMarketCapUsd: nextAthMcap,
-          athMultiplier: nextAthMult,
+          athPriceUsd: sql`greatest(${callsTable.athPriceUsd}, ${nextAthPrice})`,
+          athMarketCapUsd: sql`greatest(${callsTable.athMarketCapUsd}, ${nextAthMcap})`,
+          athMultiplier: sql`greatest(${callsTable.athMultiplier}, ${nextAthMult})`,
           lastUpdatedAt: capturedAt,
         })
         .where(eq(callsTable.id, call.id));
@@ -276,8 +323,11 @@ export async function pollCallOutcomesOnce(now = new Date()): Promise<{
 
       // Trigger background eligibility check whenever a call crosses the 1.5x hit threshold
       const crossedHitGate =
-        call.athMultiplier < CERTIFICATION_RULES.MIN_NET_POSITIVE_MULTIPLIER &&
-        nextAthMult >= CERTIFICATION_RULES.MIN_NET_POSITIVE_MULTIPLIER;
+        !isNetPositiveCall(call) && isNetPositiveCall({
+          entryMarketCapUsd: call.entryMarketCapUsd,
+          athMarketCapUsd: nextAthMcap,
+          athMultiplier: nextAthMult,
+        });
       if (crossedHitGate) {
         callersToSync.set(`${call.callerId}:${call.guildId}`, {
           callerId: call.callerId,
@@ -290,8 +340,9 @@ export async function pollCallOutcomesOnce(now = new Date()): Promise<{
       const quote = quotes.get(task.mint);
       // A missing market is not a verified loss. Leave it due for a bounded retry.
       if (!quote || task.entryPriceUsd <= 0) continue;
+      const capturedAt = quote.receivedAt;
       const lag = (capturedAt.getTime() - task.targetAt.getTime()) / 1000;
-      if (lag > OUTCOME_HORIZONS.find(spec => spec.name === task.horizon)!.maxLagSec) continue;
+      if (lag < 0 || lag > OUTCOME_HORIZONS.find(spec => spec.name === task.horizon)!.maxLagSec) continue;
       const priceUsd = quote.priceUsd;
       const returnMultiple = priceUsd / task.entryPriceUsd;
       const returnPct = (returnMultiple - 1) * 100;
@@ -341,46 +392,9 @@ export async function pollCallOutcomesOnce(now = new Date()): Promise<{
       await updateCallPeak(call);
     }
 
-    let callersSynced = 0;
-    let callersAutoCertified = 0;
-    for (const target of callersToSync.values()) {
-      try {
-        const [profile] = await db
-          .select({ id: callerGroupProfilesTable.id })
-          .from(callerGroupProfilesTable)
-          .where(
-            and(
-              eq(callerGroupProfilesTable.callerId, target.callerId),
-              eq(callerGroupProfilesTable.guildId, target.guildId),
-            ),
-          )
-          .limit(1);
-        if (!profile) continue;
-        const result = await syncCallerEligibility(profile.id);
-        callersSynced += 1;
-        if (result.autoCertified) {
-          callersAutoCertified += 1;
-          logger.info(
-            {
-              callerId: target.callerId,
-              guildId: target.guildId,
-              profileId: profile.id,
-            },
-            "Background tracker auto-certified caller after call crossed 1.5x",
-          );
-        }
-      } catch (syncErr) {
-        logger.warn(
-          {
-            err: syncErr,
-            callerId: target.callerId,
-            guildId: target.guildId,
-          },
-          "Background caller eligibility sync failed",
-        );
-      }
-    }
-
+    const synced = await syncCrossings(callersToSync.values());
+    const callersSynced = recovered.callersSynced + synced.callersSynced;
+    const callersAutoCertified = recovered.callersAutoCertified + synced.callersAutoCertified;
     recordOperationSignal("callOutcomeTracker", true);
     if (snapshotsRecorded > 0 || callersAutoCertified > 0) {
       logger.info(

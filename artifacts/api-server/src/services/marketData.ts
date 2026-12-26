@@ -100,21 +100,48 @@ export function scanLinks(mint: string, fetcher: typeof fetch) {
 
 // Interactive scans prefer pool-specific data. Background refreshes are batched
 // separately so a busy 24-hour watchlist cannot exhaust the scanner's quota.
-export async function quotesFor(mints: string[], fetcher = fetch, scan = false) {
+export async function quotesFor(
+  mints: string[], fetcher = fetch, purpose: "monitor" | "scan" | "outcomes" = "monitor",
+) {
   const unique = [...new Set(mints.filter(m => address.test(m)))];
-  const quotes = new Map<string, Quote>();
+  const quotes = new Map<string, Quote & { receivedAt: Date }>();
+  const missing: string[] = [];
+  function collect(items: Quote[]) {
+    const receivedAt = new Date();
+    for (const item of items) {
+      if (positive(item.priceUsd) && positive(item.liquidityUsd) && !quotes.has(item.mint)) {
+        quotes.set(item.mint, { ...item, receivedAt });
+      }
+    }
+  }
   let failure: unknown;
   for (let i = 0; i < unique.length; i += 30) {
     const batch = unique.slice(i, i + 30);
     try {
-      const items = scan
-        ? await geckoBatch(batch, fetcher).catch(() => jupiterBatch(batch, fetcher))
-        : await jupiterBatch(batch, fetcher).catch(() => geckoBatch(batch, fetcher));
-      for (const item of items) if (item.liquidityUsd) quotes.set(item.mint, item);
+      if (purpose === "scan") {
+        collect(await geckoBatch(batch, fetcher).catch(() => jupiterBatch(batch, fetcher)));
+      } else {
+        try {
+          collect(await jupiterBatch(batch, fetcher));
+          if (purpose === "outcomes") missing.push(...batch.filter(mint => !quotes.has(mint)));
+        } catch {
+          collect(await geckoBatch(batch, fetcher));
+        }
+      }
     } catch (error) {
       failure = error;
       // Keep completed batches, especially the due checkpoints at the front.
       if (String(error).includes("cooling down") || String(error).includes("429")) break;
+    }
+  }
+  // A successful batch may silently omit thin markets. Spend at most one
+  // extra batch per tracker poll and rotate long lists through that allowance.
+  if (missing.length) {
+    const offset = (Math.floor(Date.now() / 60_000) % Math.ceil(missing.length / 30)) * 30;
+    try {
+      collect(await geckoBatch(missing.slice(offset, offset + 30), fetcher));
+    } catch (error) {
+      failure = error;
     }
   }
   if (failure && !quotes.size) throw failure;

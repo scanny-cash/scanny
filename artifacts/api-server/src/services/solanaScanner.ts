@@ -63,6 +63,8 @@ export interface LiveTokenAnalytics {
     twitter?: string;
     telegram?: string;
   };
+  marketCapBasis?: "market_cap" | "fdv" | "unknown";
+  quoteRequestedAtMs?: number;
   dataSources: string[];
   fetchedAt: string;
 }
@@ -556,6 +558,7 @@ export async function scanSolanaTokenLive(
         error: "API key not configured",
       }));
 
+  const quoteRequestedAtMs = Date.now();
   const [
     markets,
     links,
@@ -563,7 +566,7 @@ export async function scanSolanaTokenLive(
     top10RpcPct,
     webacyResult,
   ] = await Promise.all([
-    quotesFor([mint], fetchImpl, true),
+    quotesFor([mint], fetchImpl, "scan"),
     scanLinks(mint, fetchImpl),
     fetchJsonWithTimeout<RugCheckSummary>(
       `https://api.rugcheck.xyz/v1/tokens/${encodeURIComponent(mint)}/report/summary`,
@@ -731,6 +734,8 @@ export async function scanSolanaTokenLive(
       ...(telegram ? { telegram } : {}),
     },
     dataSources,
+    quoteRequestedAtMs,
+    marketCapBasis: topPair.marketCap ? "market_cap" : topPair.fdv ? "fdv" : "unknown",
     fetchedAt: new Date().toISOString(),
   };
 }

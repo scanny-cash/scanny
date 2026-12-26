@@ -27,7 +27,9 @@ vi.mock("discord.js", async (load) => ({
 }));
 vi.mock("@workspace/db", async () => {
   const { drizzle } = await import("drizzle-orm/pg-proxy");
-  return { db: drizzle(query) };
+  const db = drizzle(query);
+  // pg-proxy does not provide a transaction adapter.
+  return { db: Object.assign(db, { transaction: (work: (tx: typeof db) => unknown) => work(db) }) };
 });
 vi.mock("../services/solanaScanner", async (load) => ({
   ...await load<typeof import("../services/solanaScanner")>(),
@@ -185,6 +187,7 @@ describe("Discord scan audiences", () => {
     expect(json).toContain("scan:refresh:");
     const snapshot = query.mock.calls.find(([sql]) => sql.startsWith('insert into "token_scans"'));
     expect(snapshot?.[1]).toContainEqual(expect.stringContaining('"webacyRisk":14.14213562373095'));
+    expect(snapshot?.[1]).toContainEqual(expect.stringContaining('"entryCallId":1'));
   });
 
   it("re-reads settings for slash scans and refresh, preserving private replies", async () => {

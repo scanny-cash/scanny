@@ -340,6 +340,8 @@ async function saveTokenScanSnapshot(
   scan: LiveTokenAnalytics,
   ctx: BotCommandContext,
   source: "chat-ca" | "scan" | "refresh" | "pnl",
+  writer: Pick<typeof db, "insert"> = db,
+  entryCallId?: number,
 ): Promise<number> {
   const guildId = resolveGroupId(ctx);
   // Keep group prices for peak calculations without making a card viewer a scanner.
@@ -362,7 +364,7 @@ async function saveTokenScanSnapshot(
         avatarUrl: ctx.avatarUrl ?? null,
       }
     : undefined;
-  const [savedScan] = await db.insert(tokenScansTable).values({
+  const [savedScan] = await writer.insert(tokenScansTable).values({
     mint: scan.mint,
     symbol: scan.symbol,
     name: scan.name,
@@ -393,7 +395,7 @@ async function saveTokenScanSnapshot(
     pairCreatedAt: scan.pairCreatedAt ? new Date(scan.pairCreatedAt) : null,
     rawSnapshot: {
       ...(scan as unknown as Record<string, unknown>),
-      _botContext: botContext,
+      _botContext: { ...botContext, entryCallId },
       ...(botAttribution ? { _botAttribution: botAttribution } : {}),
     },
     guildId,
@@ -1022,12 +1024,6 @@ export async function recordLiveScanAndCall(params: {
   const guildId = resolveGroupId(params.ctx);
   const { scan, initialScan } = await loadLiveScan(params.mint, guildId);
 
-  const scanHistoryId = await saveTokenScanSnapshot(
-    scan,
-    params.ctx,
-    params.chatCaAttribution ? "chat-ca" : "scan",
-  );
-
   const caller = await getOrCreateCaller(params.ctx);
   const existingForMint = await db
     .select()
@@ -1040,34 +1036,44 @@ export async function recordLiveScanAndCall(params: {
     )
     .limit(1);
 
-  const [call] = await db
-    .insert(callsTable)
-    .values({
-      callerId: caller.callerId,
-      mint: scan.mint,
-      symbol: scan.symbol,
-      name: scan.name,
-      guildId,
-      channelId: params.ctx.channelId ?? "#alpha-calls",
-      entryPriceUsd: scan.priceUsd,
-      entryMarketCapUsd: scan.marketCapUsd,
-      currentPriceUsd: scan.priceUsd,
-      currentMarketCapUsd: scan.marketCapUsd,
-      athPriceUsd: scan.priceUsd,
-      athMarketCapUsd: scan.marketCapUsd,
-      currentMultiplier: 1,
-      athMultiplier: 1,
-      netReturnPct: 0,
-      isFirstCall: existingForMint.length === 0,
-    })
-    .returning();
+  // Bind the exact entry pool and valuation basis to this call. The two
+  // records share the transaction timestamp, even during concurrent scans.
+  const { call, scanHistoryId } = await db.transaction(async (tx) => {
+    const [call] = await tx
+      .insert(callsTable)
+      .values({
+        callerId: caller.callerId,
+        mint: scan.mint,
+        symbol: scan.symbol,
+        name: scan.name,
+        guildId,
+        channelId: params.ctx.channelId ?? "#alpha-calls",
+        entryPriceUsd: scan.priceUsd,
+        entryMarketCapUsd: scan.marketCapUsd,
+        currentPriceUsd: scan.priceUsd,
+        currentMarketCapUsd: scan.marketCapUsd,
+        athPriceUsd: scan.priceUsd,
+        athMarketCapUsd: scan.marketCapUsd,
+        currentMultiplier: 1,
+        athMultiplier: 1,
+        netReturnPct: 0,
+        isFirstCall: existingForMint.length === 0,
+      })
+      .returning();
 
-  if (call && process.env["PRIVATE_TRADER_WEBHOOK_URL"]) {
+    if (!call) throw new Error("Call was not saved");
+    const scanHistoryId = await saveTokenScanSnapshot(
+      scan, params.ctx, params.chatCaAttribution ? "chat-ca" : "scan", tx, call.id,
+    );
+    return { call, scanHistoryId };
+  });
+
+  if (process.env["PRIVATE_TRADER_WEBHOOK_URL"]) {
     try { await sendNewCallPrivateSignal(call, caller, scan); }
     catch { logger.warn("Private trader signal could not be queued."); }
   }
   const syncResult = await syncCallerEligibility(caller.id);
-  if (call && syncResult.caller.certificationStatus === "certified") {
+  if (syncResult.caller.certificationStatus === "certified") {
     void postMonetizedCallWebhook(
       {
         callId: call.id,
@@ -1084,7 +1090,7 @@ export async function recordLiveScanAndCall(params: {
   const scanCard = await buildLiveScanCard(scan, params.ctx, initialScan);
   const embed = renderScanCardDiscordEmbed(scanCard);
 
-  return { scan, scanCard, embed, call: call!, scanHistoryId };
+  return { scan, scanCard, embed, call, scanHistoryId };
 }
 
 export async function executeDiscordCommand(
@@ -1276,7 +1282,6 @@ export async function executeDiscordCommand(
     const peakLabel =
       historicalPeakMarketCapUsd === null ? "Tracked peak" : "Peak";
 
-    const reachedNewPeak = pnl.currentMultiplier > previousBestMultiplier;
     const observedPeakMarketCapUsd =
       observedPeakMarketCapRows[0]?.marketCapUsd ?? 0;
     const peakMarketCapUsd = Math.max(
@@ -1301,14 +1306,11 @@ export async function executeDiscordCommand(
           currentPriceUsd: scan.priceUsd,
           currentMarketCapUsd: scan.marketCapUsd,
           currentMultiplier: pnl.currentMultiplier,
-          athMultiplier: pnl.athMultiplier,
-          athPriceUsd: reachedNewPeak ? scan.priceUsd : call.athPriceUsd,
-          athMarketCapUsd: Math.max(
-            call.athMarketCapUsd,
-            observedPeakMarketCapUsd,
-            historicalPeakMarketCapUsd ?? 0,
-            scan.marketCapUsd,
-          ),
+          // The chart may show saved scan history. Only the tracker can
+          // promote a past scan after verifying its entry and pool.
+          athMultiplier: sql`greatest(${callsTable.athMultiplier}, ${pnl.athMultiplier})`,
+          athPriceUsd: sql`greatest(${callsTable.athPriceUsd}, ${scan.priceUsd})`,
+          athMarketCapUsd: sql`greatest(${callsTable.athMarketCapUsd}, ${historicalPeakMarketCapUsd ?? 0}, ${scan.marketCapUsd})`,
           netReturnPct: pnl.netReturnPct,
           lastUpdatedAt: new Date(),
         })

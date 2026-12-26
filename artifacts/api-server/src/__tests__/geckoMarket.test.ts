@@ -58,7 +58,7 @@ describe("market data", () => {
       return Response.json([{ id: "other", usdPrice: 99, liquidity: 60 },
         { id: mint, usdPrice: 0.05, liquidity: 5000, graduatedPool: destination, stats5m: { buyVolume: 10, sellVolume: 5 } }]);
     };
-    const result = await quotesFor([mint], fetcher, true);
+    const result = await quotesFor([mint], fetcher, "scan");
     expect(result.size).toBe(1);
     expect(result.get(mint)).toMatchObject({ source: "jupiter", pairAddress: destination, priceUsd: 0.05, volume: { m5: 15 } });
   });

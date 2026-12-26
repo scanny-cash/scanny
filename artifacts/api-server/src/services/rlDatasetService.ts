@@ -197,7 +197,10 @@ export function buildRlDecisionDataset(input: {
 }): RlDecisionRow[] {
   // Index scans by mint sorted descending by scannedAt for fast point-in-time lookup
   const scansByMint = new Map<string, TokenScan[]>();
+  const entryByCall = new Map<number, TokenScan>();
   for (const scan of input.scans) {
+    const entryId = readNumericField(scan.rawSnapshot, ["_botContext", "entryCallId"]);
+    if (entryId !== null) entryByCall.set(entryId, scan);
     const list = scansByMint.get(scan.mint) ?? [];
     list.push(scan);
     scansByMint.set(scan.mint, list);
@@ -225,6 +228,9 @@ export function buildRlDecisionDataset(input: {
   const snapByKey = new Map<string, CallOutcomeSnapshot>();
   const snapshotsByCallId = new Map<number, CallOutcomeSnapshot[]>();
   for (const snap of input.snapshots) {
+    // Older polls recorded a failed price lookup as a dead pool and a
+    // -100% return. Keep that row in storage, but never train on the outage.
+    if (snap.pairDead && snap.priceUsd == null && !(Number(snap.liquidityUsd) > 0)) continue;
     snapByKey.set(`${snap.callId}:${snap.horizon}`, snap);
     const list = snapshotsByCallId.get(snap.callId) ?? [];
     list.push(snap);
@@ -277,24 +283,28 @@ export function buildRlDecisionDataset(input: {
     list.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
   }
 
-  const findPointInTimeScan = (mint: string, at: Date): TokenScan | null => {
+  const findPointInTimeScan = (mint: string, at: Date, call?: Pick<Call, "id" | "guildId">): TokenScan | null => {
+    const entry = call && entryByCall.get(call.id);
+    if (entry && entry.mint === mint && entry.guildId === call.guildId &&
+        entry.scannedAt.getTime() === at.getTime()) return entry;
     const list = scansByMint.get(mint);
     if (!list) return null;
     const cutoff = at.getTime();
     for (const scan of list) {
+      if (call && scan.guildId !== call.guildId) continue;
       if (scan.scannedAt.getTime() <= cutoff) return scan;
     }
     return null;
   };
 
   const sourcedIds = new Set(input.allCallsForHistory
-    .filter(call => entryPriceSource(findPointInTimeScan(call.mint, call.calledAt), call))
+    .filter(call => entryPriceSource(findPointInTimeScan(call.mint, call.calledAt, call), call))
     .map(call => call.id));
   const rows: RlDecisionRow[] = [];
 
   for (const call of input.calls) {
     const calledMs = call.calledAt.getTime();
-    const scan = findPointInTimeScan(call.mint, call.calledAt);
+    const scan = findPointInTimeScan(call.mint, call.calledAt, call);
     const thesis = (thesesByCallId.get(call.id) ?? [])
       .filter((item) => item.createdAt.getTime() <= calledMs)
       .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())[0] ?? null;
@@ -359,6 +369,9 @@ export function buildRlDecisionDataset(input: {
     const s4h = snapByKey.get(`${call.id}:4h`);
     const s24h = snapByKey.get(`${call.id}:24h`);
 
+    // A witnessed high is evidence immediately. An unobserved threshold
+    // stays unknown until we have an actual 24h checkpoint.
+    const hit = (threshold: number) => call.athMultiplier >= threshold ? 1 : s24h ? 0 : null;
     const exitEfficiency =
       pos?.realizedMultiple !== null &&
       pos?.realizedMultiple !== undefined &&
@@ -486,9 +499,9 @@ export function buildRlDecisionDataset(input: {
       time_to_ath_sec: recordedPeak
         ? Math.max(0, (recordedPeak.observedAt.getTime() - calledMs) / 1000) : null,
       current_multiplier: call.currentMultiplier,
-      hit_1_5x: call.athMultiplier >= 1.5 ? 1 : 0,
-      hit_2x: call.athMultiplier >= 2.0 ? 1 : 0,
-      hit_3x: call.athMultiplier >= 3.0 ? 1 : 0,
+      hit_1_5x: hit(1.5),
+      hit_2x: hit(2),
+      hit_3x: hit(3),
       exit_efficiency: exitEfficiency,
     });
   }

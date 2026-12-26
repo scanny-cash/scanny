@@ -425,6 +425,7 @@ describe("leak-free RL/ML decision dataset builder", () => {
           isPumpFun: true,
           pairCreatedAt: new Date(t1.getTime() - 3600_000),
           rawSnapshot: {
+            _botContext: { entryCallId: 10 },
             webacy: { holders: 420, snipersPct: 3.5 },
             solanaTrackerMetrics: { devPercentage: 1.2, bundlers: { percentage: 2.5 } },
           },
@@ -566,11 +567,12 @@ describe("leak-free RL/ML decision dataset builder", () => {
     expect(digest.taken).toBe(1);
     expect(digest.groups.manual.realizedPnlSol).toBeCloseTo(0.499);
     expect(digest.groups.bot.realizedPnlSol).toBeCloseTo(-0.251);
-    expect(digest.missed[0]?.observedAth).toBe(1.1);
+    expect(digest.missed).toEqual([]);
+    expect(digest.certified.settled).toBe(0);
     expect(rows[0]!.dev_holds_pct).toBe(1.2);
     expect(rows[0]!.bundler_pct).toBe(2.5);
-    expect(rows[1]!.ath_24h_multiplier).toBe(1.1);
-    expect(rows[1]!.outcome_24h_captured_at).toBe(new Date(t2.getTime() + 86410_000).toISOString());
+    expect(rows[1]!.ath_24h_multiplier).toBeNull();
+    expect(rows[1]!.outcome_24h_captured_at).toBeNull();
     expect(rows[0]!.sniper_pct).toBe(3.5);
 
     // Call 2 (skipped): prior stats reflect ONLY Call 1 (1/1 hit, avg ATH 3.0)
@@ -582,8 +584,10 @@ describe("leak-free RL/ML decision dataset builder", () => {
     expect(rows[1]!.has_thesis).toBe(0);
     expect(rows[1]!.action_taken).toBe(0);
     expect(rows[1]!.position_status).toBe("skipped");
-    expect(rows[1]!.pair_dead_24h).toBe(1);
-    expect(rows[1]!.ret_24h_mult).toBe(0);
+    expect(rows[1]!.pair_dead_24h).toBeNull();
+    expect(rows[1]!.ret_24h_mult).toBeNull();
+    expect(rows[1]).toMatchObject({ hit_1_5x: null, hit_2x: null, hit_3x: null });
+    expect(rows[0]).toMatchObject({ hit_1_5x: 1, hit_2x: 1, hit_3x: 1 });
 
     // Verify JSONL & CSV serialization
     const jsonlLines = serializeDatasetToJsonl(rows).trim().split("\n");
