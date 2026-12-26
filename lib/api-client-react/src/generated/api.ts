@@ -28,6 +28,7 @@ import type {
   AdminCallMarketChartResponse,
   AdminCallerDetailsResponse,
   AdminCallerListResponse,
+  AdminCallerPerformance,
   AdminCertificationResult,
   AdminChallengeRequest,
   AdminChallengeResponse,
@@ -48,10 +49,6 @@ import type {
 
 import { customFetch } from '../custom-fetch';
 import type { ErrorType , BodyType } from '../custom-fetch';
-
-type AwaitedInput<T> = PromiseLike<T> | T;
-
-      type Awaited<O> = O extends AwaitedInput<infer T> ? T : never;
 
 
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
@@ -121,9 +118,10 @@ export const healthCheck = async ( options?: Parameters<typeof customFetch>[1]):
 
 
 export const getHealthCheckQueryKey = () => {
-    return [
+    const queryKey = [
     `/api/healthz`
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof healthCheck>>, ErrorType<unknown>>;
     }
 
 
@@ -142,7 +140,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof healthCheck>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof healthCheck>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof healthCheck>>, TError> }
 }
 
 export type HealthCheckQueryResult = NonNullable<Awaited<ReturnType<typeof healthCheck>>>
@@ -162,7 +160,7 @@ export function useHealthCheck<TData = Awaited<ReturnType<typeof healthCheck>>, 
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof healthCheck>>, TError> }
 /**
  * Returns server health status
  * @summary Health check
@@ -176,7 +174,7 @@ export function useHealthCheck<TData = Awaited<ReturnType<typeof healthCheck>>, 
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof healthCheck>>, TError> }
 /**
  * Returns server health status
  * @summary Health check
@@ -184,7 +182,7 @@ export function useHealthCheck<TData = Awaited<ReturnType<typeof healthCheck>>, 
 export function useHealthCheck<TData = Awaited<ReturnType<typeof healthCheck>>, TError = ErrorType<unknown>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof healthCheck>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof healthCheck>>, TError> }
 /**
  * Returns server health status
  * @summary Health check
@@ -192,11 +190,11 @@ export function useHealthCheck<TData = Awaited<ReturnType<typeof healthCheck>>, 
 export function useHealthCheck<TData = Awaited<ReturnType<typeof healthCheck>>, TError = ErrorType<unknown>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof healthCheck>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof healthCheck>>, TError> } {
 
   const queryOptions = getHealthCheckQueryOptions(options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof healthCheck>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -378,9 +376,10 @@ export const getAdminWalletSession = async ( options?: Parameters<typeof customF
 
 
 export const getGetAdminWalletSessionQueryKey = () => {
-    return [
+    const queryKey = [
     `/api/admin/auth/session`
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getAdminWalletSession>>, ErrorType<unknown>>;
     }
 
 
@@ -399,7 +398,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAdminWalletSession>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAdminWalletSession>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getAdminWalletSession>>, TError> }
 }
 
 export type GetAdminWalletSessionQueryResult = NonNullable<Awaited<ReturnType<typeof getAdminWalletSession>>>
@@ -416,7 +415,7 @@ export function useGetAdminWalletSession<TData = Awaited<ReturnType<typeof getAd
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getAdminWalletSession>>, TError> }
 /** @summary Check the current admin wallet session */
 export function useGetAdminWalletSession<TData = Awaited<ReturnType<typeof getAdminWalletSession>>, TError = ErrorType<unknown>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminWalletSession>>, TError, TData>> & Pick<
@@ -427,21 +426,21 @@ export function useGetAdminWalletSession<TData = Awaited<ReturnType<typeof getAd
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getAdminWalletSession>>, TError> }
 /** @summary Check the current admin wallet session */
 export function useGetAdminWalletSession<TData = Awaited<ReturnType<typeof getAdminWalletSession>>, TError = ErrorType<unknown>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminWalletSession>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getAdminWalletSession>>, TError> }
 /** @summary Check the current admin wallet session */
 export function useGetAdminWalletSession<TData = Awaited<ReturnType<typeof getAdminWalletSession>>, TError = ErrorType<unknown>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminWalletSession>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getAdminWalletSession>>, TError> } {
 
   const queryOptions = getGetAdminWalletSessionQueryOptions(options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getAdminWalletSession>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -551,9 +550,10 @@ export const getAdminCallers = async ( options?: Parameters<typeof customFetch>[
 
 
 export const getGetAdminCallersQueryKey = () => {
-    return [
+    const queryKey = [
     `/api/admin/callers`
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getAdminCallers>>, ErrorType<ErrorResponse>>;
     }
 
 
@@ -572,7 +572,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAdminCallers>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAdminCallers>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getAdminCallers>>, TError> }
 }
 
 export type GetAdminCallersQueryResult = NonNullable<Awaited<ReturnType<typeof getAdminCallers>>>
@@ -589,7 +589,7 @@ export function useGetAdminCallers<TData = Awaited<ReturnType<typeof getAdminCal
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getAdminCallers>>, TError> }
 /** @summary List callers and all-time eligibility metrics */
 export function useGetAdminCallers<TData = Awaited<ReturnType<typeof getAdminCallers>>, TError = ErrorType<ErrorResponse>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminCallers>>, TError, TData>> & Pick<
@@ -600,21 +600,21 @@ export function useGetAdminCallers<TData = Awaited<ReturnType<typeof getAdminCal
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getAdminCallers>>, TError> }
 /** @summary List callers and all-time eligibility metrics */
 export function useGetAdminCallers<TData = Awaited<ReturnType<typeof getAdminCallers>>, TError = ErrorType<ErrorResponse>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminCallers>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getAdminCallers>>, TError> }
 /** @summary List callers and all-time eligibility metrics */
 export function useGetAdminCallers<TData = Awaited<ReturnType<typeof getAdminCallers>>, TError = ErrorType<ErrorResponse>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminCallers>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getAdminCallers>>, TError> } {
 
   const queryOptions = getGetAdminCallersQueryOptions(options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getAdminCallers>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -652,9 +652,10 @@ export const getAdminRecommendations = async ( options?: Parameters<typeof custo
 
 
 export const getGetAdminRecommendationsQueryKey = () => {
-    return [
+    const queryKey = [
     `/api/admin/recommendations`
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getAdminRecommendations>>, ErrorType<ErrorResponse>>;
     }
 
 
@@ -673,7 +674,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAdminRecommendations>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAdminRecommendations>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getAdminRecommendations>>, TError> }
 }
 
 export type GetAdminRecommendationsQueryResult = NonNullable<Awaited<ReturnType<typeof getAdminRecommendations>>>
@@ -690,7 +691,7 @@ export function useGetAdminRecommendations<TData = Awaited<ReturnType<typeof get
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getAdminRecommendations>>, TError> }
 /** @summary List monetization and buy-review recommendations */
 export function useGetAdminRecommendations<TData = Awaited<ReturnType<typeof getAdminRecommendations>>, TError = ErrorType<ErrorResponse>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminRecommendations>>, TError, TData>> & Pick<
@@ -701,21 +702,123 @@ export function useGetAdminRecommendations<TData = Awaited<ReturnType<typeof get
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getAdminRecommendations>>, TError> }
 /** @summary List monetization and buy-review recommendations */
 export function useGetAdminRecommendations<TData = Awaited<ReturnType<typeof getAdminRecommendations>>, TError = ErrorType<ErrorResponse>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminRecommendations>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getAdminRecommendations>>, TError> }
 /** @summary List monetization and buy-review recommendations */
 export function useGetAdminRecommendations<TData = Awaited<ReturnType<typeof getAdminRecommendations>>, TError = ErrorType<ErrorResponse>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminRecommendations>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getAdminRecommendations>>, TError> } {
 
   const queryOptions = getGetAdminRecommendationsQueryOptions(options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getAdminRecommendations>>, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetAdminCallerPerformanceUrl = () => {
+
+
+
+
+  return `/api/admin/caller-performance`
+}
+
+/**
+ * @summary Team-only certified caller statistics and live trade results
+ */
+export const getAdminCallerPerformance = async ( options?: Parameters<typeof customFetch>[1]): Promise<AdminCallerPerformance> => {
+
+  return customFetch<AdminCallerPerformance>(getGetAdminCallerPerformanceUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetAdminCallerPerformanceQueryKey = () => {
+    const queryKey = [
+    `/api/admin/caller-performance`
+    ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getAdminCallerPerformance>>, ErrorType<void>>;
+    }
+
+
+export const getGetAdminCallerPerformanceQueryOptions = <TData = Awaited<ReturnType<typeof getAdminCallerPerformance>>, TError = ErrorType<void>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminCallerPerformance>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetAdminCallerPerformanceQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getAdminCallerPerformance>>> = ({ signal }) => getAdminCallerPerformance({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAdminCallerPerformance>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getAdminCallerPerformance>>, TError> }
+}
+
+export type GetAdminCallerPerformanceQueryResult = NonNullable<Awaited<ReturnType<typeof getAdminCallerPerformance>>>
+export type GetAdminCallerPerformanceQueryError = ErrorType<void>
+
+
+/** @summary Team-only certified caller statistics and live trade results */
+export function useGetAdminCallerPerformance<TData = Awaited<ReturnType<typeof getAdminCallerPerformance>>, TError = ErrorType<void>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminCallerPerformance>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getAdminCallerPerformance>>,
+          TError,
+          Awaited<ReturnType<typeof getAdminCallerPerformance>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getAdminCallerPerformance>>, TError> }
+/** @summary Team-only certified caller statistics and live trade results */
+export function useGetAdminCallerPerformance<TData = Awaited<ReturnType<typeof getAdminCallerPerformance>>, TError = ErrorType<void>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminCallerPerformance>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getAdminCallerPerformance>>,
+          TError,
+          Awaited<ReturnType<typeof getAdminCallerPerformance>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getAdminCallerPerformance>>, TError> }
+/** @summary Team-only certified caller statistics and live trade results */
+export function useGetAdminCallerPerformance<TData = Awaited<ReturnType<typeof getAdminCallerPerformance>>, TError = ErrorType<void>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminCallerPerformance>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getAdminCallerPerformance>>, TError> }
+/** @summary Team-only certified caller statistics and live trade results */
+export function useGetAdminCallerPerformance<TData = Awaited<ReturnType<typeof getAdminCallerPerformance>>, TError = ErrorType<void>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminCallerPerformance>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getAdminCallerPerformance>>, TError> } {
+
+  const queryOptions = getGetAdminCallerPerformanceQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getAdminCallerPerformance>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -753,9 +856,10 @@ export const getAdminOperationsStatus = async ( options?: Parameters<typeof cust
 
 
 export const getGetAdminOperationsStatusQueryKey = () => {
-    return [
+    const queryKey = [
     `/api/admin/operations`
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getAdminOperationsStatus>>, ErrorType<ErrorResponse>>;
     }
 
 
@@ -774,7 +878,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAdminOperationsStatus>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAdminOperationsStatus>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getAdminOperationsStatus>>, TError> }
 }
 
 export type GetAdminOperationsStatusQueryResult = NonNullable<Awaited<ReturnType<typeof getAdminOperationsStatus>>>
@@ -791,7 +895,7 @@ export function useGetAdminOperationsStatus<TData = Awaited<ReturnType<typeof ge
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getAdminOperationsStatus>>, TError> }
 /** @summary Read private application and provider health */
 export function useGetAdminOperationsStatus<TData = Awaited<ReturnType<typeof getAdminOperationsStatus>>, TError = ErrorType<ErrorResponse>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminOperationsStatus>>, TError, TData>> & Pick<
@@ -802,21 +906,21 @@ export function useGetAdminOperationsStatus<TData = Awaited<ReturnType<typeof ge
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getAdminOperationsStatus>>, TError> }
 /** @summary Read private application and provider health */
 export function useGetAdminOperationsStatus<TData = Awaited<ReturnType<typeof getAdminOperationsStatus>>, TError = ErrorType<ErrorResponse>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminOperationsStatus>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getAdminOperationsStatus>>, TError> }
 /** @summary Read private application and provider health */
 export function useGetAdminOperationsStatus<TData = Awaited<ReturnType<typeof getAdminOperationsStatus>>, TError = ErrorType<ErrorResponse>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminOperationsStatus>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getAdminOperationsStatus>>, TError> } {
 
   const queryOptions = getGetAdminOperationsStatusQueryOptions(options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getAdminOperationsStatus>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -854,9 +958,10 @@ export const getAdminCallMarketChart = async (id: number, options?: Parameters<t
 
 
 export const getGetAdminCallMarketChartQueryKey = (id: number,) => {
-    return [
+    const queryKey = [
     `/api/admin/calls/${id}/market-chart`
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getAdminCallMarketChart>>, ErrorType<ErrorResponse>>;
     }
 
 
@@ -875,7 +980,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAdminCallMarketChart>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAdminCallMarketChart>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getAdminCallMarketChart>>, TError> }
 }
 
 export type GetAdminCallMarketChartQueryResult = NonNullable<Awaited<ReturnType<typeof getAdminCallMarketChart>>>
@@ -892,7 +997,7 @@ export function useGetAdminCallMarketChart<TData = Awaited<ReturnType<typeof get
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getAdminCallMarketChart>>, TError> }
 /** @summary Read market-cap history for an authenticated call */
 export function useGetAdminCallMarketChart<TData = Awaited<ReturnType<typeof getAdminCallMarketChart>>, TError = ErrorType<ErrorResponse>>(
  id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminCallMarketChart>>, TError, TData>> & Pick<
@@ -903,21 +1008,21 @@ export function useGetAdminCallMarketChart<TData = Awaited<ReturnType<typeof get
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getAdminCallMarketChart>>, TError> }
 /** @summary Read market-cap history for an authenticated call */
 export function useGetAdminCallMarketChart<TData = Awaited<ReturnType<typeof getAdminCallMarketChart>>, TError = ErrorType<ErrorResponse>>(
  id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminCallMarketChart>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getAdminCallMarketChart>>, TError> }
 /** @summary Read market-cap history for an authenticated call */
 export function useGetAdminCallMarketChart<TData = Awaited<ReturnType<typeof getAdminCallMarketChart>>, TError = ErrorType<ErrorResponse>>(
  id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminCallMarketChart>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getAdminCallMarketChart>>, TError> } {
 
   const queryOptions = getGetAdminCallMarketChartQueryOptions(id,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getAdminCallMarketChart>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -962,9 +1067,10 @@ export const getAdminManualActions = async (params?: GetAdminManualActionsParams
 
 
 export const getGetAdminManualActionsQueryKey = (params?: GetAdminManualActionsParams,) => {
-    return [
+    const queryKey = [
     `/api/admin/manual-actions`, ...(params ? [params] : [])
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getAdminManualActions>>, ErrorType<ErrorResponse>>;
     }
 
 
@@ -983,7 +1089,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAdminManualActions>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAdminManualActions>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getAdminManualActions>>, TError> }
 }
 
 export type GetAdminManualActionsQueryResult = NonNullable<Awaited<ReturnType<typeof getAdminManualActions>>>
@@ -1000,7 +1106,7 @@ export function useGetAdminManualActions<TData = Awaited<ReturnType<typeof getAd
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getAdminManualActions>>, TError> }
 /** @summary Review manual action records */
 export function useGetAdminManualActions<TData = Awaited<ReturnType<typeof getAdminManualActions>>, TError = ErrorType<ErrorResponse>>(
  params?: GetAdminManualActionsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminManualActions>>, TError, TData>> & Pick<
@@ -1011,21 +1117,21 @@ export function useGetAdminManualActions<TData = Awaited<ReturnType<typeof getAd
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getAdminManualActions>>, TError> }
 /** @summary Review manual action records */
 export function useGetAdminManualActions<TData = Awaited<ReturnType<typeof getAdminManualActions>>, TError = ErrorType<ErrorResponse>>(
  params?: GetAdminManualActionsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminManualActions>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getAdminManualActions>>, TError> }
 /** @summary Review manual action records */
 export function useGetAdminManualActions<TData = Awaited<ReturnType<typeof getAdminManualActions>>, TError = ErrorType<ErrorResponse>>(
  params?: GetAdminManualActionsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminManualActions>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getAdminManualActions>>, TError> } {
 
   const queryOptions = getGetAdminManualActionsQueryOptions(params,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getAdminManualActions>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -1135,9 +1241,10 @@ export const getAdminCallerDetails = async (id: number, options?: Parameters<typ
 
 
 export const getGetAdminCallerDetailsQueryKey = (id: number,) => {
-    return [
+    const queryKey = [
     `/api/admin/callers/${id}`
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getAdminCallerDetails>>, ErrorType<ErrorResponse>>;
     }
 
 
@@ -1156,7 +1263,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAdminCallerDetails>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAdminCallerDetails>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getAdminCallerDetails>>, TError> }
 }
 
 export type GetAdminCallerDetailsQueryResult = NonNullable<Awaited<ReturnType<typeof getAdminCallerDetails>>>
@@ -1173,7 +1280,7 @@ export function useGetAdminCallerDetails<TData = Awaited<ReturnType<typeof getAd
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getAdminCallerDetails>>, TError> }
 /** @summary Read caller calls, scan snapshots, and audit history */
 export function useGetAdminCallerDetails<TData = Awaited<ReturnType<typeof getAdminCallerDetails>>, TError = ErrorType<ErrorResponse>>(
  id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminCallerDetails>>, TError, TData>> & Pick<
@@ -1184,21 +1291,21 @@ export function useGetAdminCallerDetails<TData = Awaited<ReturnType<typeof getAd
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getAdminCallerDetails>>, TError> }
 /** @summary Read caller calls, scan snapshots, and audit history */
 export function useGetAdminCallerDetails<TData = Awaited<ReturnType<typeof getAdminCallerDetails>>, TError = ErrorType<ErrorResponse>>(
  id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminCallerDetails>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getAdminCallerDetails>>, TError> }
 /** @summary Read caller calls, scan snapshots, and audit history */
 export function useGetAdminCallerDetails<TData = Awaited<ReturnType<typeof getAdminCallerDetails>>, TError = ErrorType<ErrorResponse>>(
  id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminCallerDetails>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getAdminCallerDetails>>, TError> } {
 
   const queryOptions = getGetAdminCallerDetailsQueryOptions(id,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getAdminCallerDetails>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -1236,9 +1343,10 @@ export const getCallerDetails = async (id: number, options?: Parameters<typeof c
 
 
 export const getGetCallerDetailsQueryKey = (id: number,) => {
-    return [
+    const queryKey = [
     `/api/callers/${id}`
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getCallerDetails>>, ErrorType<ErrorResponse>>;
     }
 
 
@@ -1257,7 +1365,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getCallerDetails>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getCallerDetails>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getCallerDetails>>, TError> }
 }
 
 export type GetCallerDetailsQueryResult = NonNullable<Awaited<ReturnType<typeof getCallerDetails>>>
@@ -1274,7 +1382,7 @@ export function useGetCallerDetails<TData = Awaited<ReturnType<typeof getCallerD
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getCallerDetails>>, TError> }
 /** @summary Read caller details, calls, and audit history */
 export function useGetCallerDetails<TData = Awaited<ReturnType<typeof getCallerDetails>>, TError = ErrorType<ErrorResponse>>(
  id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCallerDetails>>, TError, TData>> & Pick<
@@ -1285,21 +1393,21 @@ export function useGetCallerDetails<TData = Awaited<ReturnType<typeof getCallerD
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getCallerDetails>>, TError> }
 /** @summary Read caller details, calls, and audit history */
 export function useGetCallerDetails<TData = Awaited<ReturnType<typeof getCallerDetails>>, TError = ErrorType<ErrorResponse>>(
  id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCallerDetails>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getCallerDetails>>, TError> }
 /** @summary Read caller details, calls, and audit history */
 export function useGetCallerDetails<TData = Awaited<ReturnType<typeof getCallerDetails>>, TError = ErrorType<ErrorResponse>>(
  id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCallerDetails>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getCallerDetails>>, TError> } {
 
   const queryOptions = getGetCallerDetailsQueryOptions(id,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getCallerDetails>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

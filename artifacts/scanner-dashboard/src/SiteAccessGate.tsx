@@ -69,7 +69,8 @@ export default function SiteAccessGate({ children }: { children: ReactNode }) {
   const permitted =
     !session.isError &&
     session.data?.authenticated === true &&
-    connectedWallet !== null && connectedWallet === session.data.walletAddress;
+    ((session.data.role === "team" && !!session.data.discordUserId && !session.data.walletAddress) ||
+      (connectedWallet !== null && connectedWallet === session.data.walletAddress));
 
   const clearPrivateCache = useCallback(() => {
     void client.cancelQueries({
@@ -147,7 +148,8 @@ export default function SiteAccessGate({ children }: { children: ReactNode }) {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const discordError = params.get("discord_error");
-    if (discordError) setError(`Discord sign-in failed (${discordError}). Try again.`);
+    if (discordError === "team_required") setError("Access requires an accepted Scanny developer team membership. Check your Discord account and try again.");
+    else if (discordError) setError(`Discord sign-in failed (${discordError}). Try again.`);
   }, []);
 
   async function signIn() {
@@ -185,7 +187,7 @@ export default function SiteAccessGate({ children }: { children: ReactNode }) {
   }
 
   useEffect(() => {
-    if (permitted && window.location.pathname.replace(/\/+$/, "") === "/login") {
+    if (permitted && (window.location.pathname.replace(/\/+$/, "") === "/login" || new URLSearchParams(window.location.search).has("discord_signed_in"))) {
       window.history.replaceState(null, "", window.location.hash === "#scan-cards" ? "/#scan-cards" : "/");
       setShowLogin(false);
     }
@@ -215,7 +217,7 @@ export default function SiteAccessGate({ children }: { children: ReactNode }) {
     <>
       <div className="flex items-center justify-end gap-4 border-b border-scanny-border/70 bg-scanny-bg-elevated/80 px-4 py-2 text-[11px] text-scanny-muted sm:px-6">
         <span data-testid="text-site-session-role">
-          {`Wallet verified · ${ROLE_LABEL[role] ?? role}`}
+          {session.data?.discordUserId ? `Discord · @${session.data.discordUsername} · Scanny team` : `Wallet verified · ${ROLE_LABEL[role] ?? role}`}
         </span>
         <button
           className="inline-flex min-h-9 items-center gap-1.5 text-scanny-muted transition hover:text-scanny-cyan"

@@ -4,6 +4,7 @@ import { db } from "@workspace/db";
 import {
   CreateAdminManualActionBody,
   CreateAdminManualActionResponse,
+  GetAdminCallerPerformanceResponse,
   GetAdminCallMarketChartResponse,
   GetAdminManualActionsQueryParams,
   GetAdminManualActionsResponse,
@@ -19,11 +20,14 @@ import {
   treasuryPaymentNotificationsTable,
   tokenScansTable,
 } from "@workspace/db/schema";
+import { loadCallerPerformance } from "../services/callerPerformance";
 import { getGroupCallerByProfileId } from "../services/callerGroupService";
 import {
   ADMIN_CHALLENGE_TTL_MS,
   clearAdminSessionCookie,
   createAdminChallenge,
+  discordTeamOrigin,
+  getCookie,
   getAdminActor,
   getAdminSessionFromRequest,
   getRequestOrigin,
@@ -243,8 +247,12 @@ router.post(
   },
 );
 
+const oauthCookie = "__Host-scanny_oauth";
+const oauthOptions = { httpOnly: true, secure: true, sameSite: "lax" as const, path: "/" };
+
 router.get("/admin/auth/discord", adminAuthRateLimit, (req, res): void => {
-  if (isVaultOnlyMode()) { res.status(404).end(); return; }
+  const teamOrigin = discordTeamOrigin();
+  if (isVaultOnlyMode() && !teamOrigin) { res.status(404).end(); return; }
   const origin = getRequestOrigin(req);
   if (!origin) {
     res.status(400).type("text/plain").send("Could not determine the site origin.");
@@ -254,13 +262,24 @@ router.get("/admin/auth/discord", adminAuthRateLimit, (req, res): void => {
     res.status(503).type("text/plain").send("Discord sign-in is not configured.");
     return;
   }
+  if (teamOrigin && (origin !== teamOrigin || req.get("host") !== new URL(teamOrigin).host)) {
+    res.redirect(302, teamOrigin + "/api/admin/auth/discord");
+    return;
+  }
   const state = createOAuthState(origin);
+  res.cookie(oauthCookie, state, { ...oauthOptions, maxAge: 600_000 });
   res.redirect(302, discordAuthorizeUrl(origin, state));
 });
 
 router.get("/admin/auth/discord/callback", adminAuthRateLimit, async (req, res): Promise<void> => {
-  if (isVaultOnlyMode()) { res.status(404).end(); return; }
+  const teamOrigin = discordTeamOrigin();
+  if (isVaultOnlyMode() && !teamOrigin) { res.status(404).end(); return; }
   const origin = getRequestOrigin(req);
+  res.clearCookie(oauthCookie, oauthOptions);
+  if (teamOrigin && (origin !== teamOrigin || req.get("host") !== new URL(teamOrigin).host)) {
+    res.status(400).end();
+    return;
+  }
   const fail = (reason: string) => {
     const target = origin
       ? `${origin}/login?discord_error=${encodeURIComponent(reason)}`
@@ -273,7 +292,7 @@ router.get("/admin/auth/discord/callback", adminAuthRateLimit, async (req, res):
     fail("not_configured");
     return;
   }
-  if (!state || !verifyOAuthState(state, origin)) {
+  if (!state || getCookie(req, oauthCookie) !== state || !verifyOAuthState(state, origin)) {
     fail("bad_state");
     return;
   }
@@ -284,6 +303,10 @@ router.get("/admin/auth/discord/callback", adminAuthRateLimit, async (req, res):
   try {
     const accessToken = await exchangeDiscordCode(code, origin);
     const identity = await resolveDiscordIdentity(accessToken);
+    if (teamOrigin && identity.role !== "team") {
+      fail("team_required");
+      return;
+    }
     const ok = setAdminSessionCookie(res, req, {
       discordUserId: identity.user.id,
       discordUsername: identity.user.username,
@@ -403,6 +426,14 @@ router.get(
         error: err instanceof Error ? err.message : "Install link is unavailable.",
       });
     }
+  },
+);
+
+router.get(
+  "/admin/caller-performance",
+  requireAdminRole("team"),
+  async (_req, res): Promise<void> => {
+    res.json(GetAdminCallerPerformanceResponse.parse(await loadCallerPerformance()));
   },
 );
 

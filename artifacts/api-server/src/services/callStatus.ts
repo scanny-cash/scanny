@@ -116,7 +116,7 @@ export function winsInARowToQualify(totalCalls: number, wins: number): number {
   return limit;
 }
 
-function resolveVerdict(
+export function resolveVerdict(
   certificationStatus: string,
   meetsAllAutomatedCriteria: boolean,
   standing?: RewardStanding | null,

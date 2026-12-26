@@ -1,6 +1,6 @@
 # Scanny on Railway
 
-One linux/amd64 service runs the API, the dashboard, the Discord and Telegram bots, and the treasury watcher. Product rules stay in `replit.md`: the only public name is Scanny, `scannycards.fun` is cards only, the dashboard is an allowlisted-wallet gate, and nothing in this app executes buys or publishes caller-buying copy.
+One linux/amd64 service runs the API, the dashboard, the Discord and Telegram bots, and the treasury watcher. Product rules stay in `replit.md`: the only public name is Scanny, `scannycards.fun` is cards only, the dashboard admits verified Discord developer team members with a vault-wallet fallback, and nothing in this app executes buys or publishes caller-buying copy.
 
 This file is the operator runbook. It does not change DNS. Cutover commands below were not run.
 
@@ -78,6 +78,12 @@ for line in sys.stdin:
 | `SOLANA_TRACKER_API_KEY` | Optional; only used for PnL market-cap history charts. |
 
 `LOG_LEVEL` defaults to `info`. Do not set `SCANNY_PUBLIC_URL`. Card links are `https://scannycards.fun` (`shared/cardDomainPolicy.mjs`). `REPLIT_DEV_DOMAIN` and `REPLIT_DOMAINS` are not required: wallet sign-in accepts an `https` `Origin` that matches `Host` or `X-Forwarded-Host`.
+
+## Team dashboard
+
+Set `ADMIN_DISCORD_TEAM_ORIGIN=https://scannybot.fun` with `ADMIN_VAULT_ONLY=true` to add team sign-in while keeping the vault as the only allowed wallet. Register `https://scannybot.fun/api/admin/auth/discord/callback` on the Discord application matching `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` and `DISCORD_BOT_TOKEN`. Other hosts redirect to the registered origin before OAuth. Only accepted application team members get a session. Membership is rechecked at most once a minute and failed checks deny access. Removing the team origin restores wallet-only access.
+
+The team-only Caller P&L tab reads `/api/admin/caller-performance` every 30 seconds. The server uses `TRADING_DATASET_EXPORT_TOKEN` for the private trader's read-only pilot export at the configured HTTPS signal origin. Only configure `PRIVATE_TRADER_WEBHOOK_URL` for the trusted trader. Reward standing uses the signed lookup described below. Results cover completed round trips and recent open estimates across currently certified groups for each caller. Unconfirmed trades, failed entries and manual wallet activity are excluded. No order or payout controls are part of this panel.
 
 ## What the one process serves
 

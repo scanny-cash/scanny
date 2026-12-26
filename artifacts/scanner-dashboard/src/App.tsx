@@ -14,6 +14,7 @@ import {
   Zap,
 } from "lucide-react";
 import { useGetAdminWalletSession } from "@workspace/api-client-react";
+import CallerPerformancePanel from "./CallerPerformancePanel";
 import AdminPanel from "./AdminPanel";
 import ScanDisplayPanel from "./ScanDisplayPanel";
 import GuildsPanel from "./GuildsPanel";
@@ -26,7 +27,7 @@ import type {
   OverviewResponse,
 } from "./types";
 
-type TabId = "desk" | "feed" | "leaderboard" | "admin" | "guilds" | "cards";
+type TabId = "performance" | "desk" | "feed" | "leaderboard" | "admin" | "guilds" | "cards";
 type Timeframe = "7d" | "30d" | "all";
 type SortBy = "hitRate" | "aggregateReturn" | "avgAth" | "calls";
 
@@ -206,7 +207,7 @@ export default function App() {
   const account = JSON.stringify([session.data?.walletAddress, session.data?.discordUserId, role]);
   const [activeTab, setActiveTab] = useState<TabId>(() => window.location.hash === "#scan-cards" ? "cards" : "desk");
   function selectTab(tab: TabId) {
-    if (tab === "cards" || activeTab === "cards") {
+    if (tab === "performance" || tab === "cards" || activeTab === "cards") {
       const url = new URL(window.location.href);
       url.hash = tab === "cards" ? "scan-cards" : "";
       window.history.replaceState(window.history.state, "", url);
@@ -293,12 +294,14 @@ export default function App() {
         { id: "desk" as const, label: "Live desk", icon: Activity },
         { id: "feed" as const, label: "Callout feed", icon: Zap },
         { id: "leaderboard" as const, label: "Leaderboard", icon: Users },
+        { id: "performance" as const, label: "Caller P&L", icon: TrendingUp },
         { id: "admin" as const, label: "Caller admin", icon: ShieldCheck },
         { id: "guilds" as const, label: "Servers", icon: Server },
         cardsTab,
       ]
     : [{ id: "guilds" as const, label: "Servers", icon: Server }, cardsTab];
 
+  const compact = activeTab === "cards" || (isTeam && activeTab === "performance");
   const discordOnline = overview?.botStatus.discord.connected ?? false;
   const telegramOnline = overview?.botStatus.telegram.connected ?? false;
 
@@ -314,7 +317,7 @@ export default function App() {
               <div className="flex items-center gap-2">
                 <img src="/wordmark.svg" alt="Scanny" className="h-6 w-auto" />
               </div>
-              <p className={`mt-0.5 text-[11px] text-scanny-muted ${activeTab === "cards" ? "hidden sm:block" : ""}`}>
+              <p className={`mt-0.5 text-[11px] text-scanny-muted ${compact ? "hidden sm:block" : ""}`}>
                 Solana caller feed · every call, tracked
               </p>
             </div>
@@ -325,7 +328,7 @@ export default function App() {
               <span className="scanny-live-dot" />
               Live
             </span>
-            <div className={`${activeTab === "cards" ? "hidden sm:flex" : "flex"} items-center gap-3 rounded-full border border-scanny-border bg-scanny-surface/70 px-3 py-1.5 text-[11px] text-scanny-muted`}>
+            <div className={`${compact ? "hidden sm:flex" : "flex"} items-center gap-3 rounded-full border border-scanny-border bg-scanny-surface/70 px-3 py-1.5 text-[11px] text-scanny-muted`}>
               <span className="inline-flex items-center gap-1.5">
                 <span
                   className={`h-1.5 w-1.5 rounded-full ${
@@ -343,7 +346,7 @@ export default function App() {
                 Telegram
               </span>
             </div>
-            {activeTab !== "cards" && <button
+            {!compact && <button
               onClick={() => void loadAll()}
               disabled={refreshing}
               className="scanny-btn min-h-10"
@@ -356,7 +359,7 @@ export default function App() {
       </header>
 
       <main className="relative mx-auto max-w-7xl px-4 pb-16 pt-6 sm:px-6">
-        {activeTab !== "cards" && <>
+        {!compact && <>
         {/* Hero: the single best call, then the four counts. */}
         <section className="grid gap-3 lg:grid-cols-[1.35fr_1fr]">
           <div className="scanny-panel scanny-accent-ring relative overflow-hidden rounded-2xl p-5 sm:p-7">
@@ -469,8 +472,8 @@ export default function App() {
 
         </>}
         {/* Tabs as a segmented rail. */}
-        <nav className={`${activeTab === "cards" ? "" : "mt-6"} grid ${isTeam ? "grid-cols-3" : "grid-cols-2"} gap-1.5 rounded-2xl border border-scanny-border/70 bg-scanny-surface/50 p-1.5 sm:flex sm:flex-wrap`}>
-          {tabs.map((tab) => {
+        <nav className={`${compact ? "" : "mt-6"} grid ${isTeam ? "grid-cols-12" : "grid-cols-2"} gap-1.5 rounded-2xl border border-scanny-border/70 bg-scanny-surface/50 p-1.5 sm:flex sm:flex-wrap`}>
+          {tabs.map((tab, index) => {
             const Icon = tab.icon;
             const selected = activeTab === tab.id;
             return (
@@ -478,7 +481,7 @@ export default function App() {
                 key={tab.id}
                 onClick={() => selectTab(tab.id)}
                 aria-current={selected ? "page" : undefined}
-                className={`inline-flex min-h-10 flex-1 flex-col items-center justify-center gap-1 rounded-xl px-1 py-2 text-[11px] font-medium transition sm:flex-row sm:gap-2 sm:px-3 sm:text-[13px] ${
+                className={`${isTeam ? index < 3 ? "col-span-4" : "col-span-3" : ""} inline-flex min-h-10 flex-1 flex-col items-center justify-center gap-1 rounded-xl px-1 py-2 text-[11px] font-medium transition sm:flex-row sm:gap-2 sm:px-3 sm:text-[13px] ${
                   selected
                     ? "bg-scanny-accent/15 text-scanny-accent shadow-[inset_0_0_0_1px_var(--scanny-accent-dim)]"
                     : "text-scanny-muted hover:bg-scanny-surface-raised/70 hover:text-scanny-text"
@@ -490,6 +493,8 @@ export default function App() {
             );
           })}
         </nav>
+
+        {isTeam && activeTab === "performance" && <CallerPerformancePanel key={account} />}
 
         {isTeam && activeTab === "desk" && (
           <LiveDesk
