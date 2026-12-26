@@ -44,6 +44,13 @@ import {
   type ScannerEmbedPayload,
 } from "./solanaScanner";
 import { syncCallerEligibility } from "./certificationEngine";
+import {
+  TICKET_PANEL_COMMAND,
+  TICKET_PANEL_COMMAND_NAME,
+  handleSupportTicketButton,
+  handleTicketPanelCommand,
+  isSupportTicketChannel,
+} from "./supportTickets";
 import { LIVE_ATH_REFRESH_WINDOW_MS } from "./callOutcomeTracker";
 import {
   CALL_STATUS_RECENT_LIMIT,
@@ -1697,6 +1704,7 @@ export const SLASH_COMMANDS = [
   new SlashCommandBuilder()
     .setName("commands")
     .setDescription("List all available bot commands"),
+  TICKET_PANEL_COMMAND,
 ];
 
 let botStatus: {
@@ -1981,6 +1989,7 @@ export async function startDiscordBotIfConfigured(): Promise<void> {
       if (interaction.isChatInputCommand()) {
         await handleSlashInteraction(interaction);
       } else if (interaction.isButton()) {
+        if (await handleSupportTicketButton(interaction)) return;
         await handleScanButton(interaction);
       } else if (interaction.isModalSubmit()) {
         await handleThesisModalSubmit(interaction);
@@ -2022,6 +2031,8 @@ export async function startDiscordBotIfConfigured(): Promise<void> {
           return;
         }
       }
+      // A wallet or mint pasted while asking for help is not a call.
+      if (isSupportTicketChannel(message.channel)) return;
       const addresses = extractSolanaAddresses(message.content);
       if (addresses.length === 0) return;
 
@@ -2074,6 +2085,10 @@ async function handleSlashInteraction(
   interaction: ChatInputCommandInteraction,
 ) {
   const cmd = interaction.commandName;
+  if (cmd === TICKET_PANEL_COMMAND_NAME) {
+    await handleTicketPanelCommand(interaction);
+    return;
+  }
   await interaction.deferReply(
     isPrivateSlashCommand(cmd) ? { flags: MessageFlags.Ephemeral } : {},
   );
