@@ -1,5 +1,5 @@
 import type { RequestHandler } from "express";
-import { hasTradingDatasetBearer, requireAdminWallet } from "../services/adminWalletAuth";
+import { hasRewardRecipientBearer, hasTradingDatasetBearer, requireAdminWallet } from "../services/adminWalletAuth";
 
 const publicAuthRoutes: Record<string, string[]> = {
   "/admin/auth/session": ["GET", "HEAD"],
@@ -11,6 +11,8 @@ const publicAuthRoutes: Record<string, string[]> = {
 export const dashboardAccessGuard: RequestHandler = (req, res, next) => {
   const health = req.path === "/healthz" && ["GET", "HEAD"].includes(req.method);
   const vaultMeter = req.path === "/vault/meter" && ["GET", "HEAD"].includes(req.method);
+  const rewardRecipient = req.method === "GET" && req.path === "/admin/trading/reward-recipient" &&
+    hasRewardRecipientBearer(req);
   const machineDataset = ["/admin/trading/dataset", "/admin/trading/exit-quotes", "/admin/trading/reward-positions"].includes(req.path) && req.method === "GET" &&
     hasTradingDatasetBearer(req);
   const auth = publicAuthRoutes[req.path]?.includes(req.method);
@@ -21,7 +23,7 @@ export const dashboardAccessGuard: RequestHandler = (req, res, next) => {
   // /api is public, including new routes added in the future.
   const card = ["GET", "HEAD"].includes(req.method) &&
     /^\/share\/(?:pnl|earnings)\/[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+(?:\/image\.(?:png|gif|webp)|\/x)?$/.test(req.path);
-  if (health || vaultMeter || machineDataset || auth || discordAuth || card) {
+  if (health || vaultMeter || rewardRecipient || machineDataset || auth || discordAuth || card) {
     next();
     return;
   }

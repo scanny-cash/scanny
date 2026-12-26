@@ -21,7 +21,9 @@ import {
   requireAdminRole,
   requireSameOrigin,
   hasTradingDatasetBearer,
+  hasRewardRecipientBearer,
 } from "../services/adminWalletAuth";
+import { rewardRecipient } from "../services/treasuryPaymentWatcher";
 import { getOperationSignal } from "../services/operationsHealth";
 import {
   getAllWalletPositions,
@@ -46,6 +48,16 @@ const requireDatasetAccess: RequestHandler = (req, res, next) => {
 router.use("/admin/trading", (_req, res, next) => {
   res.setHeader("Cache-Control", "private, no-store");
   next();
+});
+
+router.get("/admin/trading/reward-recipient", async (req, res): Promise<void> => {
+  if (!hasRewardRecipientBearer(req)) { res.sendStatus(401); return; }
+  const raw = req.query["callerId"];
+  if (typeof raw !== "string" || !/^[1-9][0-9]{0,9}$/.test(raw) || Number(raw) > 2147483647) {
+    res.sendStatus(400);
+    return;
+  }
+  res.json(await rewardRecipient(Number(raw)));
 });
 
 router.get(

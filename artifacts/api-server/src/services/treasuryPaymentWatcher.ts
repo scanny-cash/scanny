@@ -11,8 +11,15 @@ import { recordOperationSignal } from "./operationsHealth";
 import type { GroupCaller } from "./callerGroupService";
 import { sendManualPayoutCard } from "./manualPayoutCardNotifications";
 import { TREASURY_WALLET_ADDRESS } from "./treasuryConstants";
+import { isValidSolanaPublicKey } from "./adminWalletAuth";
 
-const WATCHER_STATE_ID = `mainnet-treasury:${TREASURY_WALLET_ADDRESS}`;
+function rewardPayer(): string | null {
+  const address = process.env["REWARD_PAYOUT_WALLET_ADDRESS"]?.trim();
+  return address && address !== TREASURY_WALLET_ADDRESS && isValidSolanaPublicKey(address)
+    ? address : null;
+}
+
+const watcherId = (address: string) => `mainnet-treasury:${address}`;
 const POLL_INTERVAL_MS = 30_000;
 const SOL_LAMPORTS = 1_000_000_000;
 const SOL_USD_PAIR_TOKEN = "So11111111111111111111111111111111111111112";
@@ -407,21 +414,47 @@ async function loadPayoutRecipients(): Promise<Map<string, PayoutRecipient[]>> {
   );
 }
 
+// One account may span groups. Never guess between different saved wallets
+// or notify multiple callers for one private reward transfer.
+export function uniqueRecipient(
+  recipients: ReadonlyMap<string, { caller: Pick<GroupCaller, 'callerId' | 'certificationStatus'> }[]>,
+  callerId: number,
+): string | null {
+  const matches = [...recipients].filter(([, group]) =>
+    group.some(r => r.caller.callerId === callerId));
+  if (matches.length !== 1) return null;
+  const [wallet, group] = matches[0]!;
+  if (group.length !== 1 || group[0]?.caller.certificationStatus !== "certified") return null;
+  return isValidSolanaPublicKey(wallet) ? wallet : null;
+}
+
+export async function rewardRecipient(callerId: number) {
+  const payer = rewardPayer();
+  const [state] = payer ? await db.select({ id: treasuryPaymentWatcherStateTable.id })
+    .from(treasuryPaymentWatcherStateTable)
+    .where(eq(treasuryPaymentWatcherStateTable.id, watcherId(payer))).limit(1) : [];
+  const wallet = uniqueRecipient(await loadPayoutRecipients(), callerId);
+  return { callerId, wallet, payer, watcherReady: !!state };
+}
+
 async function processTreasuryTransaction(
   signature: string,
   transaction: RpcTransaction,
   recipientsByWallet: Map<string, PayoutRecipient[]>,
+  payer: string,
 ): Promise<void> {
-  const transfers = parseTreasuryTransfers(transaction);
+  const transfers = parseTreasuryTransfers(transaction, payer);
   if (!transfers.length) return;
 
-  const matched = transfers.flatMap((transfer) =>
-    (recipientsByWallet.get(transfer.wallet) ?? []).map((recipient) => ({
+  const matched = transfers.flatMap((transfer) => {
+    const recipients = recipientsByWallet.get(transfer.wallet) ?? [];
+    if (payer !== TREASURY_WALLET_ADDRESS && recipients.length !== 1) return [];
+    return recipients.map((recipient) => ({
       ...recipient,
       sol: transfer.sol,
       stableUsd: transfer.stableUsd,
-    })),
-  );
+    }));
+  });
   if (!matched.length) return;
 
   const solPrice = matched.some((transfer) => transfer.sol > 0)
@@ -585,16 +618,16 @@ async function sendPendingEarningsCards(): Promise<void> {
   }
 }
 
-async function getLatestSignature(): Promise<string | null> {
+async function getLatestSignature(payer: string): Promise<string | null> {
   const signatures = await rpc<RpcSignature[]>("getSignaturesForAddress", [
-    TREASURY_WALLET_ADDRESS,
+    payer,
     { commitment: "finalized", limit: 1 },
   ]);
   return signatures[0]?.signature ?? null;
 }
 
 async function getSignaturesSince(
-  lastSignature: string,
+  payer: string, lastSignature: string,
 ): Promise<RpcSignature[]> {
   const results: RpcSignature[] = [];
   let before: string | undefined;
@@ -606,7 +639,7 @@ async function getSignaturesSince(
     };
     if (before) options["before"] = before;
     const signatures = await rpc<RpcSignature[]>("getSignaturesForAddress", [
-      TREASURY_WALLET_ADDRESS,
+      payer,
       options,
     ]);
     if (!signatures.length) break;
@@ -623,11 +656,11 @@ async function getSignaturesSince(
   return results.reverse();
 }
 
-async function updateWatcherCursor(signature: string | null): Promise<void> {
+async function updateWatcherCursor(payer: string, signature: string | null): Promise<void> {
   await db
     .insert(treasuryPaymentWatcherStateTable)
     .values({
-      id: WATCHER_STATE_ID,
+      id: watcherId(payer),
       lastSignature: signature,
       updatedAt: new Date(),
     })
@@ -637,6 +670,60 @@ async function updateWatcherCursor(signature: string | null): Promise<void> {
     });
 }
 
+async function pollWallet(payer: string): Promise<void> {
+  const [state] = await db
+    .select()
+    .from(treasuryPaymentWatcherStateTable)
+    .where(eq(treasuryPaymentWatcherStateTable.id, watcherId(payer)))
+    .limit(1);
+  if (!state) {
+    const latestSignature = await getLatestSignature(payer);
+    await updateWatcherCursor(payer, latestSignature);
+    logger.info(
+      { wallet: payer },
+      "Treasury payout watcher initialized at the current chain position",
+    );
+    return;
+  }
+
+  const recipientsByWallet = await loadPayoutRecipients();
+  const newSignatures = state.lastSignature
+    ? await getSignaturesSince(payer, state.lastSignature)
+    : (
+        await rpc<RpcSignature[]>("getSignaturesForAddress", [
+          payer,
+          { commitment: "finalized", limit: 1000 },
+        ])
+      ).reverse();
+
+  for (const entry of newSignatures) {
+    if (!entry.err) {
+      const transaction = await rpc<RpcTransaction | null>("getTransaction", [
+        entry.signature,
+        {
+          commitment: "finalized",
+          encoding: "jsonParsed",
+          maxSupportedTransactionVersion: 1,
+        },
+      ]);
+      if (!transaction) {
+        logger.warn(
+          { signature: entry.signature },
+          "Finalized treasury transaction is not available yet",
+        );
+        return;
+      }
+      await processTreasuryTransaction(
+        entry.signature,
+        transaction,
+        recipientsByWallet,
+        payer,
+      );
+    }
+    await updateWatcherCursor(payer, entry.signature);
+  }
+}
+
 let polling = false;
 let watcherTimer: NodeJS.Timeout | undefined;
 
@@ -644,59 +731,12 @@ export async function pollTreasuryPaymentsOnce(): Promise<void> {
   if (polling) return;
   polling = true;
   try {
-    const [state] = await db
-      .select()
-      .from(treasuryPaymentWatcherStateTable)
-      .where(eq(treasuryPaymentWatcherStateTable.id, WATCHER_STATE_ID))
-      .limit(1);
-    if (!state) {
-      const latestSignature = await getLatestSignature();
-      await updateWatcherCursor(latestSignature);
-      logger.info(
-        { wallet: TREASURY_WALLET_ADDRESS },
-        "Treasury payout watcher initialized at the current chain position",
-      );
-      await sendPendingEarningsCards();
-      recordOperationSignal("treasuryWatcher", true);
-      return;
-    }
-
-    const recipientsByWallet = await loadPayoutRecipients();
-    const newSignatures = state.lastSignature
-      ? await getSignaturesSince(state.lastSignature)
-      : (
-          await rpc<RpcSignature[]>("getSignaturesForAddress", [
-            TREASURY_WALLET_ADDRESS,
-            { commitment: "finalized", limit: 1000 },
-          ])
-        ).reverse();
-
-    for (const entry of newSignatures) {
-      if (!entry.err) {
-        const transaction = await rpc<RpcTransaction | null>("getTransaction", [
-          entry.signature,
-          {
-            commitment: "finalized",
-            encoding: "jsonParsed",
-            maxSupportedTransactionVersion: 1,
-          },
-        ]);
-        if (!transaction) {
-          logger.warn(
-            { signature: entry.signature },
-            "Finalized treasury transaction is not available yet",
-          );
-          return;
-        }
-        await processTreasuryTransaction(
-          entry.signature,
-          transaction,
-          recipientsByWallet,
-        );
-      }
-      await updateWatcherCursor(entry.signature);
-    }
+    const payer = rewardPayer();
+    const results = await Promise.allSettled(
+      (payer ? [TREASURY_WALLET_ADDRESS, payer] : [TREASURY_WALLET_ADDRESS]).map(pollWallet),
+    );
     await sendPendingEarningsCards();
+    for (const result of results) if (result.status === "rejected") throw result.reason;
     recordOperationSignal("treasuryWatcher", true);
   } catch (error) {
     recordOperationSignal(

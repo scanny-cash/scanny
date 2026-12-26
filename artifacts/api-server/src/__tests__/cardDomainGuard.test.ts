@@ -23,7 +23,7 @@ afterAll(async () => {
 
 describe("card-only domain", () => {
   it.each(["/", "/admin", "/assets/app.js", "/api/overview", "/api/admin/auth/session",
-    "/api/calls", "/api/admin/trading/dataset", "/api/admin/trading/exit-quotes", "/api/admin/trading/reward-positions", "/api/share/earnings/abc.def/extra", "/api/share/pnl/abc.def/extra",
+    "/api/calls", "/api/admin/trading/dataset", "/api/admin/trading/exit-quotes", "/api/admin/trading/reward-positions", "/api/admin/trading/reward-recipient", "/api/share/earnings/abc.def/extra", "/api/share/pnl/abc.def/extra",
     "/api/share/pnl/abc.def%2fimage.png"])("blocks %s", async (path) => {
     const result = await fetch(base + path, { headers: { Host: "scannycards.fun" } });
     expect(result.status).toBe(404);

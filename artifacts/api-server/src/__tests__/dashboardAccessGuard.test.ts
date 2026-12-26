@@ -49,6 +49,19 @@ describe("site-wide admin authorization", () => {
     const token = createAdminSessionToken(approvedWallet, Date.now() - 24 * 60 * 60_000)!;
     expect((await fetch(base + "/overview", { headers: { Cookie: `${ADMIN_SESSION_COOKIE}=${token}` } })).status).toBe(401);
   });
+  it("restricts recipient resolution to its own exact GET scope", async () => {
+    const path = "/admin/trading/reward-recipient";
+    vi.stubEnv("REWARD_RECIPIENT_TOKEN", "recipient-test-token-long-enough-to-be-valid");
+    vi.stubEnv("TRADING_DATASET_EXPORT_TOKEN", "dataset-test-token-long-enough-to-be-valid");
+    const headers = { Authorization: "Bearer " + process.env["REWARD_RECIPIENT_TOKEN"] };
+    expect((await fetch(base + path, { headers })).status).toBe(200);
+    for (const other of [path + "/extra", "/admin/trading/dataset", "/admin/operations"])
+      expect((await fetch(base + other, { headers })).status).toBe(401);
+    expect((await fetch(base + path, { method: "POST", headers })).status).toBe(401);
+    expect((await fetch(base + path, { headers: {
+      Authorization: "Bearer " + process.env["TRADING_DATASET_EXPORT_TOKEN"],
+    } })).status).toBe(401);
+  });
   it("allows the dataset bearer only on the exact machine export route", async () => {
     vi.stubEnv("TRADING_DATASET_EXPORT_TOKEN", "test-dataset-export-token-at-least-32-characters");
     const headers = { Authorization: "Bearer test-dataset-export-token-at-least-32-characters" };

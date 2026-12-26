@@ -1,8 +1,20 @@
-import { describe, expect, it } from "vitest";
-import { parseTreasuryTransfers } from "../services/treasuryPaymentWatcher";
+import { describe, expect, it, vi } from "vitest";
+import { sendManualPayoutCard } from "../services/manualPayoutCardNotifications";
+import {
+  callerGroupProfilesTable,
+  callersTable,
+  treasuryPaymentNotificationsTable,
+  treasuryPaymentWatcherStateTable,
+} from "@workspace/db/schema";
+import {
+  parseTreasuryTransfers,
+  pollTreasuryPaymentsOnce,
+  rewardRecipient,
+  uniqueRecipient,
+} from "../services/treasuryPaymentWatcher";
 import { TREASURY_WALLET_ADDRESS } from "../services/treasuryConstants";
 
-const PAYOUT_WALLET = "CallerPayoutWallet1111111111111111111111111111";
+const PAYOUT_WALLET = "3eSdHG44thnPEP7QETrxKDLpMbecvTA2HVeXFJJiAd2Q";
 const USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 
 describe("treasury payment transfer parsing", () => {
@@ -188,4 +200,202 @@ describe("treasury payment transfer parsing", () => {
     expect(incoming).toEqual([]);
     expect(unsupported).toEqual([]);
   });
+});
+
+const mockDb = vi.hoisted(() => ({
+  select: vi.fn(),
+  insert: vi.fn(),
+  update: vi.fn(),
+}));
+vi.mock("@workspace/db", () => ({ db: mockDb }));
+vi.mock("../services/manualPayoutCardNotifications", () => ({
+  sendManualPayoutCard: vi.fn(),
+}));
+
+describe("private rewards", () => {
+  const payer = "11111111111111111111111111111111";
+  const recipient = {
+    caller: { callerId: 9, certificationStatus: "certified" as const },
+  };
+  it("resolves only a single currently certified caller and wallet", () => {
+    expect(uniqueRecipient(new Map([[payer, [recipient]]]), 9)).toBe(payer);
+    expect(uniqueRecipient(new Map([[payer, [recipient]]]), 10)).toBeNull();
+    expect(
+      uniqueRecipient(new Map([[payer, [recipient, recipient]]]), 9),
+    ).toBeNull();
+    expect(
+      uniqueRecipient(
+        new Map([
+          [payer, [recipient]],
+          [TREASURY_WALLET_ADDRESS, [recipient]],
+        ]),
+        9,
+      ),
+    ).toBeNull();
+    expect(
+      uniqueRecipient(
+        new Map([
+          [
+            payer,
+            [{ caller: { callerId: 9, certificationStatus: "revoked" } }],
+          ],
+        ]),
+        9,
+      ),
+    ).toBeNull();
+  });
+  it("matches transfers only against the monitored source", () => {
+    const tx = {
+      transaction: {
+        message: {
+          accountKeys: [payer, PAYOUT_WALLET],
+          instructions: [
+            {
+              program: "system",
+              parsed: {
+                type: "transfer",
+                info: {
+                  source: payer,
+                  destination: PAYOUT_WALLET,
+                  lamports: 250000000,
+                },
+              },
+            },
+          ],
+        },
+      },
+      meta: { err: null },
+    };
+    expect(parseTreasuryTransfers(tx)).toEqual([]);
+    expect(parseTreasuryTransfers(tx, payer)).toEqual([
+      { wallet: PAYOUT_WALLET, sol: 0.25, stableUsd: 0 },
+    ]);
+  });
+});
+
+it("delivers a finalized payout from the dedicated payer privately and advances separate cursors", async () => {
+  const payer = "11111111111111111111111111111111";
+  const caller = {
+    id: 8,
+    guildId: "home",
+    certificationStatus: "certified",
+    payoutWallet: PAYOUT_WALLET,
+  };
+  const queued: Record<string, unknown>[] = [];
+  const cursors: Record<string, unknown>[] = [];
+  mockDb.select.mockImplementation(() => ({
+    from(table: unknown) {
+      if (table === treasuryPaymentWatcherStateTable)
+        return {
+          where: () => ({ limit: () => [{ lastSignature: "initial" }] }),
+        };
+      if (table === callerGroupProfilesTable)
+        return { innerJoin: () => ({ where: () => [] }) };
+      if (table === callersTable)
+        return {
+          where: () => [caller],
+          leftJoin: () => ({
+            where: () => ({ limit: () => [{ caller, profile: null }] }),
+          }),
+        };
+      if (table === treasuryPaymentNotificationsTable)
+        return { where: () => ({ orderBy: () => ({ limit: () => queued }) }) };
+      throw new Error("Unexpected table");
+    },
+  }));
+  mockDb.insert.mockImplementation((table) => ({
+    values: (row: Record<string, unknown>) => ({
+      onConflictDoNothing: () => {
+        expect(table).toBe(treasuryPaymentNotificationsTable);
+        queued.push({ id: 1, attempts: 0, ...row });
+      },
+      onConflictDoUpdate: () => {
+        expect(table).toBe(treasuryPaymentWatcherStateTable);
+        cursors.push(row);
+      },
+    }),
+  }));
+  const updated = vi.fn(() => ({ where: vi.fn() }));
+  mockDb.update.mockReturnValue({ set: updated });
+  vi.mocked(sendManualPayoutCard).mockResolvedValue({
+    privateSent: true,
+  } as Awaited<ReturnType<typeof sendManualPayoutCard>>);
+  vi.stubEnv("REWARD_PAYOUT_WALLET_ADDRESS", payer);
+  vi.stubGlobal("fetch", async (url: string, options: RequestInit) => {
+    if (url.startsWith("https://api.dexscreener.com/"))
+      return Response.json({
+        pairs: [
+          { chainId: "solana", priceUsd: "100", liquidity: { usd: 10000 } },
+        ],
+      });
+    const { method, params } = JSON.parse(String(options.body));
+    expect(params[1].commitment).toBe("finalized");
+    if (method === "getSignaturesForAddress")
+      return Response.json({
+        result:
+          params[0] === payer
+            ? [{ signature: "reward", err: null }]
+            : [{ signature: "manual", err: true }],
+      });
+    expect(params[0]).toBe("reward");
+    return Response.json({
+      result: {
+        meta: { err: null },
+        transaction: {
+          message: {
+            accountKeys: [payer, PAYOUT_WALLET],
+            instructions: [
+              {
+                program: "system",
+                parsed: {
+                  type: "transfer",
+                  info: {
+                    source: payer,
+                    destination: PAYOUT_WALLET,
+                    lamports: 250000000,
+                  },
+                },
+              },
+            ],
+          },
+        },
+      },
+    });
+  });
+  try {
+    expect(await rewardRecipient(8)).toEqual({
+      callerId: 8,
+      wallet: PAYOUT_WALLET,
+      payer,
+      watcherReady: true,
+    });
+    await pollTreasuryPaymentsOnce();
+    expect(cursors).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: "mainnet-treasury:" + payer,
+          lastSignature: "reward",
+        }),
+        expect.objectContaining({
+          id: "mainnet-treasury:" + TREASURY_WALLET_ADDRESS,
+          lastSignature: "manual",
+        }),
+      ]),
+    );
+    expect(queued).toHaveLength(1);
+    expect(sendManualPayoutCard).toHaveBeenCalledWith(
+      expect.objectContaining({
+        caller: expect.objectContaining({ callerId: 8 }),
+        amountUsd: 25,
+        sendPrivate: true,
+        sendServer: false,
+      }),
+    );
+    expect(updated).toHaveBeenCalledWith(
+      expect.objectContaining({ status: "sent" }),
+    );
+  } finally {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  }
 });
