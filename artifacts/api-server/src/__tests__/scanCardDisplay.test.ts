@@ -3,6 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { DEFAULT_FIELDS, SCAN_FIELDS } from "../../../../shared/scanDisplay.mjs";
 import {
   SLASH_COMMANDS,
+  executeDiscordCommand,
   recordLiveScanAndCall,
   startDiscordBotIfConfigured,
 } from "../services/discordBot";
@@ -332,5 +333,56 @@ describe("Discord server /display", () => {
     await interact(change);
     expect(query).not.toHaveBeenCalled();
     expect(saved.size).toBe(0);
+  });
+});
+
+describe("PnL display and official call window", () => {
+  it.each([
+    { scanMs: -60_000, chartMs: -30_000, write: true, scoreChart: true },
+    { scanMs: 0, chartMs: 0, write: true, scoreChart: true },
+    { scanMs: -60_000, chartMs: 60_000, write: true, scoreChart: false },
+    { scanMs: 1, chartMs: 1, write: false, scoreChart: false },
+    { scanMs: 60_000, chartMs: 60_000, write: false, scoreChart: false },
+  ])("scan $scanMs ms and chart $chartMs ms relative to expiry", async ({ scanMs, chartMs, write, scoreChart }) => {
+    const calledAt = "2026-01-01 00:00:00.000";
+    const expiry = Date.parse("2026-01-02T00:00:00Z");
+    const high = 1_700_000;
+    const endTimeSec = Math.floor((expiry + chartMs) / 1000);
+    const profile = vi.spyOn(await import("../services/certificationEngine"), "syncCallerEligibility");
+    const chart = vi.spyOn(await import("../services/marketChart"), "getPnlMarketCapCandles").mockResolvedValue({
+      startTimeSec: expiry / 1000 - 86400, endTimeSec,
+      candles: [{ timeSec: endTimeSec, high, low: 500_000, open: 600_000, close: 700_000 }],
+    });
+    const image = vi.spyOn(await import("../services/pnlCard"), "generatePnlCardImage")
+      .mockRejectedValue(new Error("offline test"));
+    vi.mocked(scanSolanaTokenLive).mockResolvedValue({
+      ...scan, fetchedAt: new Date(expiry + scanMs).toISOString(),
+    });
+    query.mockImplementation(async sql => {
+      if (sql.includes('from "calls"')) return { rows: [[
+        1, 1, scan.mint, 0.001, 1_000_000, 0.001, false, 1, 1_000_000, calledAt,
+        guildId, "alice", "Alice", user.id, "https://example.com/avatar.png",
+      ]] };
+      if (sql.includes('from "callers"')) return { rows: [[1]] };
+      return { rows: sql.startsWith("insert") ? [[1]] : [] };
+    });
+    try {
+      vi.setSystemTime(expiry + chartMs);
+      profile.mockClear();
+      const result = await executeDiscordCommand("/pnl " + scan.mint, {
+        guildId, discordUserId: user.id, username: user.username, displayName: user.displayName,
+      });
+      expect(result.data?.peakMarketCapUsd).toBe(high); // display remains lifetime
+      const updates = query.mock.calls.filter(([sql]) => sql.startsWith('update "calls"'));
+      expect(updates).toHaveLength(Number(write));
+      if (write) expect(updates[0]![1].includes(high)).toBe(scoreChart);
+      expect(profile).toHaveBeenCalledTimes(Number(write));
+      expect(query.mock.calls.some(([sql]) => sql.startsWith('insert into "token_scans"'))).toBe(true);
+    } finally {
+      vi.useRealTimers();
+      profile.mockRestore();
+      chart.mockRestore();
+      image.mockRestore();
+    }
   });
 });

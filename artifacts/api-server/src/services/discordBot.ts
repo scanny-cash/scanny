@@ -1260,12 +1260,12 @@ export async function executeDiscordCommand(
       };
     }
 
-    const [marketCapHistory, observedPeakMarketCapRows] = await Promise.all([
+    const [{ marketCapHistory, chartReceivedMs }, observedPeakMarketCapRows] = await Promise.all([
       getPnlMarketCapCandles(
         selectedMint,
         trackedAt.toISOString(),
         scan.bondingCurvePool,
-      ),
+      ).then(marketCapHistory => ({ marketCapHistory, chartReceivedMs: Date.now() })),
       call
         ? db
             .select({ marketCapUsd: tokenScansTable.marketCapUsd })
@@ -1308,7 +1308,14 @@ export async function executeDiscordCommand(
         ? Math.max(currentMarketCapMultiplier, peakMarketCapUsd / entryMarketCapUsd)
         : pnl.athMultiplier;
     const marketCapReturnPct = (currentMarketCapMultiplier - 1) * 100;
-    if (call) {
+    // The card can show lifetime performance. Only evidence received within
+    // (calledAt, calledAt + 24h] may change official peaks or caller standing.
+    const scanMs = Date.parse(scan.fetchedAt);
+    const cutoffMs = trackedAt.getTime() + LIVE_ATH_REFRESH_WINDOW_MS;
+    if (call && scanMs > trackedAt.getTime() && scanMs <= cutoffMs) {
+      // The chart may have arrived after the scan crossed the deadline.
+      const scoredChartPeak = marketCapHistory && chartReceivedMs <= cutoffMs &&
+        marketCapHistory.endTimeSec * 1000 <= cutoffMs ? historicalPeakMarketCapUsd ?? 0 : 0;
       await db
         .update(callsTable)
         .set({
@@ -1319,7 +1326,7 @@ export async function executeDiscordCommand(
           // promote a past scan after verifying its entry and pool.
           athMultiplier: sql`greatest(${callsTable.athMultiplier}, ${pnl.athMultiplier})`,
           athPriceUsd: sql`greatest(${callsTable.athPriceUsd}, ${scan.priceUsd})`,
-          athMarketCapUsd: sql`greatest(${callsTable.athMarketCapUsd}, ${historicalPeakMarketCapUsd ?? 0}, ${scan.marketCapUsd})`,
+          athMarketCapUsd: sql`greatest(${callsTable.athMarketCapUsd}, ${scoredChartPeak}, ${scan.marketCapUsd})`,
           netReturnPct: pnl.netReturnPct,
           lastUpdatedAt: new Date(),
         })
