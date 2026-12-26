@@ -1,0 +1,15 @@
+# Default code owners for scanny-cash/scanny
+* @water-bear86 @ScannyCash
+
+# Security-critical workflows, auth, schemas, and dependencies
+/.github/ @water-bear86 @ScannyCash
+/SECURITY.md @water-bear86 @ScannyCash
+/LICENSE @water-bear86 @ScannyCash
+/Dockerfile @water-bear86 @ScannyCash
+/package.json @water-bear86 @ScannyCash
+/pnpm-lock.yaml @water-bear86 @ScannyCash
+/artifacts/api-server/src/lib/ @water-bear86 @ScannyCash
+/artifacts/api-server/src/services/adminWalletAuth.ts @water-bear86 @ScannyCash
+/artifacts/api-server/src/routes/admin.ts @water-bear86 @ScannyCash
+/artifacts/api-server/src/routes/tradingDataset.ts @water-bear86 @ScannyCash
+/lib/db/src/schema/ @water-bear86 @ScannyCash

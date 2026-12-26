@@ -58,3 +58,15 @@ attached_assets/
 
 # Hermes kanban worktrees
 .worktrees/
+
+# Secrets, local environment files, keys, and local databases
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.sqlite
+*.sqlite-*
+.railway
+

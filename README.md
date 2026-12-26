@@ -45,6 +45,14 @@ pnpm --filter @workspace/api-server exec vitest run
 
 The dashboard can be started separately with `pnpm --filter @workspace/scanner-dashboard run dev`. See [development notes](replit.md) and [deployment documentation](docs/RAILWAY.md) for configuration and environment requirements. Never commit credentials or run duplicate production bot consumers.
 
+## Security
+
+Please report security vulnerabilities privately via [GitHub Security Advisories](https://github.com/scanny-cash/scanny/security/advisories/new) instead of opening a public issue. See [SECURITY.md](SECURITY.md) for scope and security boundaries.
+
+## License
+
+This repository's source code is licensed under the [MIT License](LICENSE). Scanny brand assets (logos, banners, and marks) remain All Rights Reserved.
+
 ## Feedback
 
 Use [GitHub Issues](https://github.com/scanny-cash/scanny/issues) for reproducible bugs or feature requests. Please omit private wallet information, authentication tokens and personal data from reports.
