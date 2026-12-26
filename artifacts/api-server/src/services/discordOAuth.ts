@@ -36,7 +36,7 @@ export function discordRedirectUri(origin: string): string {
 // while the server secret stays private and the state travels via Discord.
 function signState(secret: string, browserNonce: string, body: string): string {
   const key = hkdfSync("sha256", secret, browserNonce, "scanny:discord-oauth", 32);
-  return createHmac("sha256", key).update(body).digest("base64url");
+  return createHmac("sha256", Buffer.from(key)).update(body).digest("base64url");
 }
 
 export function createOAuthState(origin: string, browserNonce: string, now = Date.now()): string {
