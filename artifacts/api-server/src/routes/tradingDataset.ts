@@ -6,8 +6,8 @@
  * (only read-only public addresses) and never surfaces in public bot/site copy.
  */
 
-import { Router, type IRouter } from "express";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { Router, type IRouter, type RequestHandler } from "express";
+import { and, asc, desc, eq, gte, lte, sql } from "drizzle-orm";
 import { db } from "@workspace/db";
 import {
   callOutcomeSnapshotsTable,
@@ -15,10 +15,12 @@ import {
   callersTable,
   tradingWalletTradesTable,
   tradingWalletWatcherStateTable,
+  tradingPositionQuotesTable,
 } from "@workspace/db/schema";
 import {
   requireAdminRole,
   requireSameOrigin,
+  hasTradingDatasetBearer,
 } from "../services/adminWalletAuth";
 import { getOperationSignal } from "../services/operationsHealth";
 import {
@@ -34,6 +36,12 @@ import {
 } from "../services/rlDatasetService";
 
 const router: IRouter = Router();
+
+/** Headless dataset pulls use a separate env-only bearer token; browser admins retain wallet sessions. */
+const requireDatasetAccess: RequestHandler = (req, res, next) => {
+  if (hasTradingDatasetBearer(req)) { next(); return; }
+  requireAdminRole("team")(req, res, next);
+};
 
 router.use("/admin/trading", (_req, res, next) => {
   res.setHeader("Cache-Control", "private, no-store");
@@ -195,7 +203,7 @@ router.get(
 
 router.get(
   "/admin/trading/dataset",
-  requireAdminRole("team"),
+  requireDatasetAccess,
   async (req, res): Promise<void> => {
     const format =
       req.query["format"] === "csv" || req.query["format"] === "json"
@@ -248,6 +256,55 @@ router.get(
       'attachment; filename="scanny-rl-dataset.jsonl"',
     );
     res.send(serializeDatasetToJsonl(rows));
+  },
+);
+
+/** Point-in-time quote trail for hindsight exit labels; no future prices are attached to rows. */
+router.get(
+  "/admin/trading/exit-quotes",
+  requireDatasetAccess,
+  async (req, res): Promise<void> => {
+    const since = typeof req.query["since"] === "string" ? new Date(req.query["since"]) : null;
+    const until = typeof req.query["until"] === "string" ? new Date(req.query["until"]) : null;
+    if (!since || !until || !Number.isFinite(since.getTime()) || !Number.isFinite(until.getTime()) ||
+        since >= until || until.getTime() - since.getTime() > 31 * 86400_000) {
+      res.status(400).json({ error: "A valid window of at most 31 days is required" }); return;
+    }
+    const limit = Math.min(10_000, Math.max(1, Number(req.query["limit"]) || 10_000));
+    const [quotes, positions, buys] = await Promise.all([
+      db.select().from(tradingPositionQuotesTable)
+        .where(and(gte(tradingPositionQuotesTable.capturedAt, since),
+          lte(tradingPositionQuotesTable.capturedAt, until)))
+        .orderBy(asc(tradingPositionQuotesTable.capturedAt)).limit(limit),
+      getAllWalletPositions(),
+      db.select({ walletAddress: tradingWalletTradesTable.walletAddress,
+        mint: tradingWalletTradesTable.mint, blockTime: tradingWalletTradesTable.blockTime,
+        effectivePriceUsd: tradingWalletTradesTable.effectivePriceUsd })
+        .from(tradingWalletTradesTable).where(eq(tradingWalletTradesTable.side, "buy")),
+    ]);
+    const byPosition = new Map(positions.map((position) => [
+      `${position.walletAddress}:${position.mint}:${position.firstBuyAt.toISOString()}`, position,
+    ]));
+    const firstBuyPrice = new Map(buys.map((buy) => [
+      `${buy.walletAddress}:${buy.mint}:${buy.blockTime.toISOString()}`, buy.effectivePriceUsd,
+    ]));
+    res.setHeader("Content-Type", "application/x-ndjson; charset=utf-8");
+    res.send(quotes.map((quote) => {
+      const position = byPosition.get(`${quote.walletAddress}:${quote.mint}:${quote.positionFirstBuyAt.toISOString()}`);
+      return JSON.stringify({
+        quote_id: quote.id,
+        call_id: position?.matchedCallId ?? null,
+        wallet_address: quote.walletAddress,
+        mint: quote.mint,
+        position_first_buy_at: quote.positionFirstBuyAt.toISOString(),
+        captured_at: quote.capturedAt.toISOString(),
+        price_usd: quote.priceUsd,
+        liquidity_usd: quote.liquidityUsd,
+        pair_address: quote.pairAddress,
+        first_buy_price_usd: firstBuyPrice.get(`${quote.walletAddress}:${quote.mint}:${quote.positionFirstBuyAt.toISOString()}`) ?? null,
+        closed_at: position?.closedAt?.toISOString() ?? null,
+      });
+    }).join("\n") + (quotes.length ? "\n" : ""));
   },
 );
 

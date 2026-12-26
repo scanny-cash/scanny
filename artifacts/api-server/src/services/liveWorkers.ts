@@ -4,6 +4,10 @@ interface LiveWorkers {
   startTreasuryWatcher: () => void;
   startTradingWalletWatcher?: () => void;
   startCallOutcomeTracker?: () => void;
+  startOpenPositionMonitor?: () => void;
+  startTradingDailyDigest?: () => void;
+  startSmartMoneyWatcher?: () => void;
+  startPrivateTraderOutbox?: () => void;
 }
 
 // Shared live credentials may exist in preview. Only the production process
@@ -19,6 +23,10 @@ export async function startLiveWorkers(
     workers.startTreasuryWatcher();
     workers.startTradingWalletWatcher?.();
     workers.startCallOutcomeTracker?.();
+    workers.startOpenPositionMonitor?.();
+    workers.startTradingDailyDigest?.();
+    workers.startSmartMoneyWatcher?.();
+    workers.startPrivateTraderOutbox?.();
   }
   return true;
 }

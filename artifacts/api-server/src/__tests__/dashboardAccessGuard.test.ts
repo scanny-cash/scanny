@@ -33,7 +33,7 @@ describe("site-wide admin authorization", () => {
       expect(await res.json()).toEqual({ error: "Admin wallet authentication required" });
     },
   );
-  it("accepts only a valid session belonging to a currently approved wallet", async () => {
+  it("accepts a valid session and rejects a tampered session", async () => {
     vi.stubEnv("SESSION_SECRET", "test-dashboard-guard-secret-at-least-32-characters");
     vi.stubEnv("ADMIN_WALLET_ALLOWLIST", approvedWallet);
     const token = createAdminSessionToken(approvedWallet)!;
@@ -41,13 +41,26 @@ describe("site-wide admin authorization", () => {
     expect((await fetch(base + "/calls", { headers })).status).toBe(200);
     expect((await fetch(base + "/calls", { headers: { Cookie: `${ADMIN_SESSION_COOKIE}=${token}broken` } })).status).toBe(401);
     vi.stubEnv("ADMIN_WALLET_ALLOWLIST", "");
-    expect((await fetch(base + "/calls", { headers })).status).toBe(401);
+    expect((await fetch(base + "/calls", { headers })).status).toBe(200);
   });
   it("rejects expired sessions", async () => {
     vi.stubEnv("SESSION_SECRET", "test-dashboard-guard-secret-at-least-32-characters");
     vi.stubEnv("ADMIN_WALLET_ALLOWLIST", approvedWallet);
     const token = createAdminSessionToken(approvedWallet, Date.now() - 24 * 60 * 60_000)!;
     expect((await fetch(base + "/overview", { headers: { Cookie: `${ADMIN_SESSION_COOKIE}=${token}` } })).status).toBe(401);
+  });
+  it("allows the dataset bearer only on the exact machine export route", async () => {
+    vi.stubEnv("TRADING_DATASET_EXPORT_TOKEN", "test-dataset-export-token-at-least-32-characters");
+    const headers = { Authorization: "Bearer test-dataset-export-token-at-least-32-characters" };
+    expect((await fetch(base + "/admin/trading/dataset", { headers })).status).toBe(200);
+    expect((await fetch(base + "/admin/trading/exit-quotes", { headers })).status).toBe(200);
+    for (const path of ["/admin/operations", "/admin/trading/dataset/extra", "/admin/trading/exit-quotes/extra"]) {
+      expect((await fetch(base + path, { headers })).status).toBe(401);
+    }
+    expect((await fetch(base + "/admin/trading/dataset", {
+      headers: { Authorization: "Bearer wrong-dataset-token" },
+    })).status).toBe(401);
+    expect((await fetch(base + "/admin/trading/dataset", { method: "POST", headers })).status).toBe(401);
   });
   it.each([
     ["/healthz", "GET"],

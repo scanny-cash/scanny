@@ -521,6 +521,91 @@ export const tradingWalletWatcherStateTable = pgTable(
   },
 );
 
+export const tradingPositionQuotesTable = pgTable(
+  "trading_position_quotes",
+  {
+    id: serial("id").primaryKey(),
+    walletAddress: text("wallet_address").notNull(),
+    mint: text("mint").notNull(),
+    positionFirstBuyAt: timestamp("position_first_buy_at").notNull(),
+    priceUsd: doublePrecision("price_usd").notNull(),
+    liquidityUsd: doublePrecision("liquidity_usd").notNull(),
+    pairAddress: text("pair_address"),
+    capturedAt: timestamp("captured_at").notNull().defaultNow(),
+  },
+  (table) => ({
+    positionCapturedIndex: index("trading_position_quotes_position_captured_idx").on(
+      table.walletAddress, table.mint, table.positionFirstBuyAt, table.capturedAt,
+    ),
+  }),
+);
+
+export const tradingPositionAlertsTable = pgTable(
+  "trading_position_alerts",
+  {
+    id: serial("id").primaryKey(),
+    walletAddress: text("wallet_address").notNull(),
+    mint: text("mint").notNull(),
+    positionFirstBuyAt: timestamp("position_first_buy_at").notNull(),
+    kind: text("kind").notNull(),
+    multiple: doublePrecision("multiple").notNull(),
+    status: text("status").notNull().default("pending"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    sentAt: timestamp("sent_at"),
+  },
+  (table) => ({
+    positionKindUnique: uniqueIndex("trading_position_alerts_position_kind_unique").on(
+      table.walletAddress, table.mint, table.positionFirstBuyAt, table.kind,
+    ),
+  }),
+);
+
+export const tradingDailyDigestsTable = pgTable("trading_daily_digests", {
+  day: text("day").primaryKey(),
+  status: text("status").notNull().default("pending"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  sentAt: timestamp("sent_at"),
+});
+
+export const smartMoneySwapsTable = pgTable(
+  "smart_money_swaps",
+  {
+    id: serial("id").primaryKey(),
+    walletAddress: text("wallet_address").notNull(),
+    transactionSignature: text("transaction_signature").notNull(),
+    blockTime: timestamp("block_time").notNull(),
+    side: text("side").notNull(),
+    mint: text("mint").notNull(),
+    tokenAmount: doublePrecision("token_amount").notNull(),
+    quoteAsset: text("quote_asset").notNull(),
+    quoteAmount: doublePrecision("quote_amount").notNull(),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (table) => ({
+    walletSignatureMintSideUnique: uniqueIndex("smart_money_swaps_unique").on(
+      table.walletAddress, table.transactionSignature, table.mint, table.side,
+    ),
+    mintTimeIndex: index("smart_money_swaps_mint_time_idx").on(table.mint, table.blockTime),
+  }),
+);
+
+export const smartMoneyWatcherStateTable = pgTable("smart_money_watcher_state", {
+  walletAddress: text("wallet_address").primaryKey(),
+  lastSignature: text("last_signature"),
+  backfillCompleted: boolean("backfill_completed").notNull().default(false),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});
+
+export const privateTraderSignalOutboxTable = pgTable("private_trader_signal_outbox", {
+  callId: integer("call_id").primaryKey().references(() => callsTable.id, { onDelete: "cascade" }),
+  payload: jsonb("payload").$type<Record<string, unknown>>().notNull(),
+  status: text("status").notNull().default("pending"),
+  attempts: integer("attempts").notNull().default(0),
+  nextAttemptAt: timestamp("next_attempt_at").notNull().defaultNow(),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  sentAt: timestamp("sent_at"),
+});
+
 export const callOutcomeSnapshotsTable = pgTable(
   "call_outcome_snapshots",
   {
@@ -557,6 +642,21 @@ export const callOutcomeSnapshotsTable = pgTable(
   }),
 );
 
+export const callPeakObservationsTable = pgTable(
+  "call_peak_observations",
+  {
+    id: serial("id").primaryKey(),
+    callId: integer("call_id").notNull().references(() => callsTable.id, { onDelete: "cascade" }),
+    observedAt: timestamp("observed_at").notNull(),
+    priceUsd: doublePrecision("price_usd").notNull(),
+    marketCapUsd: doublePrecision("market_cap_usd").notNull(),
+    athMultiplier: doublePrecision("ath_multiplier").notNull(),
+  },
+  (table) => ({
+    callObservedIndex: index("call_peak_observations_call_observed_idx").on(table.callId, table.observedAt),
+  }),
+);
+
 export type Caller = typeof callersTable.$inferSelect;
 export type CallerGroupProfile = typeof callerGroupProfilesTable.$inferSelect;
 export type TokenScan = typeof tokenScansTable.$inferSelect;
@@ -573,5 +673,9 @@ export type AdminAuthChallenge = typeof adminAuthChallengesTable.$inferSelect;
 export type TradingWalletTrade = typeof tradingWalletTradesTable.$inferSelect;
 export type TradingWalletWatcherState =
   typeof tradingWalletWatcherStateTable.$inferSelect;
+export type TradingPositionQuote = typeof tradingPositionQuotesTable.$inferSelect;
+export type SmartMoneySwap = typeof smartMoneySwapsTable.$inferSelect;
 export type CallOutcomeSnapshot =
   typeof callOutcomeSnapshotsTable.$inferSelect;
+export type CallPeakObservation =
+  typeof callPeakObservationsTable.$inferSelect;

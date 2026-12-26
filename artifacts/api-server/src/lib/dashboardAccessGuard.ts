@@ -1,5 +1,5 @@
 import type { RequestHandler } from "express";
-import { requireAdminWallet } from "../services/adminWalletAuth";
+import { hasTradingDatasetBearer, requireAdminWallet } from "../services/adminWalletAuth";
 
 const publicAuthRoutes: Record<string, string[]> = {
   "/admin/auth/session": ["GET", "HEAD"],
@@ -10,6 +10,8 @@ const publicAuthRoutes: Record<string, string[]> = {
 
 export const dashboardAccessGuard: RequestHandler = (req, res, next) => {
   const health = req.path === "/healthz" && ["GET", "HEAD"].includes(req.method);
+  const machineDataset = ["/admin/trading/dataset", "/admin/trading/exit-quotes"].includes(req.path) && req.method === "GET" &&
+    hasTradingDatasetBearer(req);
   const auth = publicAuthRoutes[req.path]?.includes(req.method);
   // Discord sign-in lands on a top-level redirect URI, so it is public.
   const discordAuth = ["/admin/auth/discord", "/admin/auth/discord/callback"].includes(req.path) &&
@@ -18,7 +20,7 @@ export const dashboardAccessGuard: RequestHandler = (req, res, next) => {
   // /api is public, including new routes added in the future.
   const card = ["GET", "HEAD"].includes(req.method) &&
     /^\/share\/(?:pnl|earnings)\/[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+(?:\/image\.(?:png|gif|webp)|\/x)?$/.test(req.path);
-  if (health || auth || discordAuth || card) {
+  if (health || machineDataset || auth || discordAuth || card) {
     next();
     return;
   }

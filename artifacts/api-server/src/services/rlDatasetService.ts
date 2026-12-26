@@ -12,6 +12,9 @@ import { asc, desc, eq, gte, lte, and } from "drizzle-orm";
 import { db } from "@workspace/db";
 import {
   callOutcomeSnapshotsTable,
+  callPeakObservationsTable,
+  smartMoneySwapsTable,
+  certificationAuditLogTable,
   callsTable,
   callThesesTable,
   callersTable,
@@ -19,6 +22,9 @@ import {
   tradingWalletTradesTable,
   type Call,
   type CallOutcomeSnapshot,
+  type CallPeakObservation,
+  type SmartMoneySwap,
+  type CertificationAuditLog,
   type CallThesis,
   type TokenScan,
 } from "@workspace/db/schema";
@@ -26,6 +32,7 @@ import {
   computeWalletPositions,
   type WalletPositionSummary,
 } from "./tradingWalletWatcher";
+import { calculateSmartMoneyConfluence, getConfiguredSmartMoneyWallets } from "./smartMoneyWatcher";
 
 const HIT_THRESHOLD_MULTIPLIER = 1.5;
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
@@ -41,6 +48,7 @@ export interface RlDecisionRow {
   symbol: string | null;
   caller_id: number | null;
   caller_username: string | null;
+  caller_certified_at_call: 0 | 1;
   is_first_call: number | null;
 
   // State s_t — Token / market snapshot at call time
@@ -84,6 +92,9 @@ export interface RlDecisionRow {
   caller_prior_avg_ath: number | null;
   caller_prior_7d_calls: number | null;
   caller_prior_7d_hit_rate: number | null;
+  smart_wallets_in_mint_5m: number | null;
+  smart_wallets_in_mint_1h: number | null;
+  smart_money_net_sol_1h: number | null;
 
   // Action a_t — Observed trading wallet behavior
   action_taken: 0 | 1;
@@ -115,6 +126,8 @@ export interface RlDecisionRow {
   pair_dead_1h: number | null;
   pair_dead_24h: number | null;
   ath_multiplier: number | null;
+  ath_observed_at: string | null;
+  time_to_ath_sec: number | null;
   current_multiplier: number | null;
   hit_1_5x: number | null;
   hit_2x: number | null;
@@ -158,6 +171,10 @@ export function buildRlDecisionDataset(input: {
   scans: TokenScan[];
   theses: CallThesis[];
   snapshots: CallOutcomeSnapshot[];
+  peakObservations?: CallPeakObservation[];
+  smartMoneySwaps?: SmartMoneySwap[];
+  smartMoneyConfigured?: boolean;
+  certificationEvents?: CertificationAuditLog[];
   positions: WalletPositionSummary[];
   includeUncalled?: boolean;
 }): RlDecisionRow[] {
@@ -171,19 +188,36 @@ export function buildRlDecisionDataset(input: {
   for (const list of scansByMint.values()) {
     list.sort((a, b) => b.scannedAt.getTime() - a.scannedAt.getTime());
   }
+  const smartSwapsByMint = new Map<string, SmartMoneySwap[]>();
+  for (const swap of input.smartMoneySwaps ?? []) {
+    const list = smartSwapsByMint.get(swap.mint) ?? [];
+    list.push(swap);
+    smartSwapsByMint.set(swap.mint, list);
+  }
 
-  // Index theses by callId
-  const thesisByCallId = new Map<number, CallThesis>();
+  // A thesis is a feature only if it existed when the call was recorded.
+  const thesesByCallId = new Map<number, CallThesis[]>();
   for (const thesis of input.theses) {
-    if (thesis.callId && !thesisByCallId.has(thesis.callId)) {
-      thesisByCallId.set(thesis.callId, thesis);
-    }
+    if (!thesis.callId) continue;
+    const list = thesesByCallId.get(thesis.callId) ?? [];
+    list.push(thesis);
+    thesesByCallId.set(thesis.callId, list);
   }
 
   // Index outcome snapshots by `${callId}:${horizon}`
   const snapByKey = new Map<string, CallOutcomeSnapshot>();
+  const snapshotsByCallId = new Map<number, CallOutcomeSnapshot[]>();
   for (const snap of input.snapshots) {
     snapByKey.set(`${snap.callId}:${snap.horizon}`, snap);
+    const list = snapshotsByCallId.get(snap.callId) ?? [];
+    list.push(snap);
+    snapshotsByCallId.set(snap.callId, list);
+  }
+  const peaksByCallId = new Map<number, CallPeakObservation[]>();
+  for (const peak of input.peakObservations ?? []) {
+    const list = peaksByCallId.get(peak.callId) ?? [];
+    list.push(peak);
+    peaksByCallId.set(peak.callId, list);
   }
 
   // Index positions by matchedCallId (pick earliest/primary position if multiple re-entries)
@@ -198,22 +232,33 @@ export function buildRlDecisionDataset(input: {
 
   // Index full call history per caller sorted ascending by calledAt for leak-free stats
   const historyByCaller = new Map<
-    number,
+    string,
     Array<Pick<Call, "id" | "callerId" | "guildId" | "calledAt" | "athMultiplier">>
   >();
   for (const c of input.allCallsForHistory) {
-    const list = historyByCaller.get(c.callerId) ?? [];
+    const key = `${c.callerId}:${c.guildId}`;
+    const list = historyByCaller.get(key) ?? [];
     list.push(c);
-    historyByCaller.set(c.callerId, list);
+    historyByCaller.set(key, list);
   }
   for (const list of historyByCaller.values()) {
     list.sort((a, b) => a.calledAt.getTime() - b.calledAt.getTime());
   }
 
+  const certificationByCaller = new Map<number, CertificationAuditLog[]>();
+  for (const event of input.certificationEvents ?? []) {
+    const list = certificationByCaller.get(event.callerId) ?? [];
+    list.push(event);
+    certificationByCaller.set(event.callerId, list);
+  }
+  for (const list of certificationByCaller.values()) {
+    list.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+  }
+
   const findPointInTimeScan = (mint: string, at: Date): TokenScan | null => {
     const list = scansByMint.get(mint);
     if (!list) return null;
-    const cutoff = at.getTime() + 15_000;
+    const cutoff = at.getTime();
     for (const scan of list) {
       if (scan.scannedAt.getTime() <= cutoff) return scan;
     }
@@ -225,11 +270,19 @@ export function buildRlDecisionDataset(input: {
   for (const call of input.calls) {
     const calledMs = call.calledAt.getTime();
     const scan = findPointInTimeScan(call.mint, call.calledAt);
-    const thesis = thesisByCallId.get(call.id) ?? null;
+    const thesis = (thesesByCallId.get(call.id) ?? [])
+      .filter((item) => item.createdAt.getTime() <= calledMs)
+      .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())[0] ?? null;
     const pos = positionByCallId.get(call.id) ?? null;
+    const smartMoney = input.smartMoneyConfigured
+      ? calculateSmartMoneyConfluence(smartSwapsByMint.get(call.mint) ?? [], call.calledAt) : null;
+    const certificationAtCall = (certificationByCaller.get(call.callerId) ?? [])
+      .filter((event) => event.createdAt.getTime() <= calledMs &&
+        (event.guildId === null || event.guildId === call.guildId))
+      .at(-1)?.newStatus;
 
     // Strictly prior caller history (zero lookahead leakage)
-    const callerHistory = historyByCaller.get(call.callerId) ?? [];
+    const callerHistory = historyByCaller.get(`${call.callerId}:${call.guildId}`) ?? [];
     let priorCalls = 0;
     let priorHits = 0;
     let priorAthSum = 0;
@@ -242,9 +295,18 @@ export function buildRlDecisionDataset(input: {
       if (prevMs >= calledMs) break; // Sorted ascending; stop at current call time
       if (prev.id === call.id) continue;
       priorCalls += 1;
-      const isHit = prev.athMultiplier >= HIT_THRESHOLD_MULTIPLIER;
+      // calls.athMultiplier is continually updated. Reading it here would
+      // expose a later ATH to an earlier decision. Only captured observations
+      // available before this call may contribute to caller history.
+      const observedAth = (snapshotsByCallId.get(prev.id) ?? [])
+        .filter((snap) => snap.capturedAt.getTime() <= calledMs)
+        .reduce((max, snap) => Math.max(max, snap.athMultipleSoFar ?? 1), 1);
+      const observedPeak = (peaksByCallId.get(prev.id) ?? [])
+        .filter((peak) => peak.observedAt.getTime() <= calledMs)
+        .reduce((max, peak) => Math.max(max, peak.athMultiplier), observedAth);
+      const isHit = observedPeak >= HIT_THRESHOLD_MULTIPLIER;
       if (isHit) priorHits += 1;
-      priorAthSum += prev.athMultiplier;
+      priorAthSum += observedPeak;
       if (prevMs >= sevenDaysAgoMs) {
         prior7dCalls += 1;
         if (isHit) prior7dHits += 1;
@@ -277,6 +339,8 @@ export function buildRlDecisionDataset(input: {
       call.athMultiplier > 0
         ? pos.realizedMultiple / call.athMultiplier
         : null;
+    const recordedPeak = (peaksByCallId.get(call.id) ?? [])
+      .sort((a, b) => b.athMultiplier - a.athMultiplier)[0];
 
     rows.push({
       record_type: "call",
@@ -288,6 +352,7 @@ export function buildRlDecisionDataset(input: {
       symbol: call.symbol,
       caller_id: call.callerId,
       caller_username: call.callerUsername,
+      caller_certified_at_call: certificationAtCall === "certified" ? 1 : 0,
       is_first_call: call.isFirstCall ? 1 : 0,
 
       entry_price_usd: call.entryPriceUsd,
@@ -351,6 +416,9 @@ export function buildRlDecisionDataset(input: {
       caller_prior_7d_calls: prior7dCalls,
       caller_prior_7d_hit_rate:
         prior7dCalls > 0 ? prior7dHits / prior7dCalls : null,
+      smart_wallets_in_mint_5m: smartMoney?.walletsInMint5m ?? null,
+      smart_wallets_in_mint_1h: smartMoney?.walletsInMint1h ?? null,
+      smart_money_net_sol_1h: smartMoney?.netSol1h ?? null,
 
       action_taken: pos ? 1 : 0,
       position_status: pos ? pos.status : "skipped",
@@ -380,6 +448,9 @@ export function buildRlDecisionDataset(input: {
       pair_dead_1h: s1h ? (s1h.pairDead ? 1 : 0) : null,
       pair_dead_24h: s24h ? (s24h.pairDead ? 1 : 0) : null,
       ath_multiplier: call.athMultiplier,
+      ath_observed_at: recordedPeak?.observedAt.toISOString() ?? null,
+      time_to_ath_sec: recordedPeak
+        ? Math.max(0, (recordedPeak.observedAt.getTime() - calledMs) / 1000) : null,
       current_multiplier: call.currentMultiplier,
       hit_1_5x: call.athMultiplier >= 1.5 ? 1 : 0,
       hit_2x: call.athMultiplier >= 2.0 ? 1 : 0,
@@ -393,6 +464,8 @@ export function buildRlDecisionDataset(input: {
       if (pos.matchedCallId !== null) continue;
       const scan = findPointInTimeScan(pos.mint, pos.firstBuyAt);
       const raw = scan?.rawSnapshot ?? null;
+      const smartMoney = input.smartMoneyConfigured
+        ? calculateSmartMoneyConfluence(smartSwapsByMint.get(pos.mint) ?? [], pos.firstBuyAt) : null;
       rows.push({
         record_type: "uncalled_trade",
         call_id: null,
@@ -403,6 +476,7 @@ export function buildRlDecisionDataset(input: {
         symbol: scan?.symbol ?? null,
         caller_id: null,
         caller_username: null,
+        caller_certified_at_call: 0,
         is_first_call: null,
 
         entry_price_usd: pos.avgEntryPriceUsd ?? scan?.priceUsd ?? null,
@@ -455,6 +529,9 @@ export function buildRlDecisionDataset(input: {
         caller_prior_avg_ath: null,
         caller_prior_7d_calls: null,
         caller_prior_7d_hit_rate: null,
+        smart_wallets_in_mint_5m: smartMoney?.walletsInMint5m ?? null,
+        smart_wallets_in_mint_1h: smartMoney?.walletsInMint1h ?? null,
+        smart_money_net_sol_1h: smartMoney?.netSol1h ?? null,
 
         action_taken: 1,
         position_status: pos.status,
@@ -484,6 +561,8 @@ export function buildRlDecisionDataset(input: {
         pair_dead_1h: null,
         pair_dead_24h: null,
         ath_multiplier: null,
+        ath_observed_at: null,
+        time_to_ath_sec: null,
         current_multiplier: null,
         hit_1_5x: null,
         hit_2x: null,
@@ -543,7 +622,7 @@ export async function loadRlDecisionDataset(options: {
     .orderBy(desc(callsTable.calledAt))
     .limit(options.limit ?? 5000);
 
-  const [callRows, allHistory, scans, theses, snapshots, trades] =
+  const [callRows, allHistory, scans, theses, snapshots, peakObservations, smartMoneySwaps, certificationEvents, trades] =
     await Promise.all([
       callRowsQuery,
       db
@@ -558,13 +637,20 @@ export async function loadRlDecisionDataset(options: {
       db.select().from(tokenScansTable),
       db.select().from(callThesesTable),
       db.select().from(callOutcomeSnapshotsTable),
+      db.select().from(callPeakObservationsTable),
+      db.select().from(smartMoneySwapsTable),
+      db.select().from(certificationAuditLogTable),
       db
         .select()
         .from(tradingWalletTradesTable)
         .orderBy(asc(tradingWalletTradesTable.blockTime)),
     ]);
 
-  const positions = computeWalletPositions(trades);
+  const positions = computeWalletPositions(trades).filter((position) =>
+    position.matchedCallId !== null ||
+    ((!options.since || position.firstBuyAt >= options.since) &&
+      (!options.until || position.firstBuyAt <= options.until)),
+  );
   const calls = callRows.map((r) => ({
     ...r.call,
     callerUsername: r.callerUsername ?? null,
@@ -576,6 +662,10 @@ export async function loadRlDecisionDataset(options: {
     scans,
     theses,
     snapshots,
+    peakObservations,
+    smartMoneySwaps,
+    smartMoneyConfigured: getConfiguredSmartMoneyWallets().length > 0,
+    certificationEvents,
     positions,
     includeUncalled: options.includeUncalled ?? false,
   });

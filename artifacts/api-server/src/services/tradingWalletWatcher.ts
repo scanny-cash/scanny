@@ -38,7 +38,6 @@ const MIN_STABLE_SWAP_DELTA = 0.1;
 const DEFAULT_BACKFILL_SIGNATURES = 50;
 const MAX_NEW_SIGNATURES_PER_POLL = 100;
 const CALL_MATCH_LOOKBACK_MS = 24 * 60 * 60 * 1000; // Match calls up to 24h before buy
-const CALL_MATCH_LOOKAHEAD_MS = 60 * 1000; // Allow 60s clock skew / instant copy-trade
 const CLOSED_POSITION_DUST_RATIO = 0.005; // <=0.5% remaining tokens counts as closed
 
 const KNOWN_DEX_PROGRAMS: Record<string, string> = {
@@ -185,7 +184,7 @@ function getBackfillLimit(): number {
   return DEFAULT_BACKFILL_SIGNATURES;
 }
 
-async function rpc<T>(method: string, params: unknown[]): Promise<T> {
+export async function rpc<T>(method: string, params: unknown[]): Promise<T> {
   const response = await fetch(getRpcUrl(), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -674,7 +673,9 @@ async function matchTradeContext(
   }
 
   const windowStart = new Date(blockTime.getTime() - CALL_MATCH_LOOKBACK_MS);
-  const windowEnd = new Date(blockTime.getTime() + CALL_MATCH_LOOKAHEAD_MS);
+  // A buy before the call is not a decision made from that call, even when
+  // clocks differ slightly. Keep it as an uncalled trade in the dataset.
+  const windowEnd = blockTime;
 
   const [matchedCall] = await db
     .select()
@@ -696,7 +697,7 @@ async function matchTradeContext(
     .where(
       and(
         eq(tokenScansTable.mint, mint),
-        lte(tokenScansTable.scannedAt, new Date(scanRefTime.getTime() + 15_000)),
+        lte(tokenScansTable.scannedAt, scanRefTime),
       ),
     )
     .orderBy(desc(tokenScansTable.scannedAt))

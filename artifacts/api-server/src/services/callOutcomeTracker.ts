@@ -12,6 +12,7 @@ import { db } from "@workspace/db";
 import {
   callerGroupProfilesTable,
   callOutcomeSnapshotsTable,
+  callPeakObservationsTable,
   callsTable,
 } from "@workspace/db/schema";
 import { logger } from "../lib/logger";
@@ -321,6 +322,13 @@ export async function pollCallOutcomesOnce(now = new Date()): Promise<{
           lastUpdatedAt: now,
         })
         .where(eq(callsTable.id, call.id));
+
+      if (nextAthMult > call.athMultiplier + 1e-9) {
+        await db.insert(callPeakObservationsTable).values({
+          callId: call.id, observedAt: now, priceUsd: quote.priceUsd,
+          marketCapUsd, athMultiplier: nextAthMult,
+        });
+      }
 
       // Trigger background eligibility check whenever a call crosses the 1.5x hit threshold
       const crossedHitGate =

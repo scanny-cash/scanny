@@ -21,6 +21,7 @@ import {
 } from "discord.js";
 import { db } from "@workspace/db";
 import { postMonetizedCallWebhook } from "./monetizationWebhook";
+import { sendNewCallPrivateSignal } from "./privateTraderSignal";
 import { createCardShareRedirectUrl } from "./cardShareLinks";
 import {
   callerGroupProfilesTable,
@@ -984,6 +985,10 @@ export async function recordLiveScanAndCall(params: {
     })
     .returning();
 
+  if (call && process.env["PRIVATE_TRADER_WEBHOOK_URL"]) {
+    try { await sendNewCallPrivateSignal(call, caller, scan); }
+    catch { logger.warn("Private trader signal could not be queued."); }
+  }
   const syncResult = await syncCallerEligibility(caller.id);
   if (call && syncResult.caller.certificationStatus === "certified") {
     void postMonetizedCallWebhook(

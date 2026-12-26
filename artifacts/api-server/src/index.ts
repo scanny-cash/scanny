@@ -5,6 +5,10 @@ import { startTelegramBotIfConfigured } from "./services/telegramBot";
 import { startTreasuryPaymentWatcher } from "./services/treasuryPaymentWatcher";
 import { startTradingWalletWatcher } from "./services/tradingWalletWatcher";
 import { startCallOutcomeTracker } from "./services/callOutcomeTracker";
+import { startOpenPositionMonitor } from "./services/openPositionMonitor";
+import { startTradingDailyDigest } from "./services/tradingDailyDigest";
+import { startSmartMoneyWatcher } from "./services/smartMoneyWatcher";
+import { startPrivateTraderOutbox } from "./services/privateTraderSignal";
 import { startLiveWorkers } from "./services/liveWorkers";
 
 const rawPort = process.env["PORT"];
@@ -34,6 +38,10 @@ app.listen(port, (err) => {
     startTreasuryWatcher: startTreasuryPaymentWatcher,
     startTradingWalletWatcher,
     startCallOutcomeTracker,
+    startOpenPositionMonitor,
+    startTradingDailyDigest,
+    startSmartMoneyWatcher,
+    startPrivateTraderOutbox,
   })
     .then((started) => {
       if (!started) {
