@@ -7,12 +7,13 @@
  */
 
 import { Router, type IRouter, type RequestHandler } from "express";
-import { and, asc, desc, eq, gte, lte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, lte, sql } from "drizzle-orm";
 import { db } from "@workspace/db";
 import {
   callOutcomeSnapshotsTable,
   callsTable,
   callersTable,
+  smartMoneySwapsTable,
   tradingWalletTradesTable,
   tradingWalletWatcherStateTable,
   tradingPositionQuotesTable,
@@ -22,7 +23,9 @@ import {
   requireSameOrigin,
   hasTradingDatasetBearer,
   hasRewardRecipientBearer,
+  isValidSolanaPublicKey,
 } from "../services/adminWalletAuth";
+import { getConfiguredSmartMoneyWallets } from "../services/smartMoneyWatcher";
 import { rewardRecipient } from "../services/treasuryPaymentWatcher";
 import { getOperationSignal } from "../services/operationsHealth";
 import {
@@ -210,6 +213,65 @@ router.get(
       positions: filtered.slice(0, limit),
       total: filtered.length,
     });
+  },
+);
+
+// Signed signals carry calls.caller_id, the foreign key to callers.id. Resolve
+// just those names and price-chart markers without exporting wallet identities.
+router.get(
+  "/admin/trading/desk-context",
+  requireDatasetAccess,
+  async (req, res): Promise<void> => {
+    const rawIds = req.query["callerIds"];
+    const mint = req.query["mint"];
+    if (rawIds === undefined && mint === undefined) {
+      res.status(400).json({ error: "Supply callerIds or mint" });
+      return;
+    }
+    if (mint !== undefined && (typeof mint !== "string" || !isValidSolanaPublicKey(mint))) {
+      res.status(400).json({ error: "Invalid mint" });
+      return;
+    }
+    const ids = typeof rawIds === "string" ? rawIds.split(",") : [];
+    if (rawIds !== undefined && (!ids.length || ids.length > 100 ||
+        ids.some(id => !/^[1-9][0-9]{0,9}$/.test(id) || Number(id) > 2_147_483_647))) {
+      res.status(400).json({ error: "Expected up to 100 positive caller IDs" });
+      return;
+    }
+
+    const callerIds = [...new Set(ids.map(Number))];
+    const wallets = getConfiguredSmartMoneyWallets();
+    try {
+      const [names, swaps] = await Promise.all([
+        callerIds.length ? db.select({
+          callerId: callersTable.id,
+          username: callersTable.username,
+          // Telegram display names may be private first/last names.
+          discordName: sql<string | null>`case when ${callersTable.discordUserId} ~ '^[0-9]+$'
+            then ${callersTable.displayName} end`,
+        }).from(callersTable).where(inArray(callersTable.id, callerIds)).limit(100) : [],
+        mint && wallets.length ? db.select({
+          blockTime: smartMoneySwapsTable.blockTime,
+          side: smartMoneySwapsTable.side,
+        }).from(smartMoneySwapsTable).where(and(
+          eq(smartMoneySwapsTable.mint, mint),
+          inArray(smartMoneySwapsTable.walletAddress, wallets),
+          inArray(smartMoneySwapsTable.side, ["buy", "sell"]),
+          lte(smartMoneySwapsTable.blockTime, new Date()),
+        )).orderBy(desc(smartMoneySwapsTable.blockTime), desc(smartMoneySwapsTable.id)).limit(500) : [],
+      ]);
+      const callers = names.flatMap(({ callerId, username, discordName }) => {
+        const name = username.trim() || discordName?.trim();
+        if (!name || /^telegram_(?:[0-9]+|unknown)$/.test(name)) return [];
+        return [{ callerId, name: name.slice(0, 80) }];
+      });
+      const walletEvents = swaps.reverse().map(({ blockTime, side }) => ({
+        at: Math.floor(blockTime.getTime() / 1000), side,
+      }));
+      res.json({ callers, walletEvents, walletTracking: wallets.length > 0 });
+    } catch {
+      res.status(503).json({ error: "Desk context unavailable" });
+    }
   },
 );
 
