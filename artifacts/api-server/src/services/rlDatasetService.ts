@@ -100,6 +100,7 @@ export interface RlDecisionRow {
   action_taken: 0 | 1;
   position_status: "skipped" | "open" | "closed";
   wallet_address: string | null;
+  matched_wallet_addresses: string | null;
   trade_count_buys: number;
   trade_count_sells: number;
   entry_latency_sec: number | null;
@@ -125,6 +126,8 @@ export interface RlDecisionRow {
   liq_24h_usd: number | null;
   pair_dead_1h: number | null;
   pair_dead_24h: number | null;
+  ath_24h_multiplier: number | null;
+  outcome_24h_captured_at: string | null;
   ath_multiplier: number | null;
   ath_observed_at: string | null;
   time_to_ath_sec: number | null;
@@ -221,11 +224,16 @@ export function buildRlDecisionDataset(input: {
   }
 
   // Index positions by matchedCallId (pick earliest/primary position if multiple re-entries)
+  const walletsByCallId = new Map<number, Set<string>>();
   const positionByCallId = new Map<number, WalletPositionSummary>();
   for (const pos of [...input.positions].sort(
     (a, b) => a.firstBuyAt.getTime() - b.firstBuyAt.getTime(),
   )) {
-    if (pos.matchedCallId !== null && !positionByCallId.has(pos.matchedCallId)) {
+    if (pos.matchedCallId === null) continue;
+    const wallets = walletsByCallId.get(pos.matchedCallId) ?? new Set<string>();
+    wallets.add(pos.walletAddress);
+    walletsByCallId.set(pos.matchedCallId, wallets);
+    if (!positionByCallId.has(pos.matchedCallId)) {
       positionByCallId.set(pos.matchedCallId, pos);
     }
   }
@@ -381,17 +389,20 @@ export function buildRlDecisionDataset(input: {
       token_age_sec: tokenAgeSec,
       holder_count: readNumericField(
         raw,
+        ["solanaTrackerMetrics", "holderCount"],
         ["webacy", "holders"],
         ["holders"],
         ["holderCount"],
       ),
       sniper_pct: readNumericField(
         raw,
+        ["solanaTrackerMetrics", "snipers", "percentage"],
         ["webacy", "snipersPct"],
         ["snipersPct"],
       ),
       bundler_pct: readNumericField(
         raw,
+        ["solanaTrackerMetrics", "bundlers", "percentage"],
         ["webacy", "bundlersPct"],
         ["bundlersPct"],
       ),
@@ -402,6 +413,7 @@ export function buildRlDecisionDataset(input: {
       ),
       dev_holds_pct: readNumericField(
         raw,
+        ["solanaTrackerMetrics", "devPercentage"],
         ["webacy", "devHoldsPct"],
         ["devHoldsPct"],
       ),
@@ -423,6 +435,7 @@ export function buildRlDecisionDataset(input: {
       action_taken: pos ? 1 : 0,
       position_status: pos ? pos.status : "skipped",
       wallet_address: pos?.walletAddress ?? null,
+      matched_wallet_addresses: pos ? [...walletsByCallId.get(call.id)!].join(",") : null,
       trade_count_buys: pos?.numBuys ?? 0,
       trade_count_sells: pos?.numSells ?? 0,
       entry_latency_sec: pos?.entryLatencySec ?? null,
@@ -447,6 +460,8 @@ export function buildRlDecisionDataset(input: {
       liq_24h_usd: s24h?.liquidityUsd ?? null,
       pair_dead_1h: s1h ? (s1h.pairDead ? 1 : 0) : null,
       pair_dead_24h: s24h ? (s24h.pairDead ? 1 : 0) : null,
+      ath_24h_multiplier: s24h?.athMultipleSoFar ?? null,
+      outcome_24h_captured_at: s24h?.capturedAt.toISOString() ?? null,
       ath_multiplier: call.athMultiplier,
       ath_observed_at: recordedPeak?.observedAt.toISOString() ?? null,
       time_to_ath_sec: recordedPeak
@@ -514,11 +529,11 @@ export function buildRlDecisionDataset(input: {
               (pos.firstBuyAt.getTime() - scan.pairCreatedAt.getTime()) / 1000,
             )
           : null,
-        holder_count: readNumericField(raw, ["webacy", "holders"], ["holders"]),
-        sniper_pct: readNumericField(raw, ["webacy", "snipersPct"], ["snipersPct"]),
-        bundler_pct: readNumericField(raw, ["webacy", "bundlersPct"], ["bundlersPct"]),
+        holder_count: readNumericField(raw, ["solanaTrackerMetrics", "holderCount"], ["webacy", "holders"], ["holders"]),
+        sniper_pct: readNumericField(raw, ["solanaTrackerMetrics", "snipers", "percentage"], ["webacy", "snipersPct"], ["snipersPct"]),
+        bundler_pct: readNumericField(raw, ["solanaTrackerMetrics", "bundlers", "percentage"], ["webacy", "bundlersPct"], ["bundlersPct"]),
         fresh_wallet_pct: readNumericField(raw, ["webacy", "freshWalletsPct"], ["freshWalletsPct"]),
-        dev_holds_pct: readNumericField(raw, ["webacy", "devHoldsPct"], ["devHoldsPct"]),
+        dev_holds_pct: readNumericField(raw, ["solanaTrackerMetrics", "devPercentage"], ["webacy", "devHoldsPct"], ["devHoldsPct"]),
         has_thesis: 0,
         thesis_length: 0,
         thesis_text: null,
@@ -536,6 +551,7 @@ export function buildRlDecisionDataset(input: {
         action_taken: 1,
         position_status: pos.status,
         wallet_address: pos.walletAddress,
+        matched_wallet_addresses: pos.walletAddress,
         trade_count_buys: pos.numBuys,
         trade_count_sells: pos.numSells,
         entry_latency_sec: null,
@@ -560,6 +576,8 @@ export function buildRlDecisionDataset(input: {
         liq_24h_usd: null,
         pair_dead_1h: null,
         pair_dead_24h: null,
+        ath_24h_multiplier: null,
+        outcome_24h_captured_at: null,
         ath_multiplier: null,
         ath_observed_at: null,
         time_to_ath_sec: null,
@@ -599,13 +617,19 @@ export function serializeDatasetToJsonl(rows: RlDecisionRow[]): string {
   return `${rows.map((row) => JSON.stringify(row)).join("\n")}\n`;
 }
 
-export async function loadRlDecisionDataset(options: {
+interface DatasetOptions {
   since?: Date;
   until?: Date;
   guildId?: string;
   includeUncalled?: boolean;
   limit?: number;
-}): Promise<RlDecisionRow[]> {
+}
+
+export async function loadRlDecisionDataset(options: DatasetOptions): Promise<RlDecisionRow[]> {
+  return (await loadTradingCohort(options)).rows;
+}
+
+export async function loadTradingCohort(options: DatasetOptions) {
   const conditions = [];
   if (options.since) conditions.push(gte(callsTable.calledAt, options.since));
   if (options.until) conditions.push(lte(callsTable.calledAt, options.until));
@@ -656,7 +680,7 @@ export async function loadRlDecisionDataset(options: {
     callerUsername: r.callerUsername ?? null,
   }));
 
-  return buildRlDecisionDataset({
+  const rows = buildRlDecisionDataset({
     calls,
     allCallsForHistory: allHistory,
     scans,
@@ -669,4 +693,5 @@ export async function loadRlDecisionDataset(options: {
     positions,
     includeUncalled: options.includeUncalled ?? false,
   });
+  return { rows, positions };
 }

@@ -9,6 +9,7 @@ import {
   parseWalletSwaps,
   type RpcSwapTransaction,
 } from "../services/tradingWalletWatcher";
+import { summarizeTradingDay } from "../services/tradingDailyDigest";
 import { selectDueCallHorizons } from "../services/callOutcomeTracker";
 import {
   buildRlDecisionDataset,
@@ -423,7 +424,10 @@ describe("leak-free RL/ML decision dataset builder", () => {
           lpBurnedPct: 100,
           isPumpFun: true,
           pairCreatedAt: new Date(t1.getTime() - 3600_000),
-          rawSnapshot: { webacy: { holders: 420, snipersPct: 3.5 } },
+          rawSnapshot: {
+            webacy: { holders: 420, snipersPct: 3.5 },
+            solanaTrackerMetrics: { devPercentage: 1.2, bundlers: { percentage: 2.5 } },
+          },
           guildId: "g1",
           scannedByDiscordId: "u1",
           channelId: "c1",
@@ -552,6 +556,21 @@ describe("leak-free RL/ML decision dataset builder", () => {
     expect(rows[0]!.ath_observed_at).toBe(new Date(t2.getTime() + 1000).toISOString());
     expect(rows[0]!.ret_1h_mult).toBe(2.4);
     expect(rows[0]!.holder_count).toBe(420);
+    const position = { matchedCallId: 10, walletAddress: WALLET, status: "closed" as const,
+      firstBuyAt: t1, realizedPnlSol: 0.5, realizedMultiple: 1.5, totalFeeLamports: 1_000_000,
+      entryLatencySec: 10, slippageVsCallPct: 1 };
+    const digest = summarizeTradingDay(rows, new Set([WALLET]), new Set([WSOL]), [
+      position, { ...position, walletAddress: WSOL, realizedPnlSol: -0.25 },
+      { ...position, firstBuyAt: t2, realizedPnlSol: 100 },
+    ]);
+    expect(digest.taken).toBe(1);
+    expect(digest.groups.manual.realizedPnlSol).toBeCloseTo(0.499);
+    expect(digest.groups.bot.realizedPnlSol).toBeCloseTo(-0.251);
+    expect(digest.missed[0]?.observedAth).toBe(1.1);
+    expect(rows[0]!.dev_holds_pct).toBe(1.2);
+    expect(rows[0]!.bundler_pct).toBe(2.5);
+    expect(rows[1]!.ath_24h_multiplier).toBe(1.1);
+    expect(rows[1]!.outcome_24h_captured_at).toBe(new Date(t2.getTime() + 86410_000).toISOString());
     expect(rows[0]!.sniper_pct).toBe(3.5);
 
     // Call 2 (skipped): prior stats reflect ONLY Call 1 (1/1 hit, avg ATH 3.0)

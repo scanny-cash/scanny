@@ -94,7 +94,35 @@ export interface MonetizedCallWebhookEvent {
     | "riskLevel"
     | "riskScore"
     | "riskFlags"
-  >;
+  > & Partial<Pick<LiveTokenAnalytics,
+    "mintAuthorityRevoked" | "freezeAuthorityRevoked" | "solanaTrackerMetrics">>;
+}
+
+/** Coarse, deterministic team triage. Strategy weights and execution remain private. */
+export function teamCallQuality(event: MonetizedCallWebhookEvent): {
+  score: number; tier: "SKIP" | "0.5×" | "1×" | "2×"; reasons: string[]
+} {
+  const scan = event.scan;
+  const reasons: string[] = [];
+  const metric = scan.solanaTrackerMetrics;
+  if (scan.mintAuthorityRevoked !== true) reasons.push("Mint authority not proven revoked");
+  if (scan.freezeAuthorityRevoked !== true) reasons.push("Freeze authority not proven revoked");
+  if (!Number.isFinite(scan.liquidityUsd) || scan.liquidityUsd < 20_000) reasons.push("Liquidity below $20K");
+  if (scan.liquidityUsd <= 0 || !Number.isFinite(scan.marketCapUsd) || scan.marketCapUsd / scan.liquidityUsd > 10) reasons.push("Mcap/liquidity above 10");
+  if (scan.top10HolderPct === null || !Number.isFinite(scan.top10HolderPct) || scan.top10HolderPct > 35) reasons.push("Top 10 concentration unknown or high");
+  for (const [name, value, maximum] of [
+    ["Bundler", metric?.bundlers.percentage, 20],
+    ["Sniper", metric?.snipers.percentage, 15],
+    ["Dev", metric?.devPercentage, 10],
+  ] as const) {
+    if (value === null || value === undefined || !Number.isFinite(value) || value > maximum) {
+      reasons.push(`${name} concentration unknown or high`);
+    }
+  }
+  const risk = scan.riskScore;
+  const score = risk === null || !Number.isFinite(risk) ? 0 :
+    Math.max(0, Math.min(100, Math.round(100 - risk)));
+  return { score, tier: reasons.length ? "SKIP" : score >= 75 ? "2×" : score >= 55 ? "1×" : "0.5×", reasons };
 }
 
 export interface TeamWebhookOptions {
@@ -223,6 +251,7 @@ export function buildMonetizedCallWebhookPayload(
   const callerName = safeField(caller.displayName || caller.username, 120);
   const callerHandle = safeField(caller.username, 80);
   const mint = safeField(scan.mint, 80);
+  const quality = teamCallQuality(event);
 
   const riskLower = (scan.riskLevel ?? "medium").toLowerCase();
   const color =
@@ -241,6 +270,10 @@ export function buildMonetizedCallWebhookPayload(
 
   const encodedMint = encodeURIComponent(scan.mint);
   const links = [
+    `[Axiom](https://axiom.trade/meme/${encodedMint})`,
+    `[Photon](https://photon-sol.tinyastro.io/en/lp/${encodedMint})`,
+    `[Trojan](https://trojan.com/terminal?token=${encodedMint})`,
+    `[GMGN](https://gmgn.ai/sol/token/${encodedMint})`,
     `[DexScreener](https://dexscreener.com/solana/${encodedMint})`,
     `[Solscan](https://solscan.io/token/${encodedMint})`,
     `[RugCheck](https://rugcheck.xyz/tokens/${encodedMint})`,
@@ -255,6 +288,7 @@ export function buildMonetizedCallWebhookPayload(
       inline: true,
     },
     { name: "Risk", value: riskText, inline: true },
+    { name: "Team Triage", value: `${quality.score}/100 · ${quality.tier}`, inline: true },
     {
       name: "Top 10 Holders",
       value:
@@ -278,6 +312,9 @@ export function buildMonetizedCallWebhookPayload(
       value: scan.riskFlags.slice(0, 5).map((f) => safeField(f, 60)).join(", "),
       inline: false,
     });
+  }
+  if (quality.reasons.length > 0) {
+    fields.push({ name: "Hard Rejects", value: quality.reasons.map((reason) => safeField(reason, 80)).join(" · ").slice(0, 1024), inline: false });
   }
 
   return {

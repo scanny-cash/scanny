@@ -635,8 +635,9 @@ export async function scanSolanaTokenLive(
 
   const riskFlags: string[] = [];
   let riskScore: number | null = null;
-  let mintAuthorityRevoked: boolean | null = true;
-  let freezeAuthorityRevoked: boolean | null = true;
+  // Missing authority evidence is unknown, never a positive safety claim.
+  let mintAuthorityRevoked: boolean | null = null;
+  let freezeAuthorityRevoked: boolean | null = null;
   let lpBurnedPct: number | null = null;
   const bondingCurvePool = null;
   const solanaTrackerMetrics = webacyResult.metrics;

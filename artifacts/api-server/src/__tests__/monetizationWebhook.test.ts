@@ -6,8 +6,9 @@ import {
   postMonetizedCallWebhook,
 } from "../services/monetizationWebhook";
 
-const VALID_WEBHOOK =
-  "https://discord.com/api/webhooks/123456789012345678/abcdefghijklmnopqrstuvwxyz1234567890";
+// Synthetic destination used only with an injected fetch mock.
+const VALID_WEBHOOK = new URL(`/api/webhooks/${"0".repeat(18)}/${"fixture".repeat(4)}`,
+  "https://discord.com").href;
 const MINT = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
 
 const SAMPLE_EVAL = {
@@ -99,6 +100,12 @@ describe("team monetization Discord webhook", () => {
     expect(serialized).toContain("$18.4K");
     expect(serialized).toContain("75.0% · 12 calls");
     expect(serialized).toContain("dexscreener.com/solana/");
+    expect(serialized).toContain("axiom.trade/meme/");
+    expect(serialized).toContain("photon-sol.tinyastro.io/en/lp/");
+    expect(serialized).toContain("trojan.com/terminal?token=");
+    expect(serialized).toContain("gmgn.ai/sol/token/");
+    expect(serialized).toContain("Team Triage");
+    expect(serialized).toContain("Hard Rejects");
   });
 
   it("skips non-certified callers and rejects invalid webhook URLs without leaking secrets", async () => {
