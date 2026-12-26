@@ -45,6 +45,7 @@ import {
 } from "./solanaScanner";
 import { syncCallerEligibility } from "./certificationEngine";
 import { LIVE_ATH_REFRESH_WINDOW_MS } from "./callOutcomeTracker";
+import { loadRewardStanding } from "./rewardStanding";
 import {
   CALL_STATUS_RECENT_LIMIT,
   buildCallStatusEmbed,
@@ -1536,6 +1537,7 @@ export async function executeDiscordCommand(
       .orderBy(desc(callsTable.calledAt), desc(callsTable.id))
       .limit(CALL_STATUS_RECENT_LIMIT);
     const summary = summarizeCallStatus({
+      standing: caller.certificationStatus === "certified" ? await loadRewardStanding(caller.callerId) : null,
       certificationStatus: caller.certificationStatus,
       evaluation,
       recentCalls,

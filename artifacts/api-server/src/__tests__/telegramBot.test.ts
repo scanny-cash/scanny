@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   createPnlShareMarkup,
   deliverTelegramScanResult,
+  deliverPrivateCallStatus,
   formatTelegramResult,
   formatTelegramScanResult,
   isGroupPayoutWalletCommand,
@@ -14,6 +15,8 @@ import {
   SCANNY_HELP_TITLE,
 } from "../services/botPresentation";
 import type { LiveTokenAnalytics } from "../services/solanaScanner";
+
+vi.mock("@workspace/db", () => ({ db: {} }));
 
 function makeScan(overrides: Partial<LiveTokenAnalytics> = {}): LiveTokenAnalytics {
   return {
@@ -389,4 +392,24 @@ describe("Telegram command normalization", () => {
         .toBe(`${command} ${contract}`);
     },
   );
+});
+
+describe("private call status delivery", () => {
+  const message = { from: {id: 42, first_name: "Caller"}, chat: { id: -12, type: "supergroup" } };
+  it("sends the group result only to the caller", async () => {
+    const send = vi.fn().mockResolvedValue(undefined);
+    await deliverPrivateCallStatus(message, "private points", send);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({chat_id:42, text:"private points"}));
+  });
+  it("does not fall back to posting points when the DM fails or the sender is unknown", async () => {
+    const send = vi.fn().mockRejectedValueOnce(new Error("DM blocked")).mockResolvedValue(undefined);
+    await deliverPrivateCallStatus(message, "private points", send);
+    await deliverPrivateCallStatus({chat:message.chat}, "private points", send);
+    expect(send).toHaveBeenCalledTimes(3);
+    for (const [payload] of send.mock.calls.slice(1)) {
+      expect(payload.chat_id).toBe(-12);
+      expect(payload.text).not.toContain("private points");
+    }
+  });
 });

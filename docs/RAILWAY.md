@@ -191,3 +191,9 @@ The API can look up a caller's saved payout address and watch a second public ad
 - The first successful poll records the current chain position for that payer. Wait for `watcherReady` before sending. This flag indicates initialization only. Monitor watcher health separately. Later finalized payments feed the existing private earnings-card queue. Earlier transfers are skipped.
 
 The API has no payout approval or signing route. Disabling the watcher does not cancel transactions already submitted.
+
+## Caller standing
+
+For certified callers, `/callstatus` requests the caller's current points and suspension flag from the private trader. The bot uses the existing HTTPS `PRIVATE_TRADER_WEBHOOK_URL` ending in `/signals` and signs a separate request to `/reward-standing`. No payout credentials or trade history are needed. Ledger calculations expire after 15 minutes. An unavailable or inconsistent response leaves the caller’s certification and recent calls visible without confirming monetization. Paper mode is labeled separately.
+
+Discord replies are ephemeral. Telegram uses the originating group for call history and sends the result directly to the user. If the bot cannot open the DM, it posts only instructions to start a private conversation.
