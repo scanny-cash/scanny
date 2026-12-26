@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { Moon, Pause, Play, Send, Sun } from "lucide-react";
 import GlimmeringBillsStage from "./GlimmeringBillsStage";
+import VaultMeter from "./VaultMeter";
 import "./lander.css";
 
 const DISCORD_URL =
@@ -515,6 +516,8 @@ export default function LandingPage() {
               <GroupPhone />
             </div>
           </section>
+
+          <VaultMeter variant="landing" />
 
           <section className="step step-call" aria-labelledby="call-title">
             <div className="step-text">

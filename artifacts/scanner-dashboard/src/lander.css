@@ -887,3 +887,218 @@
 .login-btn {
   width: 100%;
 }
+
+/* ---------- Live Vault $10K Meter ---------- */
+.vault-card {
+  margin: 0 auto 96px;
+  padding: 28px 28px 24px;
+  border: 3px solid hsl(var(--guide-fg));
+  border-radius: 28px;
+  background: hsl(var(--guide-card));
+  box-shadow: 0 8px 0 hsl(var(--guide-fg));
+}
+
+.vault-card-reached {
+  border-color: hsl(145 72% 40%);
+  box-shadow: 0 8px 0 hsl(145 72% 40%);
+}
+
+.vault-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 14px 24px;
+}
+
+.vault-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: hsl(var(--guide-muted-fg));
+}
+
+.vault-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: hsl(145 75% 48%);
+  box-shadow: 0 0 0 3px hsl(145 75% 48% / 0.25);
+}
+
+.vault-title {
+  margin: 6px 0 0;
+  font-size: clamp(1.6rem, 3.2vw, 2.35rem);
+  line-height: 1.1;
+}
+
+.vault-amounts {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.vault-current {
+  font-size: clamp(2rem, 4vw, 3rem);
+  font-weight: 700;
+  line-height: 1;
+}
+
+.vault-goal {
+  margin-top: 4px;
+  font-size: 0.95rem;
+  color: hsl(var(--guide-muted-fg));
+}
+
+.vault-bar-wrap {
+  margin-top: 20px;
+}
+
+.vault-progress {
+  --progress-bar-radius: 999px;
+  --progress-bar-track: hsl(var(--guide-muted));
+  --progress-bar-fill: linear-gradient(
+    90deg,
+    hsl(var(--guide-cyan)),
+    hsl(var(--guide-lilac)) 55%,
+    hsl(var(--guide-orange))
+  );
+  --progress-bar-transition: inline-size 0.35s ease;
+  --progress-bar-indeterminate-size: 28%;
+  --progress-bar-indeterminate-animation-duration: 1.5s;
+
+  display: block;
+  width: 100%;
+  height: 28px;
+  appearance: none;
+  border: 0 solid;
+  border-radius: var(--progress-bar-radius);
+  overflow: clip;
+  background: var(--progress-bar-track);
+  box-shadow: inset 0 0 0 2.5px hsl(var(--guide-fg));
+  container-type: inline-size;
+}
+
+.vault-progress.is-full {
+  --progress-bar-fill: linear-gradient(90deg, hsl(145 75% 46%), hsl(168 82% 52%));
+}
+
+.vault-progress-dashboard {
+  --progress-bar-track: var(--scanny-surface-muted, #070c18);
+  --progress-bar-fill: linear-gradient(90deg, #38d6ef, #44e0b6);
+  height: 14px;
+  box-shadow: inset 0 0 0 1px var(--scanny-border-strong, #27375a);
+}
+
+.vault-progress:indeterminate {
+  --progress-bar-animation: vault-progress-indeterminate
+    var(--progress-bar-indeterminate-animation-duration) infinite linear;
+}
+
+.vault-progress::-webkit-progress-bar {
+  background: transparent;
+}
+
+.vault-progress::-webkit-progress-value {
+  background: var(--progress-bar-fill);
+  border-radius: var(--progress-bar-radius);
+  transition: var(--progress-bar-transition);
+  animation: var(--progress-bar-animation, revert-rule);
+}
+
+.vault-progress::-moz-progress-bar {
+  background: var(--progress-bar-fill);
+  border-radius: var(--progress-bar-radius);
+  transition: var(--progress-bar-transition);
+  animation: var(--progress-bar-animation, revert-rule);
+}
+
+@keyframes vault-progress-indeterminate {
+  from,
+  to {
+    inline-size: var(--progress-bar-indeterminate-size);
+    margin-right: auto;
+  }
+  from {
+    translate: -100%;
+  }
+  to {
+    translate: 100cqi;
+  }
+}
+
+.vault-ticks {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 8px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: hsl(var(--guide-muted-fg));
+  font-variant-numeric: tabular-nums;
+}
+
+.vault-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 2px dashed hsl(var(--guide-border));
+  font-size: 0.92rem;
+}
+
+.vault-status {
+  color: hsl(var(--guide-muted-fg));
+  font-variant-numeric: tabular-nums;
+}
+
+.vault-links {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.vault-address,
+.vault-refresh {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 2px solid hsl(var(--guide-fg));
+  border-radius: 999px;
+  background: hsl(var(--guide-muted));
+  color: hsl(var(--guide-fg));
+  font-size: 0.82rem;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.vault-refresh:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+@media (max-width: 600px) {
+  .vault-card {
+    padding: 20px 18px 18px;
+  }
+
+  .vault-amounts {
+    text-align: left;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vault-progress {
+    --progress-bar-indeterminate-animation-duration: 10s;
+    --progress-bar-transition: none;
+  }
+}

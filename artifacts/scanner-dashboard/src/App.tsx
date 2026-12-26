@@ -17,6 +17,7 @@ import AdminPanel from "./AdminPanel";
 import GuildsPanel from "./GuildsPanel";
 import CopyAddressButton from "./CopyAddressButton";
 import LiveDesk from "./LiveDesk";
+import VaultMeter from "./VaultMeter";
 import type {
   CalloutFeedEntry,
   LeaderboardEntry,
@@ -431,6 +432,8 @@ export default function App() {
             </div>
           </div>
         </section>
+
+        <VaultMeter variant="dashboard" />
 
         {loadError && (
           <div

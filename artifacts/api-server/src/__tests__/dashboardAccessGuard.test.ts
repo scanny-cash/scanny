@@ -64,6 +64,8 @@ describe("site-wide admin authorization", () => {
   });
   it.each([
     ["/healthz", "GET"],
+    ["/vault/meter", "GET"],
+    ["/vault/meter", "HEAD"],
     ["/admin/auth/session", "GET"],
     ["/admin/auth/challenge", "POST"],
     ["/admin/auth/verify", "POST"],
