@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { quotesFor, solUsd } from "../services/marketData";
 import { fetchMarkets, parseMarkets } from "../services/geckoMarket";
 import { marketFixture } from "./marketFixture";
@@ -83,5 +83,198 @@ it("coalesces simultaneous scanner requests without sharing another mint's price
   results.forEach((items, i) => {
     expect(items).toHaveLength(1);
     expect(items[0]?.priceUsd).toBe(i % 2 ? 1 : 2);
+  });
+});
+
+describe("quote cooldowns and in-flight sharing", () => {
+  const other = "N".repeat(32);
+  const epoch = Date.parse("2026-06-01T12:00:00Z");
+  const elapsed = () => Date.now() - epoch;
+  const limited = (delay?: string) => new Response(null, {
+    status: 429, headers: delay === undefined ? {} : { "Retry-After": delay },
+  });
+  const jupiter = (id: string) => Response.json([{ id, usdPrice: 2, liquidity: 1000 }]);
+
+  beforeEach(() => {
+    vi.resetModules();
+    vi.useFakeTimers();
+    vi.setSystemTime(epoch);
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it("pauses a pending Jupiter batch, allows Gecko and resumes exactly once", async () => {
+    const { quotesFor } = await import("../services/marketData");
+    const requests: number[] = [];
+    const fallback: number[] = [];
+    vi.stubGlobal("fetch", async (url: string) => {
+      if (url.includes("api.jup.ag")) {
+        requests.push(elapsed());
+        return requests.length === 1 ? limited("5") : jupiter(other);
+      }
+      fallback.push(elapsed());
+      return Response.json(marketFixture(mint, 1, 5000));
+    });
+    const first = quotesFor([mint]);
+    const rest = Array.from({ length: 29 }, (_, i) => other + String(i + 11).replaceAll("0", "X"));
+    const second = quotesFor([other, ...rest]);
+    // Both batches together exceed 30 mints. The second is
+    // queued before the first response advertises its new retry window.
+    await vi.advanceTimersByTimeAsync(40);
+    expect((await first).get(mint)?.source).toBe("geckoterminal");
+    const during = quotesFor([mint]);
+    await vi.advanceTimersByTimeAsync(4999);
+    expect((await during).get(mint)?.source).toBe("geckoterminal");
+    expect(requests).toEqual([40]);
+    expect(fallback).toEqual([40, 40]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect((await second).get(other)?.source).toBe("jupiter");
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(requests).toEqual([40, 5040]);
+  });
+
+  it.each([
+    ["HTTP date", new Date(epoch + 8000).toUTCString(), 8000],
+    ["missing header", undefined, 60000],
+    ["malformed header", "bad", 60000],
+  ] as const)("blocks early Gecko scans with %s and admits a fresh lookup at expiry", async (_, header, wait) => {
+    const { quotesFor, scanLinks } = await import("../services/marketData");
+    const times: number[] = [];
+    const feed: typeof fetch = async url => {
+      if (String(url).includes("api.jup.ag")) return jupiter(mint);
+      times.push(elapsed());
+      return times.length === 1 ? limited(header) : Response.json(marketFixture(mint, 3, 4000));
+    };
+    const scan = () => quotesFor([mint], feed, "scan");
+    expect((await scan()).get(mint)?.source).toBe("jupiter");
+    await vi.advanceTimersByTimeAsync(wait - 1);
+    expect((await scan()).get(mint)?.source).toBe("jupiter");
+    await scanLinks(mint, feed);
+    expect(times).toEqual([0]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect((await scan()).get(mint)?.priceUsd).toBe(3);
+    expect(times).toEqual([0, wait]);
+  });
+
+  it("preserves the good pool and cools the provider when the migration lookup returns 429", async () => {
+    const { quotesFor } = await import("../services/marketData");
+    const good = marketFixture(mint, 1, 1000);
+    const retired = marketFixture(other, 2, 1000, "B".repeat(32));
+    retired.data[0]!.attributes.launchpad_details = {
+      completed: true, migrated_destination_pool_address: "D".repeat(32),
+    };
+    retired.included[0]!.relationships.dex!.data.id = "pump-fun";
+    const gecko: number[] = [];
+    const feed: typeof fetch = async url => {
+      if (String(url).includes("api.jup.ag")) return jupiter(other);
+      gecko.push(elapsed());
+      if (String(url).includes("/pools/multi/")) return limited("8");
+      return Response.json({ data: [...good.data, ...retired.data], included: [...good.included, ...retired.included] });
+    };
+    const quotes = await quotesFor([mint, other], feed, "scan");
+    expect([...quotes.keys()]).toEqual([mint]);
+    await vi.advanceTimersByTimeAsync(7999);
+    expect((await quotesFor([other], feed, "scan")).get(other)?.source).toBe("jupiter");
+    expect(gecko).toEqual([0, 0]);
+  });
+
+  it("keeps previously completed batches when both providers throttle", async () => {
+    const { quotesFor } = await import("../services/marketData");
+    const ids = [mint, ...Array.from({ length: 30 }, (_, i) => other + String(i + 11).replaceAll("0", "X"))];
+    const feed = vi.fn(async (url: Parameters<typeof fetch>[0]) =>
+      String(url).includes(mint) ? jupiter(mint) : limited("9"));
+    const result = await quotesFor(ids, feed);
+    expect([...result.keys()]).toEqual([mint]);
+    expect(feed).toHaveBeenCalledTimes(3);
+    await expect(quotesFor([other], feed)).rejects.toThrow(/cooling down/);
+    expect(feed).toHaveBeenCalledTimes(3);
+  });
+
+  it.each(["scan", "monitor", "outcomes"] as const)(
+    "shares one in-flight %s lookup across ten callers and refreshes after success",
+    async (purpose) => {
+      const { quotesFor } = await import("../services/marketData");
+      const lookup = () => quotesFor([mint], fetch, purpose);
+      let release!: () => void;
+      const held = new Promise<void>(resolve => { release = resolve; });
+      let price = 1;
+      const upstream = vi.fn(async (url: string) => {
+        await held;
+        return Response.json(url.includes("api.jup.ag")
+          ? [{ id: mint, usdPrice: price, liquidity: 90000 }]
+          : marketFixture(mint, price, 90000));
+      });
+      vi.stubGlobal("fetch", upstream);
+      const pending = Array.from({ length: 9 }, lookup);
+      await vi.advanceTimersByTimeAsync(100);
+      expect(upstream).toHaveBeenCalled();
+      pending.push(lookup()); // Another caller arrives after dispatch, before settlement.
+      await vi.advanceTimersByTimeAsync(2200);
+      release();
+      const maps = await Promise.all(pending);
+      expect(upstream).toHaveBeenCalledTimes(1);
+      expect(new Set(maps).size).toBe(10);
+      for (const map of maps) {
+        expect(map.size).toBe(1);
+        expect(map.get(mint)).toMatchObject({
+          source: purpose === "scan" ? "geckoterminal" : "jupiter", priceUsd: 1,
+        });
+      }
+      maps[0]!.clear();
+      expect(maps[1]!.has(mint)).toBe(true);
+      price = 2;
+      const fresh = lookup();
+      await vi.advanceTimersByTimeAsync(2200);
+      expect((await fresh).get(mint)?.priceUsd).toBe(2);
+      expect(upstream).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it("clears a failed shared scan and fallback so the next scan can recover", async () => {
+    const { quotesFor } = await import("../services/marketData");
+    const upstream = vi.fn(async () => new Response(null, { status: 503 }));
+    vi.stubGlobal("fetch", upstream);
+    const lookup = () => quotesFor([mint], fetch, "scan");
+    const batch = Promise.allSettled(Array.from({ length: 10 }, lookup));
+    await vi.advanceTimersByTimeAsync(2200);
+    expect((await batch).every(r => r.status === "rejected")).toBe(true);
+    expect(upstream).toHaveBeenCalledTimes(2); // One Gecko request and one Jupiter fallback.
+    upstream.mockImplementation(async () => Response.json(marketFixture(mint, 3, 90000)));
+    const fresh = lookup();
+    await vi.advanceTimersByTimeAsync(2200);
+    expect((await fresh).get(mint)?.priceUsd).toBe(3);
+    expect(upstream).toHaveBeenCalledTimes(3);
+  });
+
+  it("shares pending token info separately from the price, then releases both", async () => {
+    const { quotesFor, scanLinks } = await import("../services/marketData");
+    const feed = vi.fn(async (url: Parameters<typeof fetch>[0]) =>
+      String(url).endsWith("/info")
+        ? Response.json({ data: { id: "solana_" + mint, attributes: { twitter_handle: "demo" } } })
+        : Response.json(marketFixture(mint, 1, 5000)));
+    const scan = () => Promise.all([quotesFor([mint], feed, "scan"), scanLinks(mint, feed)]);
+    const results = await Promise.all(Array.from({ length: 10 }, scan));
+    expect(feed).toHaveBeenCalledTimes(2);
+    for (const [quotes, links] of results) {
+      expect(quotes.get(mint)?.priceUsd).toBe(1);
+      expect(links?.twitter).toBe("https://x.com/demo");
+    }
+    await scan();
+    expect(feed).toHaveBeenCalledTimes(4);
+  });
+
+  it("registers shared work before the transport can re-enter", async () => {
+    const { quotesFor } = await import("../services/marketData");
+    let nested: ReturnType<typeof quotesFor> | undefined;
+    let calls = 0;
+    const feed: typeof fetch = async () => {
+      if (++calls === 1) nested = quotesFor([mint], feed, "scan");
+      return Response.json(marketFixture(mint, 1, 5000));
+    };
+    const result = await quotesFor([mint], feed, "scan");
+    expect((await nested)?.get(mint)).toEqual(result.get(mint));
+    expect(calls).toBe(1);
   });
 });
