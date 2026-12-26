@@ -37,6 +37,19 @@ import { calculateSmartMoneyConfluence, getConfiguredSmartMoneyWallets } from ".
 const HIT_THRESHOLD_MULTIPLIER = 1.5;
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 
+// The old and new API replicas briefly overlapped during the feed change.
+const SOURCE_CUTOVER = Date.parse("2026-12-26T13:48:00Z");
+export function entryPriceSource(scan: Pick<TokenScan, "mint" | "guildId" | "priceUsd" | "scannedAt" | "rawSnapshot"> | null, call: Pick<Call, "mint" | "calledAt" | "guildId" | "entryPriceUsd">) {
+  const at = call.calledAt.getTime();
+  if (!scan || at < SOURCE_CUTOVER || scan.mint !== call.mint || scan.guildId !== call.guildId ||
+      scan.priceUsd !== call.entryPriceUsd || !(scan.priceUsd > 0) ||
+      scan.scannedAt.getTime() < Math.max(SOURCE_CUTOVER, at - 30_000) || scan.scannedAt.getTime() > at) return null;
+  const sources = scan.rawSnapshot?.["dataSources"];
+  if (!Array.isArray(sources) || sources.includes("dexscreener")) return null;
+  const prices = sources.filter(source => source === "geckoterminal" || source === "jupiter");
+  return prices.length === 1 ? prices[0] as "geckoterminal" | "jupiter" : null;
+}
+
 export interface RlDecisionRow {
   // Identifiers
   record_type: "call" | "uncalled_trade";
@@ -53,6 +66,7 @@ export interface RlDecisionRow {
 
   // State s_t — Token / market snapshot at call time
   entry_price_usd: number | null;
+  entry_price_source: "geckoterminal" | "jupiter" | null;
   entry_mcap_usd: number | null;
   liquidity_usd: number | null;
   mcap_to_liq_ratio: number | null;
@@ -169,7 +183,7 @@ function boolToInt(value: boolean | null | undefined): number | null {
 export function buildRlDecisionDataset(input: {
   calls: Array<Call & { callerUsername: string | null }>;
   allCallsForHistory: Array<
-    Pick<Call, "id" | "callerId" | "guildId" | "calledAt" | "athMultiplier">
+    Pick<Call, "id" | "callerId" | "guildId" | "calledAt" | "athMultiplier" | "mint" | "entryPriceUsd">
   >;
   scans: TokenScan[];
   theses: CallThesis[];
@@ -241,7 +255,7 @@ export function buildRlDecisionDataset(input: {
   // Index full call history per caller sorted ascending by calledAt for leak-free stats
   const historyByCaller = new Map<
     string,
-    Array<Pick<Call, "id" | "callerId" | "guildId" | "calledAt" | "athMultiplier">>
+    Array<Pick<Call, "id" | "callerId" | "guildId" | "calledAt" | "athMultiplier" | "mint" | "entryPriceUsd">>
   >();
   for (const c of input.allCallsForHistory) {
     const key = `${c.callerId}:${c.guildId}`;
@@ -273,6 +287,9 @@ export function buildRlDecisionDataset(input: {
     return null;
   };
 
+  const sourcedIds = new Set(input.allCallsForHistory
+    .filter(call => entryPriceSource(findPointInTimeScan(call.mint, call.calledAt), call))
+    .map(call => call.id));
   const rows: RlDecisionRow[] = [];
 
   for (const call of input.calls) {
@@ -302,6 +319,7 @@ export function buildRlDecisionDataset(input: {
       const prevMs = prev.calledAt.getTime();
       if (prevMs >= calledMs) break; // Sorted ascending; stop at current call time
       if (prev.id === call.id) continue;
+      if (calledMs >= SOURCE_CUTOVER && !sourcedIds.has(prev.id)) continue;
       priorCalls += 1;
       // calls.athMultiplier is continually updated. Reading it here would
       // expose a later ATH to an earlier decision. Only captured observations
@@ -364,6 +382,7 @@ export function buildRlDecisionDataset(input: {
       is_first_call: call.isFirstCall ? 1 : 0,
 
       entry_price_usd: call.entryPriceUsd,
+      entry_price_source: entryPriceSource(scan, call),
       entry_mcap_usd: call.entryMarketCapUsd,
       liquidity_usd: scan?.liquidityUsd ?? null,
       mcap_to_liq_ratio: mcapToLiq,
@@ -494,6 +513,7 @@ export function buildRlDecisionDataset(input: {
         caller_certified_at_call: 0,
         is_first_call: null,
 
+        entry_price_source: null,
         entry_price_usd: pos.avgEntryPriceUsd ?? scan?.priceUsd ?? null,
         entry_mcap_usd: scan?.marketCapUsd ?? null,
         liquidity_usd: scan?.liquidityUsd ?? null,
@@ -656,6 +676,8 @@ export async function loadTradingCohort(options: DatasetOptions) {
           guildId: callsTable.guildId,
           calledAt: callsTable.calledAt,
           athMultiplier: callsTable.athMultiplier,
+          mint: callsTable.mint,
+          entryPriceUsd: callsTable.entryPriceUsd,
         })
         .from(callsTable),
       db.select().from(tokenScansTable),

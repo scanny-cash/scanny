@@ -96,7 +96,8 @@ describe("M1: Live Solana Scanner & Discord Formatting", () => {
     expect(scan.priceUsd).toBeGreaterThan(0);
     expect(scan.marketCapUsd).toBeGreaterThan(0);
     expect(scan.liquidityUsd).toBeGreaterThan(0);
-    expect(scan.dataSources).toContain("geckoterminal");
+    expect(["geckoterminal", "jupiter"]).toContain(scan.dataSources[0]);
+    expect(scan.dataSources).not.toContain("dexscreener");
     expect(["low", "medium", "high", "critical"]).toContain(scan.riskLevel);
     expect(Array.isArray(scan.riskFlags)).toBe(true);
 

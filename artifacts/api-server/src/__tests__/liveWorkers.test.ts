@@ -6,6 +6,7 @@ function workers() {
     startDiscord: vi.fn().mockResolvedValue(undefined),
     startTelegram: vi.fn().mockResolvedValue(undefined),
     startTreasuryWatcher: vi.fn(),
+    startSwapTracker: vi.fn(),
   };
 }
 

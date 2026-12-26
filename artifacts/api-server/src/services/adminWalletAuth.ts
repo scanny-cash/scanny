@@ -462,7 +462,7 @@ function getCookie(req: Request, name: string): string | undefined {
   return undefined;
 }
 
-function decodeBase58(value: string): Buffer | null {
+export function decodeBase58(value: string): Buffer | null {
   if (!value || !/^[1-9A-HJ-NP-Za-km-z]+$/.test(value)) return null;
   let integer = 0n;
   for (const character of value) {
