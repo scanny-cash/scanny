@@ -76,6 +76,7 @@ for line in sys.stdin:
 | `SOLANA_RPC_URL` | Public mainnet-beta RPC (`https://api.mainnet-beta.solana.com`). |
 | `WEBACY_API_KEY` | Scan alerts skip Webacy holder/sniper/bundler metrics. |
 | `SOLANA_TRACKER_API_KEY` | Optional; only used for PnL market-cap history charts. |
+| `REWARD_PAYOUTS_MODE` and related | Automated caller rewards stay off; rewards are paid by hand. See `docs/AUTOMATED_PAYOUTS.md` before setting any of them. |
 
 `LOG_LEVEL` defaults to `info`. Do not set `SCANNY_PUBLIC_URL`. Card links are `https://scannycards.fun` (`shared/cardDomainPolicy.mjs`). `REPLIT_DEV_DOMAIN` and `REPLIT_DOMAINS` are not required: wallet sign-in accepts an `https` `Origin` that matches `Host` or `X-Forwarded-Host`.
 

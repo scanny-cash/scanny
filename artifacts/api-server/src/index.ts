@@ -9,6 +9,7 @@ import { startOpenPositionMonitor } from "./services/openPositionMonitor";
 import { startTradingDailyDigest } from "./services/tradingDailyDigest";
 import { startSmartMoneyWatcher } from "./services/smartMoneyWatcher";
 import { startPrivateTraderOutbox } from "./services/privateTraderSignal";
+import { startRewardPayoutWorker } from "./services/rewardPayoutService";
 import { startLiveWorkers } from "./services/liveWorkers";
 
 const rawPort = process.env["PORT"];
@@ -42,6 +43,7 @@ app.listen(port, (err) => {
     startTradingDailyDigest,
     startSmartMoneyWatcher,
     startPrivateTraderOutbox,
+    startRewardPayoutWorker,
   })
     .then((started) => {
       if (!started) {

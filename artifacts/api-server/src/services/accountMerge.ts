@@ -4,6 +4,7 @@ import {
   adminManualActionsTable,
   callerGroupProfilesTable,
   callerPayoutsTable,
+  callerRewardPayoutsTable,
   callersTable,
   callsTable,
   callThesesTable,
@@ -128,6 +129,12 @@ export async function mergeCallers(
     .update(callerPayoutsTable)
     .set({ callerId: canonicalCallerId })
     .where(eq(callerPayoutsTable.callerId, duplicateCallerId));
+
+  // Rewards follow the surviving account so its saved wallet is the one paid.
+  await db
+    .update(callerRewardPayoutsTable)
+    .set({ callerId: canonicalCallerId })
+    .where(eq(callerRewardPayoutsTable.callerId, duplicateCallerId));
 
   await db
     .update(certificationAuditLogTable)

@@ -9,6 +9,7 @@ export type OperationSignalId =
   | "treasuryWatcher"
   | "tradingWalletWatcher"
   | "callOutcomeTracker"
+  | "rewardPayouts"
   | "cardDelivery";
 
 export type OperationStatus =
@@ -43,6 +44,7 @@ const SAFE_ERROR_SUMMARIES = new Set([
   "Treasury watcher polling failed.",
   "Trading wallet watcher polling failed.",
   "Call outcome tracker polling failed.",
+  "Reward payout worker failed.",
 ]);
 
 export function recordOperationSignal(

@@ -442,6 +442,87 @@ export const treasuryPaymentWatcherStateTable = pgTable(
   },
 );
 
+/**
+ * Automated caller reward ledger. One row per closed trading-wallet position
+ * that was matched to a call, keyed by the position so a position can never be
+ * paid twice. `status` moves pending -> sending -> confirmed; `held`, `failed`
+ * and `cancelled` need an admin decision. The signature is stored before the
+ * transaction is broadcast so a crash can always be reconciled against the
+ * chain instead of being re-sent blind.
+ */
+export const callerRewardPayoutsTable = pgTable(
+  "caller_reward_payouts",
+  {
+    id: serial("id").primaryKey(),
+    positionKey: text("position_key").notNull(),
+    tradingWallet: text("trading_wallet").notNull(),
+    mint: text("mint").notNull(),
+    positionFirstBuyAt: timestamp("position_first_buy_at").notNull(),
+    positionClosedAt: timestamp("position_closed_at").notNull(),
+    callId: integer("call_id")
+      .notNull()
+      .references(() => callsTable.id, { onDelete: "restrict" }),
+    callerId: integer("caller_id")
+      .notNull()
+      .references(() => callersTable.id, { onDelete: "restrict" }),
+    guildId: text("guild_id").notNull(),
+    realizedPnlLamports: bigint("realized_pnl_lamports", {
+      mode: "number",
+    }).notNull(),
+    feeLamports: bigint("fee_lamports", { mode: "number" }).notNull(),
+    netProfitLamports: bigint("net_profit_lamports", {
+      mode: "number",
+    }).notNull(),
+    shareBps: integer("share_bps").notNull(),
+    amountLamports: bigint("amount_lamports", { mode: "number" }).notNull(),
+    status: text("status").notNull().default("pending"),
+    holdReason: text("hold_reason"),
+    payoutWallet: text("payout_wallet"),
+    transactionSignature: text("transaction_signature"),
+    lastValidBlockHeight: bigint("last_valid_block_height", { mode: "number" }),
+    attempts: integer("attempts").notNull().default(0),
+    lastError: text("last_error"),
+    decidedBy: text("decided_by"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+    sentAt: timestamp("sent_at"),
+    confirmedAt: timestamp("confirmed_at"),
+    notificationQueuedAt: timestamp("notification_queued_at"),
+  },
+  (table) => ({
+    positionKeyUnique: uniqueIndex("caller_reward_payouts_position_key_unique").on(
+      table.positionKey,
+    ),
+    statusValid: check(
+      "caller_reward_payouts_status_check",
+      sql`${table.status} in ('pending', 'held', 'sending', 'confirmed', 'failed', 'cancelled')`,
+    ),
+    positiveAmount: check(
+      "caller_reward_payouts_amount_check",
+      sql`${table.amountLamports} > 0`,
+    ),
+    statusCreatedAtIndex: index("caller_reward_payouts_status_created_at_idx").on(
+      table.status,
+      table.createdAt,
+    ),
+    callerCreatedAtIndex: index("caller_reward_payouts_caller_created_at_idx").on(
+      table.callerId,
+      table.createdAt,
+    ),
+  }),
+);
+
+/** Single-row runtime switch so admins can pause sending without a redeploy. */
+export const callerRewardPayoutControlsTable = pgTable(
+  "caller_reward_payout_controls",
+  {
+    id: text("id").primaryKey(),
+    paused: boolean("paused").notNull().default(false),
+    updatedBy: text("updated_by"),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+);
+
 export const adminAuthChallengesTable = pgTable("admin_auth_challenges", {
   nonce: text("nonce").primaryKey(),
   walletAddress: text("wallet_address").notNull(),
@@ -669,6 +750,7 @@ export type VaultPosition = typeof vaultPositionsTable.$inferSelect;
 export type CallerPayout = typeof callerPayoutsTable.$inferSelect;
 export type CertificationAuditLog =
   typeof certificationAuditLogTable.$inferSelect;
+export type CallerRewardPayout = typeof callerRewardPayoutsTable.$inferSelect;
 export type AdminAuthChallenge = typeof adminAuthChallengesTable.$inferSelect;
 export type TradingWalletTrade = typeof tradingWalletTradesTable.$inferSelect;
 export type TradingWalletWatcherState =

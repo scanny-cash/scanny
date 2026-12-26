@@ -8,6 +8,7 @@ interface LiveWorkers {
   startTradingDailyDigest?: () => void;
   startSmartMoneyWatcher?: () => void;
   startPrivateTraderOutbox?: () => void;
+  startRewardPayoutWorker?: () => void;
 }
 
 // Shared live credentials may exist in preview. Only the production process
@@ -27,6 +28,7 @@ export async function startLiveWorkers(
     workers.startTradingDailyDigest?.();
     workers.startSmartMoneyWatcher?.();
     workers.startPrivateTraderOutbox?.();
+    workers.startRewardPayoutWorker?.();
   }
   return true;
 }

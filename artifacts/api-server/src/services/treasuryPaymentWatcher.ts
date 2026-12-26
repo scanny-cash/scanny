@@ -294,7 +294,7 @@ export function parseTreasuryTransfers(
   return [...transfers.values()];
 }
 
-async function getSolPriceUsd(): Promise<number> {
+export async function getSolPriceUsd(): Promise<number> {
   const response = await fetch(
     `https://api.dexscreener.com/latest/dex/tokens/${SOL_USD_PAIR_TOKEN}`,
     { signal: AbortSignal.timeout(10_000) },
