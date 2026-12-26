@@ -48,11 +48,14 @@ import {
 } from "./solanaScanner";
 import { syncCallerEligibility } from "./certificationEngine";
 import {
+  TICKET_COMMAND_NAME,
   TICKET_PANEL_COMMAND,
   TICKET_PANEL_COMMAND_NAME,
   handleSupportTicketButton,
+  handleTicketCommand,
   handleTicketPanelCommand,
   isSupportTicketChannel,
+  syncTicketCommands,
 } from "./supportTickets";
 import { LIVE_ATH_REFRESH_WINDOW_MS } from "./callOutcomeTracker";
 import { loadRewardStanding } from "./rewardStanding";
@@ -2018,6 +2021,20 @@ export async function startDiscordBotIfConfigured(): Promise<void> {
       } catch (err) {
         logger.error({ err }, "Failed to register Discord slash commands");
       }
+
+      // /ticket is per server: only where a ticket category exists.
+      const ticketGuilds = await syncTicketCommands(
+        readyClient.guilds.cache.values(),
+      ).catch((err) => {
+        logger.warn({ err }, "Could not register /ticket commands");
+        return [];
+      });
+      if (ticketGuilds.length > 0) {
+        logger.info(
+          { guilds: ticketGuilds.length },
+          "Registered /ticket in servers with support tickets",
+        );
+      }
     });
     client.on("shardDisconnect", () => {
       botStatus = {
@@ -2253,6 +2270,10 @@ async function handleSlashInteraction(
   const cmd = interaction.commandName;
   if (cmd === TICKET_PANEL_COMMAND_NAME) {
     await handleTicketPanelCommand(interaction);
+    return;
+  }
+  if (cmd === TICKET_COMMAND_NAME) {
+    await handleTicketCommand(interaction);
     return;
   }
   if (cmd === "display") {
